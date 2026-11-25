@@ -98,6 +98,17 @@ case "$cmd" in
     shift
     MSG="$*"
     [ -z "$MSG" ] && { echo "pixel say: need a message" >&2; exit 1; }
+    # ZEN (2026-11-25): the same send also lands on the NET-RUNNER wall (netrunner.py POST /zen:
+    # the text huge + a moodboard from the cue engine, a few minutes, then the wall returns).
+    # Runs BEFORE the canvas ping on purpose: the canvas has been offline since October and the
+    # wall is its stand-in. Loopback-only endpoint, so the post rides the existing ssh to the PC;
+    # the message travels as JSON on stdin, never as a command literal. Background, silent, never
+    # fails the send. PIXEL_WALL_CMD overrides the transport (tests point it at a local server).
+    (
+      MSG="$MSG" ZEN_MIN="${PIXEL_ZEN_MIN:-6}" /usr/bin/python3 -c 'import json,os;print(json.dumps({"text":os.environ["MSG"],"kind":"say","via":"pixel","minutes":int(os.environ["ZEN_MIN"])}))' 2>/dev/null \
+        | ${PIXEL_WALL_CMD:-ssh -o BatchMode=yes -o ConnectTimeout=5 computah "curl -s -m 6 -X POST http://127.0.0.1:8842/zen -H Content-Type:application/json --data-binary @-"} >/dev/null 2>&1 || true
+    ) &
+    disown 2>/dev/null || true
     pixel_ping || exit 0
     printf '%s' "$MSG" > /tmp/pixel-last-say.txt 2>/dev/null
     "$HOME/.dotfiles/bin/usage-log" pixel say text="$MSG" 2>/dev/null
