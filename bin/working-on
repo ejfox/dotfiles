@@ -61,8 +61,9 @@ def log_rows(src, days=2):
         try:
             with open(p, encoding="utf-8", errors="replace") as f:
                 for l in f:
-                    try: out.append(json.loads(l))
-                    except Exception: pass
+                    try: o = json.loads(l)
+                    except Exception: continue
+                    if isinstance(o, dict): out.append(o)
         except OSError:
             pass
     return out
@@ -83,9 +84,10 @@ def toplevel(cwd):
 
 def signals():
     sig = []   # (cwd, weight, ts, src)
-    for l in sh(["tmux", "list-panes", "-a", "-F", "#{window_active}\t#{pane_active}\t#{pane_current_path}"], t=4).splitlines():
+    # attached sessions only: a detached one keeps its active-pane flags for days
+    for l in sh(["tmux", "list-panes", "-a", "-F", "#{session_attached}\t#{window_active}\t#{pane_active}\t#{pane_current_path}"], t=4).splitlines():
         p = l.split("\t")
-        if len(p) == 3 and p[0] == "1" and p[1] == "1": sig.append((p[2], 3, NOW, "tmux"))
+        if len(p) == 4 and p[0] not in ("0", "") and p[1] == "1" and p[2] == "1": sig.append((p[3], 3, NOW, "tmux"))
     for o in log_rows("claude"):
         if o.get("event") == "UserPromptSubmit":
             t = ts_epoch(o.get("ts", ""))
@@ -184,7 +186,7 @@ def reachable(url):
     client, or it is not shown (2026-11-24: EJ saw a wall of GitHub 'Page not found' from a private
     repo). unauthenticated GET, redirects followed, < 400 = ok."""
     code = sh(["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "-m", "8", "-L", "-A", "working-on/1 (ejfox)", url], t=12).strip()
-    return code.isdigit() and int(code) < 400, code or "no answer"
+    return code.isdigit() and 100 <= int(code) < 400, code or "no answer"   # curl prints 000 for refused/DNS
 
 
 def repo_urls(repo, dropped):
