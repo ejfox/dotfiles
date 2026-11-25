@@ -1,0 +1,279 @@
+#!/usr/bin/env python3
+"""working-on: what EJ is working on right now, on this Mac, as JSON. No daemon: it reads what
+already exists. computah's context arrangement (computah-telemetry pc/context.ps1, ticked by
+gui-keeper) runs it over ssh and tiles the URLs beside the NET-RUNNER wall; `computah context`
+prints it.
+
+Signals (last 45 min, newest wins ties):
+  tmux            the active pane's cwd in every session (live, weight 3)
+  claude          UserPromptSubmit cwd from ~/.local/share/usage-logs/claude (EJ typing to Claude, 2)
+  nvim / shell    session_start + cmd_start cwd from the usage logs (2 / 1)
+  vault           drafts/ and video-scripts/ touched -> writing mode
+Agent cwds are noise, not work: /private/tmp, ~, ~/.claude, ~/.nvm, chart-desk/desks are ignored,
+and only git repos count.
+
+URLs, ranked (the PC shows at most 4): open PR for the branch > dev server on this Mac (lsof,
+served to the PC as http://imacpro:PORT) > issues assigned to ejfox (never a teammate's ticket,
+so subway-builder-2 only ever shows his) or the repo page > live site (package.json homepage) >
+Grafana for the computah stack > docs for the repo's main dependency.
+    working-on            pretty print
+    working-on --json     one JSON object (what the PC reads)
+"""
+import json, os, re, subprocess, sys, time, glob
+
+HOME = os.path.expanduser("~")
+os.environ["PATH"] = "/opt/homebrew/bin:/usr/local/bin:" + HOME + "/.local/bin:" + os.environ.get("PATH", "")
+WINDOW = 45 * 60
+NOW = time.time()
+VAULT = os.path.join(HOME, "Library/Mobile Documents/iCloud~md~obsidian/Documents/ejfox")
+NOISE = ("/private/tmp", "/tmp", HOME + "/.claude", HOME + "/.nvm", HOME + "/Library", "/chart-desk/desks/")
+DOCS = {"nuxt": "https://nuxt.com/docs", "vue": "https://vuejs.org/guide/", "react": "https://react.dev/reference/react",
+        "next": "https://nextjs.org/docs", "svelte": "https://svelte.dev/docs", "astro": "https://docs.astro.build",
+        "d3": "https://d3js.org/getting-started", "three": "https://threejs.org/docs/", "maplibre-gl": "https://maplibre.org/maplibre-gl-js/docs/",
+        "express": "https://expressjs.com/en/4x/api.html", "hono": "https://hono.dev/docs", "vite": "https://vite.dev/guide/",
+        "electron": "https://www.electronjs.org/docs/latest", "tailwindcss": "https://tailwindcss.com/docs",
+        "@supabase/supabase-js": "https://supabase.com/docs/reference/javascript", "pixi.js": "https://pixijs.download/release/docs/index.html",
+        "phaser": "https://docs.phaser.io", "p5": "https://p5js.org/reference/", "leaflet": "https://leafletjs.com/reference.html"}
+GRAFANA = {"computah-telemetry": "https://grafana.tools.ejfox.com/d/computah", "netrunner": "https://grafana.tools.ejfox.com/d/computah"}
+
+
+def sh(argv, t=10, cwd=None):
+    try:
+        return subprocess.run(argv, capture_output=True, text=True, timeout=t, cwd=cwd).stdout
+    except Exception:
+        return ""
+
+
+def ts_epoch(s):
+    """usage-log timestamps: 2026-11-24T22:29:29-05:00 or 2026-11-25T03:30:15Z"""
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(s.replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return 0
+
+
+def log_rows(src, days=2):
+    out = []
+    for d in range(days):
+        day = time.strftime("%Y-%m-%d", time.localtime(NOW - d * 86400))
+        p = os.path.join(HOME, ".local/share/usage-logs", src, day + ".jsonl")
+        try:
+            with open(p, encoding="utf-8", errors="replace") as f:
+                for l in f:
+                    try: out.append(json.loads(l))
+                    except Exception: pass
+        except OSError:
+            pass
+    return out
+
+
+def noisy(cwd):
+    if not cwd or cwd == HOME: return True
+    return any(cwd.startswith(n) or n in cwd for n in NOISE)
+
+
+_top = {}
+def toplevel(cwd):
+    if cwd in _top: return _top[cwd]
+    t = sh(["git", "-C", cwd, "rev-parse", "--show-toplevel"], t=4).strip() if os.path.isdir(cwd) else ""
+    _top[cwd] = t or None
+    return _top[cwd]
+
+
+def signals():
+    sig = []   # (cwd, weight, ts, src)
+    for l in sh(["tmux", "list-panes", "-a", "-F", "#{window_active}\t#{pane_active}\t#{pane_current_path}"], t=4).splitlines():
+        p = l.split("\t")
+        if len(p) == 3 and p[0] == "1" and p[1] == "1": sig.append((p[2], 3, NOW, "tmux"))
+    for o in log_rows("claude"):
+        if o.get("event") == "UserPromptSubmit":
+            t = ts_epoch(o.get("ts", ""))
+            if NOW - t <= WINDOW: sig.append((o.get("cwd", ""), 2, t, "claude"))
+    for o in log_rows("nvim"):
+        if o.get("evt") == "session_start":
+            t = ts_epoch(o.get("ts", ""))
+            if NOW - t <= WINDOW: sig.append((o.get("cwd", ""), 2, t, "nvim"))
+    for o in log_rows("shell"):
+        if o.get("evt") in ("session_start", "cmd_start"):
+            t = ts_epoch(o.get("ts", ""))
+            if NOW - t <= WINDOW: sig.append((o.get("cwd", ""), 1, t, "shell"))
+    return sig
+
+
+def pick_repo(sig):
+    score = {}
+    for cwd, w, t, src in sig:
+        if noisy(cwd): continue
+        top = toplevel(cwd)
+        if not top: continue
+        root = top.split("/.worktrees/")[0]
+        s = score.setdefault(root, {"score": 0, "ts": 0, "path": top, "srcs": {}})
+        s["score"] += w
+        if t >= s["ts"]: s["ts"] = t; s["path"] = top
+        s["srcs"][src] = s["srcs"].get(src, 0) + 1
+    ranked = sorted(score.items(), key=lambda kv: (kv[1]["score"], kv[1]["ts"]), reverse=True)
+    return [{"name": os.path.basename(root), "root": root, "path": s["path"], "score": s["score"], "srcs": s["srcs"],
+             "ago_s": int(NOW - s["ts"])} for root, s in ranked[:3]]
+
+
+def writing():
+    rows = []
+    for sub in ("drafts", "video-scripts"):
+        for f in glob.glob(os.path.join(VAULT, sub, "*.md")):
+            try: m = os.path.getmtime(f)
+            except OSError: continue
+            b = os.path.basename(f)
+            if NOW - m <= WINDOW and not b.startswith(("!", "Untitled")):
+                rows.append({"file": sub + "/" + b, "ago_s": int(NOW - m)})
+    return sorted(rows, key=lambda r: r["ago_s"])
+
+
+def github_slug(path):
+    url = sh(["git", "-C", path, "remote", "get-url", "origin"], t=4).strip()
+    m = re.search(r"github\.com[:/]([^/]+/[^/\s]+?)(\.git)?$", url)
+    return m.group(1) if m else None
+
+
+def dev_servers(root):
+    """ports listened on by processes whose cwd is inside the repo -> http://imacpro:PORT (tailnet name the PC resolves)"""
+    pids = {}
+    cur = None
+    for l in sh(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"], t=8).splitlines():
+        if l[:1] == "p": cur = l[1:]
+        elif l[:1] == "n" and cur:
+            m = re.search(r":(\d+)$", l)
+            if m: pids.setdefault(cur, set()).add(int(m.group(1)))
+    out = []
+    for pid, ports in pids.items():
+        cwd = ""
+        for l in sh(["lsof", "-a", "-p", pid, "-d", "cwd", "-Fn"], t=4).splitlines():
+            if l[:1] == "n": cwd = l[1:]
+        if cwd and (cwd == root or cwd.startswith(root + "/")):
+            out += sorted(ports)
+    return out[:1]
+
+
+def top_dep(path, root):
+    # a monorepo root often has no dependencies of its own: look into apps/* and packages/* too
+    cands = [path, root] + sorted(glob.glob(os.path.join(path, "apps", "*")) + glob.glob(os.path.join(path, "packages", "*")))
+    home = ""
+    for d in cands:
+        try:
+            pj = json.load(open(os.path.join(d, "package.json")))
+        except Exception:
+            continue
+        home = home or pj.get("homepage", "")
+        deps = {**pj.get("dependencies", {}), **pj.get("devDependencies", {})}
+        for k in DOCS:
+            if k in deps: return DOCS[k], k, home
+        for k in pj.get("dependencies", {}):
+            return "https://www.npmjs.com/package/" + k, k, home
+    for d in (path, root):
+        try:
+            txt = open(os.path.join(d, "Cargo.toml")).read()
+            m = re.search(r"\[dependencies\]\s*\n\s*([A-Za-z0-9_-]+)", txt)
+            if m: return "https://docs.rs/" + m.group(1), m.group(1), ""
+        except Exception:
+            pass
+    return None, None, ""
+
+
+def reachable(url):
+    """the PC's edge-context-profile is signed into nothing: a URL must render for an anonymous
+    client, or it is not shown (2026-11-24: EJ saw a wall of GitHub 'Page not found' from a private
+    repo). unauthenticated GET, redirects followed, < 400 = ok."""
+    code = sh(["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "-m", "8", "-L", "-A", "working-on/1 (ejfox)", url], t=12).strip()
+    return code.isdigit() and int(code) < 400, code or "no answer"
+
+
+def repo_urls(repo, dropped):
+    urls = []
+    path = repo["path"]
+    branch = sh(["git", "-C", path, "rev-parse", "--abbrev-ref", "HEAD"], t=4).strip()
+    repo["branch"] = branch
+    slug = github_slug(path)
+    repo["github"] = slug
+    if slug:
+        vis = sh(["gh", "api", "repos/" + slug, "--jq", ".private"], t=10).strip()
+        repo["private"] = (vis == "true")
+        if repo["private"]:
+            # nothing from GitHub for a private repo: the context profile would only show 404s.
+            # (sign that profile into GitHub once on the PC and this gate can be relaxed)
+            dropped.append({"url": "https://github.com/" + slug, "why": "private repo: edge-context-profile is not signed into GitHub"})
+            slug = None
+    if slug:
+        pr = sh(["gh", "pr", "view", branch, "--repo", slug, "--json", "url,title,number,state"], t=12)
+        try:
+            p = json.loads(pr)
+            if p.get("state") == "OPEN": urls.append({"url": p["url"], "why": "PR #%s %s" % (p["number"], p["title"][:50])})
+        except Exception:
+            pass
+        if not urls and branch not in ("main", "master", "HEAD"):
+            urls.append({"url": "https://github.com/%s/compare/%s" % (slug, branch), "why": "branch " + branch + " (no PR yet)"})
+    for port in dev_servers(repo["root"]):
+        urls.append({"url": "http://imacpro:%d" % port, "why": "dev server on the Mac :%d" % port})
+    if slug:
+        mine = sh(["gh", "issue", "list", "--repo", slug, "--assignee", "ejfox", "--state", "open", "--json", "number", "--limit", "30"], t=12)
+        try: n = len(json.loads(mine))
+        except Exception: n = 0
+        if n:
+            urls.append({"url": "https://github.com/%s/issues?q=is%%3Aissue+is%%3Aopen+assignee%%3Aejfox" % slug, "why": "%d issue(s) assigned to ejfox" % n})
+        elif not urls:
+            urls.append({"url": "https://github.com/" + slug, "why": "repo"})
+    docs, dep, home = top_dep(path, repo["root"])
+    if home.startswith("http"): urls.append({"url": home, "why": "live site"})
+    if repo["name"] in GRAFANA: urls.append({"url": GRAFANA[repo["name"]], "why": "Grafana computah"})
+    if docs: urls.append({"url": docs, "why": "docs: " + dep})
+    seen = set(); out = []
+    for u in urls:
+        if u["url"] not in seen: seen.add(u["url"]); out.append(u)
+    if slug and len(out) < 2 and "https://github.com/" + slug not in seen:
+        out.append({"url": "https://github.com/" + slug, "why": "repo"})
+    ok = []
+    for u in out:
+        good, code = reachable(u["url"])
+        if good: ok.append(u)
+        else: dropped.append({"url": u["url"], "why": "not reachable anonymously (HTTP %s)" % code})
+    # docs / Grafana alone are not "what I'm working on": without a page about the repo itself
+    # (PR, branch, issues, repo, dev server, live site) show nothing rather than a lone docs tab
+    if ok and all(u["why"].startswith(("docs:", "Grafana")) for u in ok):
+        for u in ok: dropped.append({"url": u["url"], "why": "only docs/Grafana, no page about the repo itself"})
+        ok = []
+    return ok
+
+
+def main():
+    sig = signals()
+    ranked = pick_repo(sig)
+    wr = writing()
+    dropped = []; urls = []; repo = None
+    # the top repo may have nothing showable (private, no PR): fall through to the next one, and say so
+    for i, r in enumerate(ranked):
+        u = repo_urls(r, dropped)
+        if u or repo is None: repo = r
+        if u:
+            urls = u; repo = r
+            if i: r["fallback"] = "%s has nothing showable" % ranked[0]["name"]
+            break
+    runners = [{"name": r["name"], "score": r["score"]} for r in ranked if r is not repo]
+    mode = "code" if repo else ("writing" if wr else "idle")
+    if repo and wr and wr[0]["ago_s"] < repo["ago_s"]: mode = "writing"
+    d = {"ts": int(NOW), "host": os.uname().nodename.split(".")[0], "mode": mode, "repo": repo, "runners": runners,
+         "writing": wr[:3], "urls": urls, "dropped": dropped, "signals": len(sig)}
+    if "--json" in sys.argv:
+        print(json.dumps(d)); return
+    print("mode    %s" % mode)
+    if repo:
+        print("repo    %s  (%s)  branch %s  score %d via %s, last %ds ago%s" % (repo["name"], repo["path"], repo.get("branch"), repo["score"],
+              ",".join("%s x%d" % kv for kv in repo["srcs"].items()), repo["ago_s"], "  PRIVATE" if repo.get("private") else ""))
+        if repo.get("fallback"): print("why     %s" % repo["fallback"])
+    for r in runners: print("also    %s (score %d)" % (r["name"], r["score"]))
+    for w in wr[:3]: print("writing %s (%dm ago)" % (w["file"], w["ago_s"] // 60))
+    for i, u in enumerate(d["urls"], 1): print("%d. %-60s %s" % (i, u["url"], u["why"]))
+    for u in dropped: print("dropped %-60s %s" % (u["url"], u["why"]))
+    if not d["urls"]: print("(nothing to show)")
+
+
+if __name__ == "__main__":
+    main()
