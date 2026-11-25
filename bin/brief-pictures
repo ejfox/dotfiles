@@ -441,7 +441,17 @@ def _excluded_words():
     return []
 def _newest(d, pat="*.md"):
     import glob
-    fs = [f for f in glob.glob(f"{d}/{pat}") if not os.path.basename(f).startswith(("!", "Untitled"))]
+    # 2026-11-25: only EJ's own pieces touched in the last 30 days. chart-desk's weekly auto-drafts
+    # are not his writing (the first pebble preview picked a 6-week-old one).
+    import time
+    def _his(f):
+        try:
+            with open(f, errors="ignore") as fh: head = fh.read(1500)
+        except OSError: return False
+        return "chart-desk" not in head
+    fs = [f for f in glob.glob(f"{d}/{pat}")
+          if not os.path.basename(f).startswith(("!", "Untitled"))
+          and time.time() - os.path.getmtime(f) < 30 * 86400 and _his(f)]
     return max(fs, key=os.path.getmtime) if fs else None
 def _title(f):
     try:

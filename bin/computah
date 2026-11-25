@@ -2242,13 +2242,14 @@ p=os.environ["PB"]; d=json.load(open(p)); d["done_at"]=datetime.datetime.now().i
     # WAKE (whole-house red, low); first input after 06:00 -> MORNING restore). Off switch =
     # the keeper .off pattern: farm\keeper\embers.off (netrunner checks it every cycle).
     #   computah embers status | on | off | dry <asleep|wake|morning>
-    h=$(host)
+    h=$(host); FARM="C:\dev\computah\farm"
     case "${2:-status}" in
-      off) rssh "if not exist $FARM\keeper mkdir $FARM\keeper & echo off > $FARM\keeper\embers.off" >/dev/null && echo "embers: OFF (farm\keeper\embers.off); the wall and lights stay as they are at night" ;;
+      off) rssh "type nul > $FARM\keeper\embers.off" >/dev/null && echo "embers: OFF (farm\keeper\embers.off); the wall and lights stay as they are at night" ;;
       on)  rssh "del $FARM\keeper\embers.off" >/dev/null 2>&1; echo "embers: ON (off switch removed)" ;;
       dry) "$HOME/.dotfiles/bin/desk-event" embers "${3:?asleep|wake|morning}" --dry ;;
       status)
-        if rssh "if exist $FARM\keeper\embers.off echo OFF" 2>/dev/null | tr -d '\r' | grep -q OFF; then echo "embers: OFF switch present (farm\keeper\embers.off)"; else echo "embers: on"; fi
+        # NOT "echo OFF": in cmd that toggles echo and prints nothing (2026-11-25: status lied "on")
+        if rssh "if exist $FARM\keeper\embers.off (echo 1) else (echo 0)" 2>/dev/null | tr -cd '01' | grep -q 1; then echo "embers: OFF switch present (farm\keeper\embers.off)"; else echo "embers: on"; fi
         curl -s --max-time 4 "http://$h:8842/feed.json" | /usr/bin/python3 -c 'import json,sys
 e=json.load(sys.stdin).get("embers") or {}
 print("state:", e.get("state","?"), "| since", e.get("since","?"), "| mac idle", e.get("mac_idle_s","?"), "s | pc idle", e.get("pc_idle_s","?"), "s | mac log age", e.get("mac_age_s","?"), "s")
