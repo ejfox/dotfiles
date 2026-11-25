@@ -497,7 +497,8 @@ def pebble(day=None):
         return {"text": f"when you open the laptop: write the next paragraph of \"{_title(draft)}\" (one paragraph is the whole job)", "piece": _title(draft), "link": _vlink(draft), "source": "ship"}
     if script:
         return {"text": f"when you open the laptop: read the last scene of \"{_title(script)}\" and add one line", "piece": _title(script), "link": _vlink(script), "source": "ship"}
-    return {"text": "when you open the laptop: open the story-desk pack and copy its first source into a new draft", "piece": "story desk", "link": "", "source": "story"}
+    # 2026-11-25: the story-desk lane is deferred (no pack exists); fall back to his real ideas file
+    return {"text": "when you open the laptop: open !ideas and copy one line into a new script", "piece": "!ideas", "link": "obsidian://open?vault=ejfox&file=video-scripts/!ideas.md", "source": "ideas"}
 def pebble_line(day=None): return pebble(day)["text"]
 def write_pebble(pb, path=PEBBLE_FILE, ship=True):
     """Write pebble.json (made_at now, done_at null) and copy it to the PC farm for the wall / working-on."""
