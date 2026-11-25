@@ -1,0 +1,140 @@
+#!/usr/bin/env python3
+"""night-ideas -- the voice-memo index the morning brief reads (workbench lane "memos", 2026-11-25).
+
+Sources (all on this Mac, all already transcribed):
+  - ejfox vault voicememos/*.md   (TP-7 memos, written by `music tp7 memos` on every import)
+  - ~/.local/share/workbench/memos/*.txt  (stragglers whisper'd on computah by workbench.ps1;
+    the matching .wav name carries the recording time, e.g. 2026-11-20_231512_000.wav)
+
+Writes ~/.local/share/workbench/night-ideas.json: one row per memo dated >= 2026-10-28 with
+  night_idea (recorded 22:00-06:00 local = EJ's off-peak idea captures), best_line (the longest
+  self-contained sentence, verbatim, <= 20 words), date, time, title, words, source path.
+Memos whose text mentions a term in ~/.local/share/workbench/exclude.txt are dropped entirely
+(count only). No model, no network; deterministic. Run by workbench.ps1 over ssh; safe by hand.
+"""
+import datetime, json, os, re, sys
+
+HOME = os.path.expanduser("~")
+VAULT = os.path.join(HOME, "Library/Mobile Documents/iCloud~md~obsidian/Documents/ejfox/voicememos")
+WB = os.path.join(HOME, ".local/share/workbench")
+OUT = os.path.join(WB, "night-ideas.json")
+SINCE = datetime.date(2026, 10, 28)
+EXCLUDE = []
+try:
+    EXCLUDE = [l.strip().lower() for l in open(os.path.join(WB, "exclude.txt"), encoding="utf-8") if l.strip()]
+except OSError:
+    pass
+
+TIME_RE = re.compile(r"(\d{4}-\d{2}-\d{2})_(\d{2})(\d{2})(\d{2})")
+FM_RE = re.compile(r"^---\n(.*?)\n---\n", re.S)
+
+def sentences(text):
+    text = re.sub(r"\[[A-Z_ ]+\]", " ", text)          # [BLANK_AUDIO] and friends
+    text = re.sub(r"\s+", " ", text).strip()
+    parts = re.split(r"(?<=[.!?])\s+", text)
+    return [p.strip() for p in parts if p.strip()]
+
+def best_line(text):
+    cands = []
+    for s in sentences(text):
+        words = s.split()
+        if not (6 <= len(words) <= 20):
+            continue
+        if s[-1] not in ".!?":
+            continue
+        low = s.lower()
+        if low.startswith(("and ", "but ", "so ", "or ", "because ")):   # not self-contained
+            continue
+        cands.append((len(words), s))
+    if not cands:
+        return ""
+    return max(cands)[1]
+
+def night(hh):
+    return hh >= 22 or hh < 6
+
+def read_vault():
+    rows = []
+    if not os.path.isdir(VAULT):
+        return rows
+    for name in sorted(os.listdir(VAULT)):
+        if not name.endswith(".md"):
+            continue
+        path = os.path.join(VAULT, name)
+        try:
+            raw = open(path, encoding="utf-8").read()
+        except OSError:
+            continue
+        m = FM_RE.match(raw)
+        fm, body = {}, raw
+        if m:
+            body = raw[m.end():]
+            for line in m.group(1).splitlines():
+                if ":" in line and not line.startswith(" "):
+                    k, v = line.split(":", 1)
+                    fm[k.strip()] = v.strip()
+        audio = fm.get("audio", "")
+        t = TIME_RE.search(audio) or TIME_RE.search(name)
+        date_s = fm.get("date") or (t.group(1) if t else "")
+        try:
+            d = datetime.date.fromisoformat(date_s[:10])
+        except ValueError:
+            continue
+        hh = int(t.group(2)) if t else None
+        body = re.sub(r"^>.*$", "", body, flags=re.M)        # the callout header
+        text = re.sub(r"\s+", " ", body).strip()
+        rows.append({"date": d.isoformat(), "time": (f"{t.group(2)}:{t.group(3)}" if t else None), "hour": hh,
+                     "title": fm.get("title", name[:-3]), "duration": fm.get("duration"), "source": path, "text": text})
+    return rows
+
+def read_workbench():
+    rows = []
+    d_ = os.path.join(WB, "memos")
+    if not os.path.isdir(d_):
+        return rows
+    for name in sorted(os.listdir(d_)):
+        if not name.endswith(".txt"):
+            continue
+        t = TIME_RE.search(name)
+        if not t:
+            continue
+        try:
+            d = datetime.date.fromisoformat(t.group(1))
+            text = re.sub(r"\s+", " ", open(os.path.join(d_, name), encoding="utf-8").read()).strip()
+        except (ValueError, OSError):
+            continue
+        rows.append({"date": d.isoformat(), "time": f"{t.group(2)}:{t.group(3)}", "hour": int(t.group(2)),
+                     "title": name[:-4], "duration": None, "source": os.path.join(d_, name), "text": text})
+    return rows
+
+def main():
+    rows, dropped = [], 0
+    for r in read_vault() + read_workbench():
+        if datetime.date.fromisoformat(r["date"]) < SINCE:
+            continue
+        low = r["text"].lower()
+        if any(x in low for x in EXCLUDE) or any(x in r["title"].lower() for x in EXCLUDE):
+            dropped += 1
+            continue
+        words = len(r["text"].split())
+        if words < 5:
+            continue
+        rows.append({"date": r["date"], "time": r["time"], "title": r["title"], "duration": r["duration"],
+                     "words": words, "night_idea": bool(r["hour"] is not None and night(r["hour"])),
+                     "best_line": best_line(r["text"]), "source": r["source"]})
+    rows.sort(key=lambda r: (r["date"], r["time"] or ""), reverse=True)
+    out = {"generated": datetime.datetime.now().isoformat(timespec="seconds"), "since": SINCE.isoformat(),
+           "memos": len(rows), "night_ideas": sum(1 for r in rows if r["night_idea"]), "excluded": dropped, "rows": rows}
+    os.makedirs(WB, exist_ok=True)
+    tmp = OUT + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(out, f, indent=1, ensure_ascii=False)
+    os.replace(tmp, OUT)
+    print(f"night-ideas: {out['memos']} memos since {SINCE}, {out['night_ideas']} night ideas, {dropped} excluded -> {OUT}")
+    if "--show" in sys.argv:
+        for r in rows[:10]:
+            flag = "night" if r["night_idea"] else "day  "
+            print(f"  {r['date']} {r['time'] or '??:??'} {flag} {r['best_line'] or '(no clean line)'}")
+
+if __name__ == "__main__":
+    main()
