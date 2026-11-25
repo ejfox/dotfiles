@@ -2394,7 +2394,7 @@ HTML
         ;;
       on)
         # the entry has no scheduled task (gui-keeper's tick runs it), so svc start has nothing to run
-        "$0" on context 2>&1 | grep -v 'no scheduled task named context' || true
+        "$0" on context 2>&1 | grep -Ev 'no scheduled task named context|^At C:|^\+|^[[:space:]]*$' || true
         echo "context on: gui-keeper picks it up on its next tick (<= 2 min, when idle)"
         ;;
       '')
