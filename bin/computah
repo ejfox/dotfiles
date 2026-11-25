@@ -197,7 +197,7 @@ PS
     rm -f "$ps1"
     echo "→ applying (elevated, one-shot scheduled task)"
     # past-dated ONCE task; /run triggers it immediately (the /ST warning is harmless)
-    rssh "schtasks /create /f /tn harden-wol /rl HIGHEST /sc ONCE /st 00:00 /sd 2020/01/01 /ru $REMOTE_USER /tr \"powershell -NoProfile -ExecutionPolicy Bypass -File C:\\Users\\$REMOTE_USER\\harden-wol.ps1\"" >/dev/null 2>&1
+    rssh "schtasks /create /f /tn harden-wol /rl HIGHEST /sc ONCE /st 00:00 /sd 2020/01/01 /ru $REMOTE_USER /tr \"wscript.exe C:\\dev\\computah\\bin\\hidden-ps.vbs C:\\Users\\$REMOTE_USER\\harden-wol.ps1\"" >/dev/null 2>&1   # hidden-ps.vbs: no console popup (2026-11-24)
     rssh "schtasks /run /tn harden-wol" >/dev/null 2>&1
     # poll until the task finishes writing its log (up to ~24s) instead of a fixed sleep
     for i in $(seq 1 12); do
@@ -459,8 +459,9 @@ PS
         # is a one-shot dated in the past: never auto-fires, /run-able forever.
         # -c 8192: without it llama.cpp sizes the KV cache for Qwen3's full 40k context
         # (~6.7 GB on top of 8.3 GB of weights) and sits at 503 "Loading model" for good (2026-10-31).
-        # /create /f every time so a flag change here reaches the PC's task.
-        rssh "schtasks /create /f /tn llama-server /sc once /st 00:00 /sd 2020/01/01 /ru $REMOTE_USER /tr \"cmd /c cd /d C:\dev\computah\farm\llama && llama-server.exe -m C:\Users\\$REMOTE_USER\models\llm\Qwen3-14B-Q4_K_M.gguf --host 0.0.0.0 --port 8085 -ngl 99 -c 8192 > C:\dev\computah\farm\llama-server.log 2>&1\" >nul"
+        # The llama-server task already exists and runs through hidden-ps.vbs (no console popup,
+        # 2026-11-24). It is NOT re-created here any more: the wrapped command is over schtasks'
+        # 261-char /tr limit. To change flags, edit the task's action on the PC (task-backup has the XML).
         # check the port, not the name: embed-server (:8090) is a llama-server.exe too
         rssh "netstat -ano | findstr LISTENING | findstr :8085 >nul && echo already running || (schtasks /run /tn llama-server >nul && echo llama-server starting on :8085)"
         echo "endpoint: http://$(host):8085/v1 (OpenAI-compatible, also on tailnet)"
