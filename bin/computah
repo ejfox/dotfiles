@@ -6,7 +6,11 @@
 #   computah wake            wake it up (WoL magic packet, works from off)
 #   computah harden-wol      make WoL survive a full shutdown (Fast Startup off, arm NIC)
 #   computah status          reachable? load? disk?
-#   computah doctor          full health check + auto-heal (models, services, deskflow)
+#   computah doctor          full health check + auto-heal (models, services, deskflow, disk runway,
+#                            hardware, config drift; also runs `snapshot`)
+#   computah snapshot        pull the live PC configs (tasks, look, komorebi, WT, profiles) into
+#                            ~/code/computah-telemetry/pc/live-snapshot and commit if anything drifted
+#   computah restore-task <name> [--disabled]  re-register a task from bin\task-backup\2026-11-24\<name>.xml
 #   computah render <file>   encode a video on the PC, result lands back beside it
 #   computah blender <blend> render a .blend on the PC, frames come back
 #   computah mount           mount the renders share in Finder
@@ -32,6 +36,8 @@
 #   computah show <file|url>...  put things on the PC's 4K monitor, auto-gridded,
 #                            without touching komorebi's tiling (no args: re-fit)
 #   computah unshow          close everything `computah show` put up
+#   computah context [show|on|off]  what EJ is working on on the Mac, tiled beside NET-RUNNER
+#                            (no args: what it sees + why it is/isn't arranging; show: now)
 #   computah gpu [status|why]  shadow GPU broker: VRAM, game state, gpu services, sleep4
 #                            next run (status, default) or last 20 broker events (why).
 #                            Read-only passthrough to gpu.ps1 on the PC. Never wakes it.
@@ -59,6 +65,17 @@ host() {
 rssh() {
   # keepalives: a PC reboot mid-command used to hang this forever (and with it the wall)
   ssh -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$REMOTE_USER@$(host)" "$@"
+}
+
+# jobline <kind> <input> <output> <secs> <ok 0|1> [note]: one ledger line in the PC's job log
+# (bin\job.ps1 -> logs\jobs.jsonl -> Loki; netrunner's JOBS line). Best effort, never fails the caller;
+# values are reduced to basenames and [A-Za-z0-9 ._()+=:/-] so nothing can break the remote quoting.
+jobline() {
+  local kind=$1 in out secs=${4:-0} ok=${5:-1} note
+  in=$(basename -- "${2:-}" | tr -cd 'A-Za-z0-9 ._()+=:/-' | cut -c1-120); out=$(basename -- "${3:-}" | tr -cd 'A-Za-z0-9 ._()+=:/-' | cut -c1-120)
+  note=$(printf '%s' "${6:-}" | tr -cd 'A-Za-z0-9 ._()+=:/-' | cut -c1-120); case "$secs" in ''|*[!0-9.]*) secs=0 ;; esac
+  # "-Name:'value'" form: a basename starting with "-" would otherwise bind as a parameter (Codex, 2026-11-24)
+  rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\job.ps1 -Kind:'$kind' -InFile:'$in' -OutFile:'$out' -Secs:$secs -Ok:$ok -Note:'$note' -Source:mac" >/dev/null 2>&1 || true
 }
 
 wake() {
@@ -301,9 +318,39 @@ PS
         "OK "*) ok "${line#OK }" ;;
         "FIXED "*) fixed "${line#FIXED }" ;;
         "BAD "*) bad "${line#BAD }" ;;
+        "INFO "*) printf '  · %s\n' "${line#INFO }" ;;
         "MODE "*) _m=${line#MODE }; _n=${_m%%=*}; _n=${_n//-/_}; printf -v "pc_modes_$_n" '%s' "${_m#*=}" ;;
       esac
     done < <(rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\doctor.ps1" 2>/dev/null)
+    # config drift + restorable copy (2026-11-24): `computah snapshot` pulls the live PC configs into
+    # the telemetry repo and commits when something changed; its OK/INFO/BAD lines are ours.
+    while IFS= read -r line; do
+      case "$line" in
+        "OK "*) ok "${line#OK }" ;;
+        "BAD "*) bad "${line#BAD }" ;;
+        "INFO "*) printf '  · %s\n' "${line#INFO }" ;;
+      esac
+    done < <("$0" snapshot 2>/dev/null)
+    # this Mac's disk, the same way (it sat at 99% for weeks): free GB of the Data volume per run in
+    # ~/.local/state/computah-doctor-disk.log, GB/day over the last 14 days, days of runway.
+    mdl="$HOME/.local/state/computah-doctor-disk.log"; mkdir -p "$(dirname "$mdl")"
+    mfree=$(df -k /System/Volumes/Data 2>/dev/null | awk 'NR==2 {printf "%.1f", $4/1048576}')
+    if [ -n "$mfree" ]; then
+      mnow=$(date +%s)
+      mold=$(awk -v now="$mnow" '($1 <= now-64800) && ($1 >= now-1209600) {print; exit}' "$mdl" 2>/dev/null)
+      printf '%s %s\n' "$mnow" "$mfree" >> "$mdl"
+      mtrend="no trend yet"; mdays=""
+      if [ -n "$mold" ]; then
+        read -r mt0 mf0 <<<"$mold"
+        mrate=$(awk -v a="$mf0" -v b="$mfree" -v t0="$mt0" -v t1="$mnow" 'BEGIN { printf "%.2f", (a-b)/((t1-t0)/86400) }')
+        if awk -v r="$mrate" 'BEGIN { exit !(r > 0.05) }'; then
+          mdays=$(awk -v f="$mfree" -v r="$mrate" 'BEGIN { printf "%.0f", f/r }'); mtrend="-$mrate GB/day, ~$mdays days of runway"
+        else mtrend="not shrinking"; fi
+      fi
+      if awk -v f="$mfree" 'BEGIN { exit !(f < 20) }'; then bad "Mac disk: only $mfree GB free on Data ($mtrend)"
+      elif [ -n "$mdays" ] && [ "$mdays" -lt 14 ]; then bad "Mac disk: $mfree GB free but only ~$mdays days of runway ($mtrend)"
+      else ok "Mac disk: $mfree GB free ($mtrend)"; fi
+    fi
     # GPU leases (paperize/CRT): they never expire, so a crashed or forgetful holder keeps
     # FLUX off for hours (2026-10-31: 'lesswrong', ~7 h, nothing running). Stale = older
     # than 2 h with no paperize/librashader process on the Mac.
@@ -362,6 +409,65 @@ PS
     echo "◆ done"
     ;;
 
+  snapshot)
+    # Config drift + restorable copy (EJ 2026-11-24, "failsafes that will come in handy later").
+    # pc/snapshot.ps1 stages the live state that matters (enabled task list + actions, the look
+    # registry values + power-plan wake facts, komorebi.json/.bar.json, whkdrc, WT settings.json,
+    # both PS profiles, the AHK input map) in farm\doctor\snapshot; this pulls it into
+    # ~/code/computah-telemetry/pc/live-snapshot, where `git diff` IS the drift report. Commits only
+    # when something changed (pathspec: other dirty hunks in the repo stay out). Lines come back as
+    # OK / INFO / BAD so `doctor` can fold them in; a retired task enabled again is BAD, everything
+    # else is INFO (the commit is the record). Never writes to the PC beyond its staging dir.
+    set +e +o pipefail
+    repo="$HOME/code/computah-telemetry"; snap="$repo/pc/live-snapshot"
+    h=$(host)
+    if ! nc -z -G 3 "$h" 22 2>/dev/null; then echo "INFO snapshot skipped (PC asleep)"; exit 0; fi
+    out=$(rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\snapshot.ps1" 2>/dev/null | tr -d '\r' | grep '^SNAPSHOT ')
+    if [ -z "$out" ]; then echo "BAD snapshot.ps1 produced nothing on the PC (deploy computah-telemetry?)"; exit 1; fi
+    mkdir -p "$snap"
+    if ! scp -q -r "$REMOTE_USER@$h:C:/dev/computah/farm/doctor/snapshot/*" "$snap/" 2>/dev/null; then echo "BAD snapshot: scp from the PC failed"; exit 1; fi
+    # drift = what git sees. Compare tasks.txt against HEAD first: a task that was DISABLED or absent
+    # and is enabled now is the one drift that needs a human (a retired task firing again).
+    changed=$(git -C "$repo" status --porcelain -uall -- pc/live-snapshot | awk '{print $2}' | sed 's#pc/live-snapshot/##')
+    if [ -z "$changed" ]; then echo "OK config snapshot unchanged (tasks, look, komorebi, WT, profiles)"; exit 0; fi
+    if git -C "$repo" cat-file -e HEAD:pc/live-snapshot/tasks.txt 2>/dev/null && echo "$changed" | grep -qx tasks.txt; then
+      reen=$(diff <(git -C "$repo" show HEAD:pc/live-snapshot/tasks.txt | awk '$2=="enabled"{print $1}' | sort) \
+                  <(awk '$2=="enabled"{print $1}' "$snap/tasks.txt" | sort) | awk '/^>/{print $2}' | tr '\n' ' ')
+      gone=$(diff <(git -C "$repo" show HEAD:pc/live-snapshot/tasks.txt | awk '{print $1}' | sort) \
+                  <(awk '{print $1}' "$snap/tasks.txt" | sort) | awk '/^</{print $2}' | tr '\n' ' ')
+      # the Codex harness (codex-*, ct-*, C:\Dev\ct) registers and drops one-shot tasks all day: its churn is INFO
+      harness=$(printf '%s' "$reen" | tr ' ' '\n' | grep -E '^(codex-|ct-)' | tr '\n' ' ')
+      reen=$(printf '%s' "$reen" | tr ' ' '\n' | grep -vE '^(codex-|ct-)|^$' | tr '\n' ' ')
+      [ -n "$harness" ] && echo "INFO Codex harness task(s) new since the last snapshot: $harness(theirs)"
+      [ -n "$reen" ] && echo "BAD task(s) newly enabled since the last snapshot: $reen(computah off <name> / schtasks /change /disable)"
+      [ -n "$gone" ] && echo "INFO task(s) gone since the last snapshot: $gone(computah restore-task <name> brings one back)"
+    fi
+    if echo "$changed" | grep -qx look.txt; then
+      look=$(git -C "$repo" diff -- pc/live-snapshot/look.txt | awk '/^\+[A-Za-z]/{print $1}' | sed 's/^+//' | tr '\n' ' ')
+      echo "INFO look/power values changed: ${look:-?}(git -C ~/code/computah-telemetry show -- pc/live-snapshot/look.txt; vulpes-devices windows/apply.ps1 re-applies the look)"
+    fi
+    files=$(echo "$changed" | grep -vx 'tasks.txt\|look.txt' | tr '\n' ' ')
+    [ -n "$files" ] && echo "INFO config file(s) changed on the PC: $files(restorable from git, pc/live-snapshot)"
+    if [ "${2:-}" = "--no-commit" ]; then exit 0; fi
+    git -C "$repo" add -- pc/live-snapshot >/dev/null 2>&1
+    cm=$(mktemp); printf 'live-snapshot: %s\n\nPulled by `computah snapshot` (doctor). Changed: %s\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n' "$(date '+%Y-%m-%d %H:%M')" "$(echo "$changed" | tr '\n' ' ')" > "$cm"
+    if git -C "$repo" commit -q -F "$cm" -- pc/live-snapshot >/dev/null 2>&1; then echo "INFO snapshot committed ($(git -C "$repo" rev-parse --short HEAD))"; else echo "BAD snapshot changed but the commit failed (git -C ~/code/computah-telemetry status)"; fi
+    rm -f "$cm"
+    ;;
+
+  restore-task)
+    # Re-register a scheduled task from the XML saved by the 2026-11-24 cleanup (bin\task-backup\
+    # 2026-11-24\<name>.xml; 133 tasks, retired and live). Refuses if the task exists (svc rollback
+    # covers re-registering a live svc entry). --disabled imports it switched off, so a retired task
+    # can be brought back for inspection without it ever firing. Daily/weekly triggers get the fixed
+    # UTC offset stripped (the DST trap, memory computah-telemetry).
+    name="${2:?usage: computah restore-task <name> [--disabled]}"
+    case "$name" in *[!A-Za-z0-9._-]*) echo "restore-task: task names are [A-Za-z0-9._-] only" >&2; exit 1 ;; esac
+    dis=0; [ "${3:-}" = "--disabled" ] && dis=1
+    xml="C:\\dev\\computah\\bin\\task-backup\\2026-11-24\\$name.xml"
+    rssh "powershell -NoProfile -ExecutionPolicy Bypass -Command \"\$n='$name'; \$x='$xml'; if (-not (Test-Path \$x)) { 'no backup XML for ' + \$n + ' in task-backup\\2026-11-24'; exit 1 }; if (Get-ScheduledTask -TaskName \$n -TaskPath '\\' -EA SilentlyContinue) { \$n + ' already exists (svc rollback re-registers a live svc entry)'; exit 1 }; \$t = [IO.File]::ReadAllText(\$x); if ($dis -eq 1) { \$t = \$t -replace '<Enabled>true</Enabled>', '<Enabled>false</Enabled>'; if (\$t -notmatch '<Enabled>false</Enabled>') { \$t = \$t -replace '<Settings>', '<Settings><Enabled>false</Enabled>' } }; \$t = \$t -replace '(<StartBoundary>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)[+-]\d\d:\d\d(</StartBoundary>)', '\$1\$2'; Register-ScheduledTask -TaskName \$n -Xml \$t -User $REMOTE_USER | Out-Null; \$r = Get-ScheduledTask -TaskName \$n -TaskPath '\\'; 'restored ' + \$n + ' enabled=' + \$r.Settings.Enabled + ' state=' + \$r.State\"" | tr -d '\r'
+    ;;
+
   sleep)
     rssh 'rundll32.exe powrprof.dll,SetSuspendState 0,1,0' || true
     echo "sleep requested"
@@ -392,7 +498,10 @@ PS
     # Default: HEVC archival/upload quality. Extra args after the file override nothing; they append.
     # Resolve the real versioned ffmpeg dir: the admin SSH session refuses to
     # traverse scoop's user-created 'current' junction (and the shim can't spawn).
-    rssh "powershell -NoProfile -Command \"\$f = (Get-ChildItem \$env:USERPROFILE\\scoop\\apps\\ffmpeg -Directory | Where-Object Name -ne current | Sort-Object Name -Descending | Select-Object -First 1).FullName + '\\bin\\ffmpeg.exe'; Set-Location C:\\dev\\computah\\renders; & \$f -y -hide_banner -loglevel warning -i '$base' -c:v libx265 -crf 18 -preset medium -tag:v hvc1 -c:a aac -b:a 320k $* '$out'\""
+    t0=$(date +%s); rc=0
+    rssh "powershell -NoProfile -Command \"\$f = (Get-ChildItem \$env:USERPROFILE\\scoop\\apps\\ffmpeg -Directory | Where-Object Name -ne current | Sort-Object Name -Descending | Select-Object -First 1).FullName + '\\bin\\ffmpeg.exe'; Set-Location C:\\dev\\computah\\renders; & \$f -y -hide_banner -loglevel warning -i '$base' -c:v libx265 -crf 18 -preset medium -tag:v hvc1 -c:a aac -b:a 320k $* '$out'\"" || rc=$?
+    jobline render "$base" "$out" $(( $(date +%s) - t0 )) "$([ "$rc" -eq 0 ] && echo 1 || echo 0)" "x265 crf 18 $*"
+    [ "$rc" -eq 0 ] || { echo "render failed on the PC (ffmpeg rc=$rc)" >&2; exit "$rc"; }
     echo "→ retrieving result"
     scp -q "$REMOTE_USER@$h:C:/dev/computah/renders/$out" "$(dirname "$src")/"
     rssh "del /q \"$RENDERS_WIN\\$base\" \"$RENDERS_WIN\\$out\"" 2>/dev/null || true
@@ -411,7 +520,10 @@ PS
     rssh "powershell -NoProfile -Command \"New-Item -ItemType Directory -Force -Path '$RENDERS_WIN\\blender\\$job\\out' | Out-Null\""
     scp -q "$blend" "$REMOTE_USER@$h:C:/dev/computah/renders/blender/$job/"
     echo "→ rendering on the RX 9070 XT"
-    rssh "powershell -NoProfile -Command \"\$b = (Get-ChildItem 'C:\\Program Files\\Blender Foundation' -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName + '\\blender.exe'; & \$b -b '$RENDERS_WIN\\blender\\$job\\$base' -o '$RENDERS_WIN\\blender\\$job\\out\\frame_####' $args -- --cycles-device HIP\""
+    t0=$(date +%s); rc=0
+    rssh "powershell -NoProfile -Command \"\$b = (Get-ChildItem 'C:\\Program Files\\Blender Foundation' -Directory | Sort-Object Name -Descending | Select-Object -First 1).FullName + '\\blender.exe'; & \$b -b '$RENDERS_WIN\\blender\\$job\\$base' -o '$RENDERS_WIN\\blender\\$job\\out\\frame_####' $args -- --cycles-device HIP\"" || rc=$?
+    jobline blender "$base" "blender/$job/out" $(( $(date +%s) - t0 )) "$([ "$rc" -eq 0 ] && echo 1 || echo 0)" "$args"
+    [ "$rc" -eq 0 ] || { echo "blender failed on the PC (rc=$rc)" >&2; exit "$rc"; }
     echo "→ retrieving frames"
     dest="$(dirname "$blend")/${job}-frames"
     mkdir -p "$dest"
@@ -427,7 +539,10 @@ PS
     echo "→ shipping $base"
     scp -q "$src" "$REMOTE_USER@$h:C:/dev/computah/farm/"
     echo "→ transcribing (whisper large-v3-turbo)"
-    rssh "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& C:\\dev\\computah\\farm\\whisper\\Release\\whisper-cli.exe -m \$env:USERPROFILE\\models\\whisper\\ggml-large-v3-turbo.bin -f C:\\dev\\computah\\farm\\$base -osrt -otxt -of C:\\dev\\computah\\farm\\${base%.*} 2>\$null | Out-Null; 'transcribed'\""
+    t0=$(date +%s); rc=0
+    rssh "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& C:\\dev\\computah\\farm\\whisper\\Release\\whisper-cli.exe -m \$env:USERPROFILE\\models\\whisper\\ggml-large-v3-turbo.bin -f C:\\dev\\computah\\farm\\$base -osrt -otxt -of C:\\dev\\computah\\farm\\${base%.*} 2>\$null | Out-Null; if (-not (Test-Path 'C:\\dev\\computah\\farm\\${base%.*}.txt')) { exit 3 }; 'transcribed'\"" || rc=$?
+    jobline whisper "$base" "${base%.*}.srt" $(( $(date +%s) - t0 )) "$([ "$rc" -eq 0 ] && echo 1 || echo 0)" "large-v3-turbo"
+    [ "$rc" -eq 0 ] || { echo "whisper produced no transcript on the PC (rc=$rc)" >&2; exit "$rc"; }
     scp -q "$REMOTE_USER@$h:C:/dev/computah/farm/${base%.*}.srt" "$REMOTE_USER@$h:C:/dev/computah/farm/${base%.*}.txt" "$(dirname "$src")/"
     echo "done: $(dirname "$src")/${base%.*}.{srt,txt}"
     ;;
@@ -440,7 +555,10 @@ PS
     echo "→ shipping $base"
     scp -q "$src" "$REMOTE_USER@$h:C:/dev/computah/farm/"
     echo "→ separating stems on the 9800X3D"
-    rssh "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& \$env:USERPROFILE\\scoop\\persist\\uv\\tools\\shims\\demucs.exe -o C:\\dev\\computah\\farm\\stems C:\\dev\\computah\\farm\\$base\""
+    t0=$(date +%s); rc=0
+    rssh "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& \$env:USERPROFILE\\scoop\\persist\\uv\\tools\\shims\\demucs.exe -o C:\\dev\\computah\\farm\\stems C:\\dev\\computah\\farm\\$base\"" || rc=$?
+    jobline demucs "$base" "stems/htdemucs/${base%.*}" $(( $(date +%s) - t0 )) "$([ "$rc" -eq 0 ] && echo 1 || echo 0)"
+    [ "$rc" -eq 0 ] || { echo "demucs failed on the PC (rc=$rc)" >&2; exit "$rc"; }
     dest="$HOME/Music/ACAPELLAS/${base%.*}"
     mkdir -p "$dest"
     scp -q -r "$REMOTE_USER@$h:C:/dev/computah/farm/stems/htdemucs/${base%.*}/*" "$dest/"
@@ -463,11 +581,13 @@ PS
         # 2026-11-24). It is NOT re-created here any more: the wrapped command is over schtasks'
         # 261-char /tr limit. To change flags, edit the task's action on the PC (task-backup has the XML).
         # check the port, not the name: embed-server (:8090) is a llama-server.exe too
-        rssh "netstat -ano | findstr LISTENING | findstr :8085 >nul && echo already running || (schtasks /run /tn llama-server >nul && echo llama-server starting on :8085)"
+        _r=$(rssh "netstat -ano | findstr LISTENING | findstr :8085 >nul && echo already running || (schtasks /run /tn llama-server >nul && echo llama-server starting on :8085)" | tr -d '\r')
+        echo "$_r"
+        case "$_r" in *starting*) jobline llm "Qwen3-14B" "on :8085" 0 1 "llm on" ;; esac
         echo "endpoint: http://$(host):8085/v1 (OpenAI-compatible, also on tailnet)"
         ;;
       # only the :8085 LLM — a by-name kill also took down embed-server (nomic, :8090)
-      off) rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\llm-stop.ps1" ;;
+      off) rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\llm-stop.ps1"; jobline llm "Qwen3-14B" "off" 0 1 "llm off" ;;
     esac
     ;;
 
@@ -655,6 +775,7 @@ PYEOF
       if [ "$_up" -ne 1 ]; then echo "sd-server did not come up in 6 min (computah sd-server log)" >&2; exit 1; fi
     fi
     echo "→ sd-server $endpoint (FLUX.2-klein, ${W}x${H}, ${steps} steps, ${sampler} cfg${cfg}, seed $seed${init:+, img2img s=$strength})"
+    _t0=$(date +%s)
     # EARLY-PREVIEW capture (log-only) runs for wall cells; MUSE_NO_EARLY=1 off,
     # IMAGINE_EARLY=1 forces it for a manual imagine. Writes ./early.png + ./early.json
     # (deliberately NOT imagine-*.png: muse-loop globs that to detect a fresh render).
@@ -863,8 +984,10 @@ if early is not None:
         print("early-preview log skipped:", e, file=sys.stderr)
 PYEOF
     then
+      jobline imagine "$(printf '%s' "$prompt" | cut -c1-60)" "$out" $(( $(date +%s) - ${_t0:-$(date +%s)} )) 0 "${W}x${H} ${steps} steps"
       echo "render failed — sd-server unreachable or errored (is it up? 'computah sd-server')"; exit 1
     fi
+    jobline imagine "$(printf '%s' "$prompt" | cut -c1-60)" "$out" $(( $(date +%s) - ${_t0:-$(date +%s)} )) 1 "${W}x${H} ${steps} steps $endpoint"
     # ── DEAD-FRAME GATE (Mac-side, ImageMagick): a near-EMPTY render — dark AND no
     #    bright subject anywhere AND no structure — is a low-step dud, not art. We
     #    reject ONLY that combination, so a deliberately dark frame WITH a glowing
@@ -2248,6 +2371,37 @@ HTML
       [ -n "$res" ] && break; sleep 1
     done
     echo "PC screen: ${res:-no answer from the PC (is it logged in?)}"
+    ;;
+
+  context)
+    # Jarvis (2026-11-24): the PC tiles what EJ is working on on the Mac beside the NET-RUNNER wall.
+    # Context = ~/.dotfiles/bin/working-on (the PC runs it over ssh); arranging = computah-telemetry
+    # pc/context.ps1, ticked by gui-keeper every 2 min with manners (cursor idle 2 min, never 02-07 or
+    # during a game, one change per 10 min, EJ's closes respected until next login).
+    #   computah context        what it sees, the URLs, and why it is or isn't arranging
+    #   computah context show   arrange now in EJ's session (still never during a game)
+    #   computah context on|off mode in services.json (the registry); off also closes the windows
+    CTX='C:\\dev\\computah\\bin\\context.ps1'
+    case "${2:-}" in
+      show)
+        rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\run-in-session.ps1 \"$CTX -Show\"" >/dev/null 2>&1 || { echo "couldn't reach the PC"; exit 1; }
+        res=$(rssh "type C:\\dev\\computah\\farm\\keeper\\context-last.txt 2>nul" 2>/dev/null | tr -d '\r' || true)
+        echo "PC screen: ${res:-no answer from the PC (is it logged in?)}"
+        ;;
+      off)
+        "$0" off context
+        rssh "powershell -NoProfile -ExecutionPolicy Bypass -File $CTX -Close" | tr -d '\r'
+        ;;
+      on)
+        # the entry has no scheduled task (gui-keeper's tick runs it), so svc start has nothing to run
+        "$0" on context 2>&1 | grep -v 'no scheduled task named context' || true
+        echo "context on: gui-keeper picks it up on its next tick (<= 2 min, when idle)"
+        ;;
+      '')
+        rssh "powershell -NoProfile -ExecutionPolicy Bypass -File $CTX -Status" | tr -d '\r'
+        ;;
+      *) echo "usage: computah context [show|on|off]"; exit 1 ;;
+    esac
     ;;
 
   gallery)
