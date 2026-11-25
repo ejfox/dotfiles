@@ -53,7 +53,11 @@ dm() {  # dm <message-file> <discord-user-id> <attachment> <attachment-name> -> 
       -H 'Content-Type: application/json' -H "Authorization: Bearer $tok" -d @-
 }
 # the desk sheet first (first word printed = its http code; the Mac stamps the day on a 2xx)
-[ "${4:-}" != nodesk ] && [ -f sheet.jpg ] && dm message.txt "$2" sheet.jpg "desk-$3.jpg"
+if [ "${4:-}" != nodesk ] && [ -f sheet.jpg ]; then
+  c=$(dm message.txt "$2" sheet.jpg "desk-$3.jpg"); printf '%s' "$c"
+  # the card carried the anomalywatch digest lines: ack their ids so 09:05 does not resend (2026-11-24)
+  [ "${c:0:1}" = 2 ] && /home/debian/scripts/briefs/digest-ack.sh "$3" >/dev/null 2>&1
+fi
 # then the river section (2026-10-06): one DM per picture, files rendered on this box by
 # riverwatch/imagery/river_imagery.py. river.tsv = <abs path> TAB <caption file> TAB <name>
 if [ -f river.tsv ]; then
@@ -386,6 +390,30 @@ def render_card(b, hero, art, path):
             x = PAD + i * cw; d.text((x, y), n, font=A(52), fill=INKc); d.text((x, y + 66), l, font=M(20), fill=MUT)
     im.save(path, "JPEG", quality=90)
 
+RHYTHM_FILE = f"{HOME}/code/computah-telemetry/pc/computah.json"
+def load_rhythm():
+    try: return json.load(open(RHYTHM_FILE)).get("rhythm") or {}
+    except (OSError, ValueError): return {}
+
+def wait_first_keystroke(fallback="11:00"):
+    """Block until the Mac saw input today (presence log sample idle_s < 60 after 06:00), or the
+    fallback clock. The 08:00 cron still gathers and archives on time; only the DM waits."""
+    import time
+    fb_h, fb_m = (int(x) for x in fallback.split(":"))
+    deadline = dt.datetime.combine(dt.date.today(), dt.time(fb_h, fb_m))
+    log = f"{HOME}/.local/share/usage-logs/presence/{today}.jsonl"
+    while dt.datetime.now() < deadline:
+        try:
+            for line in open(log):
+                o = json.loads(line)
+                t = dt.datetime.strptime(o["ts"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=dt.timezone.utc).astimezone()
+                if t.hour >= 6 and int(o.get("idle_s", 9999)) < 60:
+                    print(f"◆ first keystroke at {t:%H:%M}; sending the card"); return True
+        except (OSError, ValueError, KeyError):
+            pass
+        time.sleep(60)
+    print(f"◇ no keystroke by {fallback}; sending the card anyway"); return False
+
 def card_main():
     """The one-DM morning card. Returns True when it handled the morning (sent, previewed, or
     deliberately skipped), False to fall through to the legacy path."""
@@ -396,6 +424,13 @@ def card_main():
     if not text:
         print("◇ no morning brief archive yet; VPS fallback (08:20) will send the text"); return True
     b = parse_brief(text)
+    # rhythm (2026-11-24, computah.json "rhythm" = the one source): the morning DM lands at EJ's FIRST
+    # KEYSTROKE of the day (Hammerspoon presence log), with the brief_fallback clock as the backstop.
+    rhythm = load_rhythm()
+    if not DRY:
+        subprocess.run(["ssh", "-o", "ConnectTimeout=10", "vps", "mkdir -p /home/debian/briefs && cat > /home/debian/briefs/rhythm.json"],
+                       input=json.dumps(rhythm), text=True, capture_output=True)
+        wait_first_keystroke(rhythm.get("brief_fallback", "11:00"))
     tiles = todays_charts(open(PIN).read().strip() if os.path.exists(PIN) else None)
     hero = river_hero()
     if not hero and tiles:
@@ -412,7 +447,10 @@ def card_main():
             art = (wall, "from the wall", (pf.get("subject") or pf.get("why") or "your pick")[:40])
     card = f"{OUT}/sheet.jpg"          # send.sh ships sheet.jpg + message.txt as ONE DM
     render_card(b, hero, art, card)
-    msg = f"**{b['headline']}**" + (f"\n→ 10 min: {b['action']}" if b["action"] else "")
+    # action first, headline under it (EJ 2026-11-24), then the raw ANOMALYWATCH lines the brief folded in
+    msg = (f"→ 10 min: {b['action']}\n" if b["action"] else "") + f"**{b['headline']}**"
+    aw = re.search(r"^ANOMALYWATCH .*?(?=\n\n|\n[A-Z○]|\Z)", text, re.S | re.M)
+    if aw: msg += "\n" + aw.group(0).strip()[:900]
     open(f"{OUT}/message.txt", "w").write(msg)
     open(f"{OUT}/river.tsv", "w").write("")   # no separate river DMs on the card path
     if DRY:

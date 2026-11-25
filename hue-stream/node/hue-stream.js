@@ -46,12 +46,20 @@ const CONFIG_NAME = 'ejfox-stream';
 // Case-insensitive. Lights in these rooms stay on regular Hue API control
 // instead of being blanked by the daemon's ambient.
 //
-// HARD FLOOR: these rooms are ALWAYS excluded, in code, regardless of env.
-// "pamaras room" = gf's office — her lights must never be flashed. This lives
-// in the repo (not just ~/.env) so the guarantee survives a fresh checkout,
-// a rebuilt ~/.env, or a `setup` run from a shell that didn't source it.
-// HUE_STREAM_EXCLUDE_ROOMS can ADD rooms; it can never remove the floor.
-const EXCLUDE_ROOMS_FLOOR = ['pamaras room'];
+// HARD FLOOR: the excluded room is ALWAYS excluded, in code, regardless of env.
+// Its lights must never be flashed. This lives in the repo (not just ~/.env) so
+// the guarantee survives a fresh checkout, a rebuilt ~/.env, or a `setup` run
+// from a shell that didn't source it. HUE_STREAM_EXCLUDE_ROOMS can ADD rooms;
+// it can never remove the floor.
+// 2026-11-24: the room was RENAMED on the bridge ("front room"), so a name-only
+// floor matched nothing. The new name is in, and the floor also keys on the light
+// itself (EXCLUDE_LIGHTS_FLOOR), which survives any future rename; the old name is
+// dropped on purpose (it no longer exists on the bridge).
+const EXCLUDE_ROOMS_FLOOR = ['front room'];
+const EXCLUDE_LIGHTS_FLOOR = ['hue color lamp 3'];
+const isExcludedLight = (lightName, roomName) =>
+  EXCLUDE_ROOMS.includes((roomName || '').toLowerCase()) ||
+  EXCLUDE_LIGHTS_FLOOR.includes((lightName || '').toLowerCase());
 const EXCLUDE_ROOMS = [...new Set([
   ...EXCLUDE_ROOMS_FLOOR,
   ...(process.env.HUE_STREAM_EXCLUDE_ROOMS || '')
@@ -122,7 +130,7 @@ function ringPosition(i, n) {
 }
 
 // Owns the named entertainment configuration ('ejfox-stream'): create-or-reuse
-// it — applying the room-exclusion floor so Pamaras Room can never be a channel —
+// it — applying the exclusion floor so the excluded room can never be a channel —
 // and start/stop the streaming session the DTLS push rides on.
 class EntertainmentConfig {
   constructor(bridge, configName, excludeRooms) {
@@ -145,7 +153,7 @@ class EntertainmentConfig {
       }
     }
 
-    // INVARIANT: excluded rooms (incl. the hard 'pamaras room' floor) are
+    // INVARIANT: excluded rooms/lights (incl. the hard code floor) are
     // filtered out here, so they can never become entertainment channels.
     const streamers = ent.map(e => {
       const ownerDeviceId = e.owner.rid;
@@ -156,7 +164,7 @@ class EntertainmentConfig {
         name: light?.metadata?.name || '?',
         room: deviceToRoom[ownerDeviceId] || '',
       };
-    }).filter(s => s.lightId && !this.excludeRooms.includes((s.room || '').toLowerCase()));
+    }).filter(s => s.lightId && !this.excludeRooms.includes((s.room || '').toLowerCase()) && !isExcludedLight(s.name, s.room));
 
     const configs = (await this.bridge.api('GET', '/resource/entertainment_configuration')).data;
     let cfg = configs.find(c => c.metadata?.name === this.configName);
@@ -623,6 +631,7 @@ async function cmdFlashRest(rgb, peak, segs, patterns) {
   const ids = lights.filter((l) => {
     const name = (l.metadata?.name || '').toLowerCase();
     const room = deviceToRoom[l.owner?.rid] || '';
+    if (isExcludedLight(name, room)) return false;
     return pats.some((p) => name.includes(p) || room.includes(p));
   }).map((l) => l.id);
   if (!ids.length) return;
@@ -660,6 +669,81 @@ async function cmdFlashRest(rgb, peak, segs, patterns) {
       await new Promise((r) => setTimeout(r, 30));
     }
   }
+}
+
+
+// ─── Embers (night mode) ───────────────────────────────────────────────────
+// Driven by `desk-event embers <asleep|wake|morning> [--dry]`; the decision
+// (clock + both machines idle) lives in netrunner.py's gather loop on the PC.
+// Settings come from the one room-bus JSON (desk-flash-patterns.json "embers").
+//   asleep  : snapshot the listed rooms' lights to EMBERS_SNAP, fade them off over fade_s
+//   wake    : paint the red scene's per-light actions at low brightness (recall by scene
+//             ID, read through the API, applied per light so the exclusion floor holds;
+//             a zone:Home recall would reach the excluded room)
+//   morning : restore the snapshot (what was showing before ASLEEP), then delete it
+// --dry prints what WOULD happen (ids, scenes, brightness) and touches nothing.
+const EMBERS_SNAP = path.join(os.homedir(), '.local/state/embers-hue.json');
+async function cmdEmbers(phase, dry) {
+  const g = new Grammar().data.embers || {};
+  const rooms = (g.rooms || ['office', 'bedroom']).map(r => String(r).toLowerCase());
+  const fadeMs = Math.round((g.fade_s || 60) * 1000);
+  const redBri = Math.max(1, Math.min(100, g.wake_brightness || 15));
+  const say = (m) => console.log(`[embers${dry ? ' dry' : ''}] ${m}`);
+
+  const lights = (await api('GET', '/resource/light')).data || [];
+  const roomList = (await api('GET', '/resource/room')).data || [];
+  const deviceToRoom = {};
+  for (const room of roomList)
+    for (const child of (room.children || []))
+      if (child.rtype === 'device') deviceToRoom[child.rid] = (room.metadata?.name || '').toLowerCase();
+  const roomOf = (l) => deviceToRoom[l.owner?.rid] || '';
+  const allowed = lights.filter(l => !isExcludedLight(l.metadata?.name, roomOf(l)));
+  const inRooms = allowed.filter(l => rooms.includes(roomOf(l)));
+  const put = async (id, body) => { if (!dry) await api('PUT', `/resource/light/${id}`, body); await new Promise(r => setTimeout(r, LIGHT_PUT_GAP_MS)); };
+
+  if (phase === 'asleep') {
+    const snap = await snapshotLights(inRooms.map(l => l.id));
+    say(`snapshot ${snap.length} lights in ${rooms.join('/')} -> ${EMBERS_SNAP}`);
+    if (!dry) { fs.mkdirSync(path.dirname(EMBERS_SNAP), { recursive: true }); fs.writeFileSync(EMBERS_SNAP, JSON.stringify({ at: new Date().toISOString(), snap }, null, 1)); }
+    for (const l of inRooms) {
+      say(`fade off ${l.metadata?.name} (${roomOf(l)}) over ${fadeMs / 1000}s`);
+      await put(l.id, { on: { on: false }, dynamics: { duration: fadeMs } });
+    }
+    return;
+  }
+  if (phase === 'wake') {
+    const sceneId = g.wake_scene;
+    const scenes = (await api('GET', '/resource/scene')).data || [];
+    const scene = scenes.find(s => s.id === sceneId);
+    if (!scene) { say(`wake scene ${sceneId} not found on the bridge; nothing lit`); return; }
+    const byId = new Map(allowed.map(l => [l.id, l]));
+    say(`scene '${scene.metadata?.name}' ${sceneId} (${scene.actions.length} actions) at ${redBri}% brightness, excluded lights skipped`);
+    for (const a of scene.actions) {
+      const l = byId.get(a.target?.rid);
+      if (!l) continue;   // not a light we may touch (excluded room, or a non-light target)
+      const act = a.action || {};
+      if (!act.on?.on) continue;
+      const body = { on: { on: true }, dimming: { brightness: redBri }, dynamics: { duration: 2000 } };
+      if (act.color?.xy) body.color = { xy: act.color.xy };
+      else if (act.color_temperature?.mirek) body.color_temperature = { mirek: act.color_temperature.mirek };
+      say(`  ${l.metadata?.name} (${roomOf(l)}) <- ${JSON.stringify(body.color || body.color_temperature || {})}`);
+      await put(l.id, body);
+    }
+    return;
+  }
+  if (phase === 'morning') {
+    let snap = [];
+    try { snap = JSON.parse(fs.readFileSync(EMBERS_SNAP, 'utf8')).snap || []; } catch { say(`no snapshot at ${EMBERS_SNAP}; lights left as they are`); return; }
+    const byId = new Map(allowed.map(l => [l.id, l]));
+    for (const s of snap) {
+      const l = byId.get(s.id); if (!l) continue;
+      say(`restore ${l.metadata?.name}: on=${s.on} bri=${s.brightness ?? '-'}`);
+      await put(s.id, buildLightRestoreBody(s, 3000));
+    }
+    if (!dry) try { fs.unlinkSync(EMBERS_SNAP); } catch {}
+    return;
+  }
+  console.error(`embers: unknown phase '${phase}' (asleep|wake|morning)`); process.exit(1);
 }
 
 // ─── Daemon ────────────────────────────────────────────────────────────────
@@ -940,6 +1024,7 @@ async function main() {
     case 'matrix':   return cmdRun('matrix', dur);
     case 'stop':     return cmdStop();
     case 'flash':    return cmdFlash(rest[0]);
+    case 'embers':   return cmdEmbers(rest[0], rest.includes('--dry'));
     case 'daemon': {
       const noActivate = rest.includes('--no-activate');
       const ambient = rest.find(a => a !== '--no-activate') || 'dark';
@@ -958,6 +1043,8 @@ async function main() {
   stop                           force-deactivate any active stream
   flash [fyi|done|needs|error]   one-shot grammar flash: short session,
                                  play envelope, close — bridge state restored
+  embers asleep|wake|morning [--dry]  night mode: snapshot+fade off / red at low
+                                 brightness / restore (desk-flash-patterns.json "embers")
   `);
   }
 }

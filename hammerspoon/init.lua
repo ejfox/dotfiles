@@ -169,6 +169,43 @@ caffeineWatcher = hs.caffeinate.watcher.new(function(ev)
   end
 end):start()
 if tapHealthTimer then tapHealthTimer:stop() end
+-- ── Presence log (revived 2026-11-24) ────────────────────────────────────────
+-- One sample a minute: {"ts","idle_s"} into ~/.local/share/usage-logs/presence/<date>.jsonl,
+-- the same file + format the retired muse loop wrote (stopped 2026-11-14). Readers: the
+-- NET-RUNNER wall ("since you sat down" watermark) and its embers night mode, both over the
+-- PC's existing ssh to this Mac. HID idle only; no keys, no content.
+local PRESENCE_DIR = os.getenv("HOME") .. "/.local/share/usage-logs/presence"
+local function presenceSample()
+  local idle = math.floor(hs.host.idleTime() or 0)
+  os.execute(string.format("mkdir -p '%s'", PRESENCE_DIR))
+  local f = io.open(string.format("%s/%s.jsonl", PRESENCE_DIR, os.date("%Y-%m-%d")), "a")
+  if f then f:write(string.format('{"ts":"%s","idle_s":%d}\n', os.date("!%Y-%m-%dT%H:%M:%SZ"), idle)); f:close() end
+end
+presenceTimer = hs.timer.doEvery(60, function() pcall(presenceSample) end)
+pcall(presenceSample)
+
+-- embers night mode (desk-event embers asleep|morning calls these via `hs -c`): dim the
+-- iMac's built-in display to the JSON's imac_brightness and put it back exactly afterwards.
+-- The Dell has no DDC tool installed, so it is left alone. State: ~/.local/state/embers-imac
+local EMBERS_STATE = os.getenv("HOME") .. "/.local/state/embers-imac"
+function embersDim()
+  local cur = hs.brightness.get()
+  if cur == nil or cur < 0 then return "no built-in brightness control" end
+  local target = 0
+  local f = io.open(os.getenv("HOME") .. "/.dotfiles/lib/desk-flash-patterns.json")
+  if f then local ok, j = pcall(hs.json.decode, f:read("*a")); f:close(); if ok and j and j.embers and j.embers.imac_brightness then target = math.floor(j.embers.imac_brightness * 100) end end
+  os.execute(string.format("mkdir -p '%s'", os.getenv("HOME") .. "/.local/state"))
+  local s = io.open(EMBERS_STATE, "w"); if s then s:write(tostring(cur)); s:close() end
+  hs.brightness.set(target)
+  return string.format("dimmed %d -> %d", cur, target)
+end
+function embersRestore()
+  local s = io.open(EMBERS_STATE, "r"); if not s then return "no saved brightness" end
+  local prev = tonumber(s:read("*a")); s:close(); os.remove(EMBERS_STATE)
+  if prev then hs.brightness.set(prev) end
+  return "restored " .. tostring(prev)
+end
+
 tapHealthTimer = hs.timer.doEvery(30, function()
   -- macOS can silently disable a tap; re-arm it, but only while hue-key is on
   if hueKeyTap and not hueKeyTap:isEnabled() and not hs.fs.attributes(HUE_DISABLED) then

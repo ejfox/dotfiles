@@ -25,6 +25,32 @@ set -u
 KIND="${1:-event}"; shift 2>/dev/null || true
 DETAIL="${*:-}"
 
+# embers (night mode, 2026-11-24): `desk-event embers asleep|wake|morning [--dry]`.
+# The decision is made on the PC (netrunner.py embers_tick: past 01:00, both machines idle
+# 30 min) and calls this over ssh. Mac side of each phase: Hue lights via hue-stream.js
+# `embers` (snapshot + fade off / red at low brightness / restore the snapshot) and the
+# iMac display via Hammerspoon (embersDim / embersRestore, hs.brightness). --dry prints
+# what WOULD happen and touches nothing. Settings: lib/desk-flash-patterns.json "embers".
+if [ "$KIND" = embers ]; then
+  PHASE="${1:-}"; DRY=0; case " $* " in *" --dry "*) DRY=1 ;; esac
+  case "$PHASE" in asleep|wake|morning) ;; *) echo "usage: desk-event embers asleep|wake|morning [--dry]" >&2; exit 2 ;; esac
+  "$HOME/.dotfiles/bin/usage-log" lights embers phase="$PHASE" dry="$DRY" 2>/dev/null
+  NODE=""; for n in "$HOME"/.nvm/versions/node/v22*/bin/node /usr/local/bin/node /opt/homebrew/bin/node; do [ -x "$n" ] && { NODE="$n"; break; }; done
+  # hook contexts don't source ~/.env: pull HUE_* ourselves (same as rgb-flash)
+  while IFS= read -r line; do line="${line#export }"; case "$line" in HUE_*=*) k="${line%%=*}"; v="${line#*=}"; v="${v%\"}"; v="${v#\"}"; export "$k=$v" ;; esac; done < "$HOME/.env" 2>/dev/null
+  if [ -n "$NODE" ]; then
+    (cd "$HOME/.dotfiles/hue-stream/node" && "$NODE" hue-stream.js embers "$PHASE" $([ "$DRY" = 1 ] && echo --dry)) || echo "embers: hue step failed" >&2
+  else echo "embers: no node found; hue step skipped" >&2; fi
+  if [ "$DRY" = 1 ]; then
+    case "$PHASE" in asleep) echo "[embers dry] iMac: hs.brightness -> $(jq -r '.embers.imac_brightness' "$HOME/.dotfiles/lib/desk-flash-patterns.json") (embersDim)";;
+                     morning) echo "[embers dry] iMac: hs.brightness restored (embersRestore)";;
+                     wake) echo "[embers dry] iMac: brightness unchanged (the wake input already lit it)";; esac
+  elif command -v hs >/dev/null 2>&1; then
+    case "$PHASE" in asleep) hs -c 'embersDim()' >/dev/null 2>&1 || true ;; morning) hs -c 'embersRestore()' >/dev/null 2>&1 || true ;; esac
+  fi
+  exit 0
+fi
+
 # Claude Code hooks pipe JSON with the session cwd — turn it into a repo name
 case "$KIND" in claude|needs)
   if [ -z "$DETAIL" ] && [ ! -t 0 ]; then

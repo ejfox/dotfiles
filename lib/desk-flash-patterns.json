@@ -1,24 +1,223 @@
 {
   "_comment": "Single source of truth for the desk-event flash grammar. Consumed by bin/rgb-flash + hue-stream/pc-rgb-effect.py (color+envelope), bin/desk-event (caption), bin/flash-toast (banner color/label/emoji), all via lib/flash-lib.sh accessors. Per event: `color` = palette key (traffic-light: yellow=needs/help, green=done, red=error, white=fyi); `peak` 0..1 brightness; `segs` = [[seconds, lit?], ...] envelope (lit seg = swell; false = gap between pulses); `scope` = name/room substrings the Hue flash is limited to (omit = whole-room wash); `label`+`emoji` = how the toast/banner names it.",
   "palette": {
-    "pink":    [230, 0, 103],
-    "teal":    [110, 237, 247],
-    "hotpink": [255, 26, 202],
-    "green":   [53, 224, 106],
-    "yellow":  [255, 210, 63],
-    "pamarapink": [255, 110, 190],
-    "red":     [255, 16, 67],
-    "white":   [245, 245, 245],
-    "off":     [0, 0, 0]
+    "pink": [
+      230,
+      0,
+      103
+    ],
+    "teal": [
+      110,
+      237,
+      247
+    ],
+    "hotpink": [
+      255,
+      26,
+      202
+    ],
+    "green": [
+      53,
+      224,
+      106
+    ],
+    "yellow": [
+      255,
+      210,
+      63
+    ],
+    "pamarapink": [
+      255,
+      110,
+      190
+    ],
+    "red": [
+      255,
+      16,
+      67
+    ],
+    "white": [
+      245,
+      245,
+      245
+    ],
+    "off": [
+      0,
+      0,
+      0
+    ]
   },
   "rest": "pink",
   "events": {
-    "fyi":   { "color": "white",  "label": "fyi",           "emoji": "⚪", "peak": 0.35, "segs": [[0.20, true]], "scope": ["desk"] },
-    "done":  { "color": "green",  "label": "done",          "emoji": "🟢", "peak": 0.85, "segs": [[0.50, true]], "scope": ["desk"] },
-    "needs":        { "color": "yellow", "label": "NEEDS YOU",     "emoji": "🟡", "peak": 0.65, "segs": [[1.00, true]], "scope": ["desk"] },
-    "needs-office": { "color": "yellow", "label": "NEEDS YOU !!",  "emoji": "🟡", "peak": 0.85, "segs": [[0.18, true], [0.12, false], [0.18, true]], "scope": ["office"] },
-    "needs-house":  { "color": "yellow", "label": "COME HERE !!!", "emoji": "🟡", "peak": 1.0,  "segs": [[0.16, true], [0.10, false], [0.16, true], [0.10, false], [0.16, true]] },
-    "error": { "color": "red",    "label": "ERROR",         "emoji": "🔴", "peak": 1.0,  "segs": [[0.22, true], [0.12, false], [0.22, true]] },
-    "pamara": { "color": "pamarapink", "label": "💗 Pamara", "emoji": "💗", "peak": 0.8, "segs": [[0.15, true], [0.10, false], [0.15, true], [0.10, false], [0.15, true]], "scope": ["pamara"] }
+    "fyi": {
+      "color": "white",
+      "label": "fyi",
+      "emoji": "⚪",
+      "peak": 0.35,
+      "segs": [
+        [
+          0.2,
+          true
+        ]
+      ],
+      "scope": [
+        "desk"
+      ]
+    },
+    "done": {
+      "color": "green",
+      "label": "done",
+      "emoji": "🟢",
+      "peak": 0.85,
+      "segs": [
+        [
+          0.5,
+          true
+        ]
+      ],
+      "scope": [
+        "desk"
+      ]
+    },
+    "needs": {
+      "color": "yellow",
+      "label": "NEEDS YOU",
+      "emoji": "🟡",
+      "peak": 0.65,
+      "segs": [
+        [
+          1.0,
+          true
+        ]
+      ],
+      "scope": [
+        "desk"
+      ]
+    },
+    "needs-office": {
+      "color": "yellow",
+      "label": "NEEDS YOU !!",
+      "emoji": "🟡",
+      "peak": 0.85,
+      "segs": [
+        [
+          0.18,
+          true
+        ],
+        [
+          0.12,
+          false
+        ],
+        [
+          0.18,
+          true
+        ]
+      ],
+      "scope": [
+        "office"
+      ]
+    },
+    "needs-house": {
+      "color": "yellow",
+      "label": "COME HERE !!!",
+      "emoji": "🟡",
+      "peak": 1.0,
+      "segs": [
+        [
+          0.16,
+          true
+        ],
+        [
+          0.1,
+          false
+        ],
+        [
+          0.16,
+          true
+        ],
+        [
+          0.1,
+          false
+        ],
+        [
+          0.16,
+          true
+        ]
+      ]
+    },
+    "error": {
+      "color": "red",
+      "label": "ERROR",
+      "emoji": "🔴",
+      "peak": 1.0,
+      "segs": [
+        [
+          0.22,
+          true
+        ],
+        [
+          0.12,
+          false
+        ],
+        [
+          0.22,
+          true
+        ]
+      ]
+    },
+    "pamara": {
+      "color": "pamarapink",
+      "label": "💗 Pamara",
+      "emoji": "💗",
+      "peak": 0.8,
+      "segs": [
+        [
+          0.15,
+          true
+        ],
+        [
+          0.1,
+          false
+        ],
+        [
+          0.15,
+          true
+        ],
+        [
+          0.1,
+          false
+        ],
+        [
+          0.15,
+          true
+        ]
+      ],
+      "scope": [
+        "pamara"
+      ]
+    }
+  },
+  "embers": {
+    "_comment": "Night mode (EJ 2026-11-24: 'keep it very chill and conservative, dont even begin to think about turning shit off until 1am'; red = 'the entire house, there is a red scene'). Decided by netrunner.py embers_tick on the PC (clock + Mac presence log + PC cursor), acted on by `desk-event embers <phase>` on the Mac and rgb-dark.ps1 on the PC. Times are local 24h; scenes by ID, applied per light so the exclusion floor in hue-stream.js always holds.",
+    "dusk_from": "23:00",
+    "asleep_from": "01:00",
+    "morning_from": "06:00",
+    "idle_min_s": 1800,
+    "wake_back_s": 600,
+    "rooms": [
+      "office",
+      "bedroom"
+    ],
+    "fade_s": 60,
+    "wake_scene": "372dd529-40f2-423b-ac91-983bd6168210",
+    "wake_scene_name": "red (zone Home, 17 actions, 9 on)",
+    "wake_brightness": 15,
+    "imac_brightness": 0.0,
+    "wall": {
+      "ember_color": "#8a5a1a",
+      "ember_opacity": 0.35,
+      "red_color": "#7a1020"
+    },
+    "off_switch": "C:\\dev\\computah\\farm\\keeper\\embers.off  (computah embers on|off)"
   }
 }
