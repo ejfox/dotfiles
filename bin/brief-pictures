@@ -423,9 +423,17 @@ VAULT = f"{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/ejfox"
 MEMO_DIRS = [f"{VAULT}/voicememos", f"{HOME}/tp7/memos-real"]
 MEMO_FLOOR = dt.datetime(2026, 10, 28)
 def _excluded_words():
-    """Names to keep out of quoted memos: read at runtime from the one memory file, never spelled here."""
+    """Names to keep out of quoted memos: read at runtime from the memory file named by
+    BRIEF_MEMO_EXCLUDE_FILE in ~/.env (gitignored); nothing is spelled here."""
+    f = ""
     try:
-        for line in open(f"{HOME}/.claude/projects/-Users-ejfox/memory/samara.md"):
+        for line in open(f"{HOME}/.env"):
+            line = line.strip().removeprefix("export ")
+            if line.startswith("BRIEF_MEMO_EXCLUDE_FILE="): f = os.path.expanduser(line.split("=", 1)[1].strip().strip('"'))
+    except OSError: pass
+    if not f: return []
+    try:
+        for line in open(f):
             if line.startswith("description:"):
                 m = re.search(r"USER:\s*([A-Z][a-z]+)(?:\s*\(pet name\s*([A-Z][a-z]+)\))?", line)
                 return [w.lower() for w in (m.groups() if m else ()) if w]

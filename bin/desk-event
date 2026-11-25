@@ -45,8 +45,10 @@ if [ "$KIND" = embers ]; then
     case "$PHASE" in asleep) echo "[embers dry] iMac: hs.brightness -> $(jq -r '.embers.imac_brightness' "$HOME/.dotfiles/lib/desk-flash-patterns.json") (embersDim)";;
                      morning) echo "[embers dry] iMac: hs.brightness restored (embersRestore)";;
                      wake) echo "[embers dry] iMac: brightness unchanged (the wake input already lit it)";; esac
-  elif command -v hs >/dev/null 2>&1; then
-    case "$PHASE" in asleep) hs -c 'embersDim()' >/dev/null 2>&1 || true ;; morning) hs -c 'embersRestore()' >/dev/null 2>&1 || true ;; esac
+  else
+    HS=""; for h in /usr/local/bin/hs /opt/homebrew/bin/hs "$(command -v hs 2>/dev/null)"; do [ -n "$h" ] && [ -x "$h" ] && { HS="$h"; break; }; done
+    [ -n "$HS" ] || echo "embers: hs CLI not found; iMac brightness untouched" >&2
+    case "$PHASE" in asleep) [ -n "$HS" ] && "$HS" -c 'embersDim()' >/dev/null 2>&1 || true ;; morning) [ -n "$HS" ] && "$HS" -c 'embersRestore()' >/dev/null 2>&1 || true ;; esac
   fi
   exit 0
 fi

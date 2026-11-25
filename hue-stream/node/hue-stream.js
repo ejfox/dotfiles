@@ -702,9 +702,16 @@ async function cmdEmbers(phase, dry) {
   const put = async (id, body) => { if (!dry) await api('PUT', `/resource/light/${id}`, body); await new Promise(r => setTimeout(r, LIGHT_PUT_GAP_MS)); };
 
   if (phase === 'asleep') {
-    const snap = await snapshotLights(inRooms.map(l => l.id));
-    say(`snapshot ${snap.length} lights in ${rooms.join('/')} -> ${EMBERS_SNAP}`);
-    if (!dry) { fs.mkdirSync(path.dirname(EMBERS_SNAP), { recursive: true }); fs.writeFileSync(EMBERS_SNAP, JSON.stringify({ at: new Date().toISOString(), snap }, null, 1)); }
+    // one snapshot per night: a wake -> asleep re-entry must not capture the red scene (MORNING
+    // would then restore red). An existing snapshot younger than 20 h is kept.
+    let fresh = false;
+    try { fresh = (Date.now() - fs.statSync(EMBERS_SNAP).mtimeMs) < 20 * 3600_000; } catch {}
+    if (fresh) say(`snapshot kept (${EMBERS_SNAP} is from tonight)`);
+    else {
+      const snap = await snapshotLights(inRooms.map(l => l.id));
+      say(`snapshot ${snap.length} lights in ${rooms.join('/')} -> ${EMBERS_SNAP}`);
+      if (!dry) { fs.mkdirSync(path.dirname(EMBERS_SNAP), { recursive: true }); fs.writeFileSync(EMBERS_SNAP, JSON.stringify({ at: new Date().toISOString(), snap }, null, 1)); }
+    }
     for (const l of inRooms) {
       say(`fade off ${l.metadata?.name} (${roomOf(l)}) over ${fadeMs / 1000}s`);
       await put(l.id, { on: { on: false }, dynamics: { duration: fadeMs } });
