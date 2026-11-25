@@ -17,6 +17,7 @@
 #   computah screenshot [--up]  the real Windows desktop -> ~/screenshots/computah + clipboard (--up: Cloudinary too)
 #   computah obs [start|rec|stop|status]  OBS on the PC (off by default; Fortnite matches still auto-open it)
 #   computah rgb [wave|breathe|pulse|screen|hue|off]  PC case+DualSense RGB (hue = opt-in desk mirror)
+#   computah embers [status|on|off|dry <phase>]  night mode (netrunner embers_tick; lights + wall)
 #   computah stream [app]    Moonlight-stream the PC desktop (or an app) here
 #   computah sleep           put it to sleep
 #   computah whisper <file>  transcribe audio/video → .srt + .txt beside it
@@ -74,8 +75,10 @@ jobline() {
   local kind=$1 in out secs=${4:-0} ok=${5:-1} note
   in=$(basename -- "${2:-}" | tr -cd 'A-Za-z0-9 ._()+=:/-' | cut -c1-120); out=$(basename -- "${3:-}" | tr -cd 'A-Za-z0-9 ._()+=:/-' | cut -c1-120)
   note=$(printf '%s' "${6:-}" | tr -cd 'A-Za-z0-9 ._()+=:/-' | cut -c1-120); case "$secs" in ''|*[!0-9.]*) secs=0 ;; esac
-  # "-Name:'value'" form: a basename starting with "-" would otherwise bind as a parameter (Codex, 2026-11-24)
-  rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\job.ps1 -Kind:'$kind' -InFile:'$in' -OutFile:'$out' -Secs:$secs -Ok:$ok -Note:'$note' -Source:mac" >/dev/null 2>&1 || true
+  # "-Name:value" form: a basename starting with "-" would otherwise bind as a parameter. Double quotes,
+  # not single: the command goes through cmd.exe, where '...' is literal and a space splits the argument
+  # (Codex, 2026-11-24). The values above can hold no quote characters.
+  rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\job.ps1 -Kind:\"$kind\" -InFile:\"$in\" -OutFile:\"$out\" -Secs:$secs -Ok:$ok -Note:\"$note\" -Source:mac" >/dev/null 2>&1 || true
 }
 
 wake() {
@@ -333,7 +336,7 @@ PS
     done < <("$0" snapshot 2>/dev/null)
     # this Mac's disk, the same way (it sat at 99% for weeks): free GB of the Data volume per run in
     # ~/.local/state/computah-doctor-disk.log, GB/day over the last 14 days, days of runway.
-    mdl="$HOME/.local/state/computah-doctor-disk.log"; mkdir -p "$(dirname "$mdl")"
+    mdl="$HOME/.local/state/computah-doctor-disk.log"; mkdir -p "$(dirname "$mdl")"; touch "$mdl"
     mfree=$(df -k /System/Volumes/Data 2>/dev/null | awk 'NR==2 {printf "%.1f", $4/1048576}')
     if [ -n "$mfree" ]; then
       mnow=$(date +%s)
@@ -424,11 +427,16 @@ PS
     if ! nc -z -G 3 "$h" 22 2>/dev/null; then echo "INFO snapshot skipped (PC asleep)"; exit 0; fi
     out=$(rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\snapshot.ps1" 2>/dev/null | tr -d '\r' | grep '^SNAPSHOT ')
     if [ -z "$out" ]; then echo "BAD snapshot.ps1 produced nothing on the PC (deploy computah-telemetry?)"; exit 1; fi
-    mkdir -p "$snap"
-    if ! scp -q -r "$REMOTE_USER@$h:C:/dev/computah/farm/doctor/snapshot/*" "$snap/" 2>/dev/null; then echo "BAD snapshot: scp from the PC failed"; exit 1; fi
+    if ! git -C "$repo" rev-parse --is-inside-work-tree >/dev/null 2>&1; then echo "BAD snapshot: $repo is not a git checkout"; exit 1; fi
+    # fetch into an empty temp dir, then replace the local set, so a file that vanished on the PC
+    # does not live on locally as "current" (Codex, 2026-11-24)
+    tmpd=$(mktemp -d)
+    if ! scp -q -r "$REMOTE_USER@$h:C:/dev/computah/farm/doctor/snapshot/*" "$tmpd/" 2>/dev/null || [ ! -s "$tmpd/tasks.txt" ]; then rm -rf "$tmpd"; echo "BAD snapshot: scp from the PC failed"; exit 1; fi
+    mkdir -p "$snap"; find "$snap" -maxdepth 1 -type f -delete; cp "$tmpd"/* "$snap/"; rm -rf "$tmpd"
     # drift = what git sees. Compare tasks.txt against HEAD first: a task that was DISABLED or absent
     # and is enabled now is the one drift that needs a human (a retired task firing again).
-    changed=$(git -C "$repo" status --porcelain -uall -- pc/live-snapshot | awk '{print $2}' | sed 's#pc/live-snapshot/##')
+    if ! st=$(git -C "$repo" status --porcelain -uall -- pc/live-snapshot 2>&1); then echo "BAD snapshot: git status failed in $repo ($st)"; exit 1; fi
+    changed=$(printf '%s\n' "$st" | awk 'NF {print $2}' | sed 's#pc/live-snapshot/##')
     if [ -z "$changed" ]; then echo "OK config snapshot unchanged (tasks, look, komorebi, WT, profiles)"; exit 0; fi
     if git -C "$repo" cat-file -e HEAD:pc/live-snapshot/tasks.txt 2>/dev/null && echo "$changed" | grep -qx tasks.txt; then
       reen=$(diff <(git -C "$repo" show HEAD:pc/live-snapshot/tasks.txt | awk '$2=="enabled"{print $1}' | sort) \
@@ -465,7 +473,9 @@ PS
     case "$name" in *[!A-Za-z0-9._-]*) echo "restore-task: task names are [A-Za-z0-9._-] only" >&2; exit 1 ;; esac
     dis=0; [ "${3:-}" = "--disabled" ] && dis=1
     xml="C:\\dev\\computah\\bin\\task-backup\\2026-11-24\\$name.xml"
-    rssh "powershell -NoProfile -ExecutionPolicy Bypass -Command \"\$n='$name'; \$x='$xml'; if (-not (Test-Path \$x)) { 'no backup XML for ' + \$n + ' in task-backup\\2026-11-24'; exit 1 }; if (Get-ScheduledTask -TaskName \$n -TaskPath '\\' -EA SilentlyContinue) { \$n + ' already exists (svc rollback re-registers a live svc entry)'; exit 1 }; \$t = [IO.File]::ReadAllText(\$x); if ($dis -eq 1) { \$t = \$t -replace '<Enabled>true</Enabled>', '<Enabled>false</Enabled>'; if (\$t -notmatch '<Enabled>false</Enabled>') { \$t = \$t -replace '<Settings>', '<Settings><Enabled>false</Enabled>' } }; \$t = \$t -replace '(<StartBoundary>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)[+-]\d\d:\d\d(</StartBoundary>)', '\$1\$2'; Register-ScheduledTask -TaskName \$n -Xml \$t -User $REMOTE_USER | Out-Null; \$r = Get-ScheduledTask -TaskName \$n -TaskPath '\\'; 'restored ' + \$n + ' enabled=' + \$r.Settings.Enabled + ' state=' + \$r.State\"" | tr -d '\r'
+    # --disabled touches only Task/Settings/Enabled (a trigger's own <Enabled> stays, so `schtasks /change
+    # /enable` later makes it fire again); ErrorActionPreference Stop so a rejected XML fails loudly (Codex).
+    rssh "powershell -NoProfile -ExecutionPolicy Bypass -Command \"\$ErrorActionPreference='Stop'; \$n='$name'; \$x='$xml'; if (-not (Test-Path \$x)) { 'no backup XML for ' + \$n + ' in task-backup\\2026-11-24'; exit 1 }; if (Get-ScheduledTask -TaskName \$n -TaskPath '\\' -EA SilentlyContinue) { \$n + ' already exists (svc rollback re-registers a live svc entry)'; exit 1 }; \$t = [IO.File]::ReadAllText(\$x); if ($dis -eq 1) { \$t = \$t -replace '(?s)(<Settings>.*?)<Enabled>true</Enabled>(.*?</Settings>)', '\$1<Enabled>false</Enabled>\$2'; if (\$t -notmatch '(?s)<Settings>.*?<Enabled>false</Enabled>.*?</Settings>') { \$t = \$t -replace '<Settings>', '<Settings><Enabled>false</Enabled>' } }; \$t = \$t -replace '(<StartBoundary>\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d)[+-]\d\d:\d\d(</StartBoundary>)', '\$1\$2'; Register-ScheduledTask -TaskName \$n -Xml \$t -User $REMOTE_USER | Out-Null; \$r = Get-ScheduledTask -TaskName \$n -TaskPath '\\'; 'restored ' + \$n + ' enabled=' + \$r.Settings.Enabled + ' state=' + \$r.State\"" | tr -d '\r'
     ;;
 
   sleep)
@@ -540,7 +550,9 @@ PS
     scp -q "$src" "$REMOTE_USER@$h:C:/dev/computah/farm/"
     echo "→ transcribing (whisper large-v3-turbo)"
     t0=$(date +%s); rc=0
-    rssh "powershell -NoProfile -ExecutionPolicy Bypass -Command \"& C:\\dev\\computah\\farm\\whisper\\Release\\whisper-cli.exe -m \$env:USERPROFILE\\models\\whisper\\ggml-large-v3-turbo.bin -f C:\\dev\\computah\\farm\\$base -osrt -otxt -of C:\\dev\\computah\\farm\\${base%.*} 2>\$null | Out-Null; if (-not (Test-Path 'C:\\dev\\computah\\farm\\${base%.*}.txt')) { exit 3 }; 'transcribed'\"" || rc=$?
+    # stale outputs from an earlier run of the same basename are removed first, so a failed whisper
+    # cannot pass as success and hand back the old transcript (Codex, 2026-11-24)
+    rssh "powershell -NoProfile -ExecutionPolicy Bypass -Command \"Remove-Item 'C:\\dev\\computah\\farm\\${base%.*}.txt', 'C:\\dev\\computah\\farm\\${base%.*}.srt' -Force -EA SilentlyContinue; & C:\\dev\\computah\\farm\\whisper\\Release\\whisper-cli.exe -m \$env:USERPROFILE\\models\\whisper\\ggml-large-v3-turbo.bin -f C:\\dev\\computah\\farm\\$base -osrt -otxt -of C:\\dev\\computah\\farm\\${base%.*} 2>\$null | Out-Null; if (\$LASTEXITCODE -ne 0 -or -not (Test-Path 'C:\\dev\\computah\\farm\\${base%.*}.txt')) { exit 3 }; 'transcribed'\"" || rc=$?
     jobline whisper "$base" "${base%.*}.srt" $(( $(date +%s) - t0 )) "$([ "$rc" -eq 0 ] && echo 1 || echo 0)" "large-v3-turbo"
     [ "$rc" -eq 0 ] || { echo "whisper produced no transcript on the PC (rc=$rc)" >&2; exit "$rc"; }
     scp -q "$REMOTE_USER@$h:C:/dev/computah/farm/${base%.*}.srt" "$REMOTE_USER@$h:C:/dev/computah/farm/${base%.*}.txt" "$(dirname "$src")/"
@@ -581,13 +593,18 @@ PS
         # 2026-11-24). It is NOT re-created here any more: the wrapped command is over schtasks'
         # 261-char /tr limit. To change flags, edit the task's action on the PC (task-backup has the XML).
         # check the port, not the name: embed-server (:8090) is a llama-server.exe too
-        _r=$(rssh "netstat -ano | findstr LISTENING | findstr :8085 >nul && echo already running || (schtasks /run /tn llama-server >nul && echo llama-server starting on :8085)" | tr -d '\r')
-        echo "$_r"
+        _rc=0; _r=$(rssh "netstat -ano | findstr LISTENING | findstr :8085 >nul && echo already running || (schtasks /run /tn llama-server >nul && echo llama-server starting on :8085)" | tr -d '\r') || _rc=$?
+        echo "${_r:-llm on: remote command failed (rc=$_rc)}"
         case "$_r" in *starting*) jobline llm "Qwen3-14B" "on :8085" 0 1 "llm on" ;; esac
+        [ "$_rc" -eq 0 ] || { jobline llm "Qwen3-14B" "on :8085" 0 0 "llm on failed rc=$_rc"; exit "$_rc"; }
         echo "endpoint: http://$(host):8085/v1 (OpenAI-compatible, also on tailnet)"
         ;;
       # only the :8085 LLM — a by-name kill also took down embed-server (nomic, :8090)
-      off) rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\llm-stop.ps1"; jobline llm "Qwen3-14B" "off" 0 1 "llm off" ;;
+      off)
+        _rc=0; rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\llm-stop.ps1" || _rc=$?
+        if [ "$_rc" -eq 0 ]; then jobline llm "Qwen3-14B" "off" 0 1 "llm off"; else jobline llm "Qwen3-14B" "off" 0 0 "llm off failed rc=$_rc"; fi
+        exit "$_rc"
+        ;;
     esac
     ;;
 
@@ -2199,6 +2216,27 @@ PYEOF
         else echo "pc rgb: off"; fi
         [ -f "$HOME/.config/pc-rgb-off" ] && echo "pc rgb: event flashes muted (~/.config/pc-rgb-off)"
         [ -n "$(_hue_daemon_pid)" ] && echo "hue: daemon running (desk lights streaming)" || echo "hue: daemon off"
+        ;;
+    esac
+    ;;
+
+  embers)
+    # Night mode (2026-11-24). The decision runs in netrunner.py's gather loop on the PC
+    # (embers_tick: past 01:00 + both machines idle 30 min -> ASLEEP; input before 06:00 ->
+    # WAKE (whole-house red, low); first input after 06:00 -> MORNING restore). Off switch =
+    # the keeper .off pattern: farm\keeper\embers.off (netrunner checks it every cycle).
+    #   computah embers status | on | off | dry <asleep|wake|morning>
+    h=$(host)
+    case "${2:-status}" in
+      off) rssh "if not exist $FARM\keeper mkdir $FARM\keeper & echo off > $FARM\keeper\embers.off" >/dev/null && echo "embers: OFF (farm\keeper\embers.off); the wall and lights stay as they are at night" ;;
+      on)  rssh "del $FARM\keeper\embers.off" >/dev/null 2>&1; echo "embers: ON (off switch removed)" ;;
+      dry) "$HOME/.dotfiles/bin/desk-event" embers "${3:?asleep|wake|morning}" --dry ;;
+      status)
+        if rssh "if exist $FARM\keeper\embers.off echo OFF" 2>/dev/null | tr -d '\r' | grep -q OFF; then echo "embers: OFF switch present (farm\keeper\embers.off)"; else echo "embers: on"; fi
+        curl -s --max-time 4 "http://$h:8842/feed.json" | /usr/bin/python3 -c 'import json,sys
+e=json.load(sys.stdin).get("embers") or {}
+print("state:", e.get("state","?"), "| since", e.get("since","?"), "| mac idle", e.get("mac_idle_s","?"), "s | pc idle", e.get("pc_idle_s","?"), "s | mac log age", e.get("mac_age_s","?"), "s")
+for l in e.get("log",[])[-5:]: print(" ", l)' 2>/dev/null || echo "wall feed unreachable (PC asleep or netrunner down)"
         ;;
     esac
     ;;
