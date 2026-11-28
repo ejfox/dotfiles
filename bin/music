@@ -240,7 +240,8 @@ cmd_mv() {
     print -n "\nalbum (or new name): "; read album_query
     [[ -z "$album_query" ]] && die "no album given"
   fi
-  local dst_folder=$(resolve_album "$album_query")
+  local dst_folder
+  dst_folder=$(resolve_album "$album_query") || exit 1
   local filename="${src##*/}"
   local dst="$dst_folder/$filename"
 
@@ -324,7 +325,8 @@ cmd_put() {
     print -n "\nalbum (or new name): "; read album_query
     [[ -z "$album_query" ]] && die "no album given"
   fi
-  local dst_folder=$(resolve_album "$album_query")
+  local dst_folder
+  dst_folder=$(resolve_album "$album_query") || { [[ -n "${conv_dir:-}" ]] && rm -rf "$conv_dir"; exit 1; }
   local filename="${local_file##*/}"
   local dst="$dst_folder/$filename"
 
@@ -481,7 +483,12 @@ cmd_import() {
     if [[ "$category" == "music" ]]; then
       print -n "  album ${MUTED}[${default_album}]${RST}: "
       read album_in
-      [[ -z "$album_in" ]] && album="$default_album" || album=$(resolve_album "$album_in")
+      if [[ -z "$album_in" ]]; then
+        album="$default_album"
+      elif ! album=$(resolve_album "$album_in"); then
+        skipped=$((skipped+1))
+        continue
+      fi
     else
       album="field-recordings"
     fi
@@ -748,78 +755,32 @@ cmd_install_watcher() {
   mkdir -p "$SHARE_DIR" "${LAUNCHAGENT_PATH:h}"
   local handler="$SHARE_DIR/tp7-mount-handler.sh"
 
-  cat > "$handler" <<'HANDLER'
-#!/bin/zsh
-# music-cli — polls for TP-7 in MTP mode, auto-pulls when detected
-export PATH="/usr/local/bin:/opt/homebrew/bin:$HOME/bin:$PATH"
-SEEN=/tmp/.music-tp7-seen
-LOCK=/tmp/.music-tp7-pulling
-MUSIC_BIN="${MUSIC_BIN:-$HOME/bin/music}"
-LOG="${HOME}/.local/share/music-cli/watcher.log"
+  local repo_root="${ZSH_ARGZERO:A:h:h}" lib_dir="" d f
+  for d in "$repo_root/lib" "$repo_root/lib/music-cli" "$HOME/.dotfiles/lib/music-cli"; do
+    if [[ -f "$d/tp7-mount-handler.sh" && -f "$d/${LAUNCHAGENT_LABEL}.plist" ]]; then
+      lib_dir="$d"
+      break
+    fi
+  done
+  [[ -n "$lib_dir" ]] || die "watcher assets not found in $repo_root/lib{,/music-cli}"
 
-usb_info=$(system_profiler SPUSBDataType 2>/dev/null)
+  for f in tp7-mount-handler.sh tp7-import.sh tp7-post.sh tp7-archive.sh; do
+    [[ -f "$lib_dir/$f" ]] || die "missing watcher script: $lib_dir/$f"
+    cp "$lib_dir/$f" "$SHARE_DIR/$f.new" || die "failed to copy $f"
+    chmod +x "$SHARE_DIR/$f.new" || die "failed to chmod $f"
+    mv "$SHARE_DIR/$f.new" "$SHARE_DIR/$f" || die "failed to install $f"
+  done
 
-# no TP-7 connected — clear state
-if ! echo "$usb_info" | grep -q "Vendor ID: 0x2367"; then
-  rm -f "$SEEN" "$LOCK"
-  exit 0
-fi
-
-# already handled this session
-[[ -f "$SEEN" ]] && exit 0
-
-# TP-7 connected but not MTP mode
-if ! echo "$usb_info" | grep -q "Product ID: 0x0019"; then
-  touch "$SEEN"
-  osascript -e 'display notification "To pull files: power off, hold STOP + power on" with title "TP-7 connected" sound name "Glass"'
-  exit 0
-fi
-
-# TP-7 in MTP mode — auto-pull
-touch "$SEEN"
-
-# prevent double-runs
-[[ -f "$LOCK" ]] && exit 0
-touch "$LOCK"
-
-osascript -e 'display notification "pulling recordings…" with title "TP-7 MTP detected" sound name "Glass"'
-
-# run pull silently in the background — notifications handle status
-"$MUSIC_BIN" tp7 pull --yes >> "$LOG" 2>&1
-
-rm -f "$LOCK"
-HANDLER
-  chmod +x "$handler"
-
-  cat > "$LAUNCHAGENT_PATH" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-  <key>Label</key>
-  <string>$LAUNCHAGENT_LABEL</string>
-  <key>ProgramArguments</key>
-  <array>
-    <string>/bin/zsh</string>
-    <string>$handler</string>
-  </array>
-  <key>StartInterval</key>
-  <integer>10</integer>
-  <key>RunAtLoad</key>
-  <true/>
-  <key>StandardOutPath</key>
-  <string>$SHARE_DIR/watcher.log</string>
-  <key>StandardErrorPath</key>
-  <string>$SHARE_DIR/watcher.log</string>
-</dict>
-</plist>
-PLIST
+  sed "s|/Users/ejfox/\.local/share/music-cli|$SHARE_DIR|g" \
+    "$lib_dir/${LAUNCHAGENT_LABEL}.plist" > "${LAUNCHAGENT_PATH}.new" \
+    && mv "${LAUNCHAGENT_PATH}.new" "$LAUNCHAGENT_PATH" \
+    || die "failed to install LaunchAgent plist"
 
   launchctl unload "$LAUNCHAGENT_PATH" 2>/dev/null
   launchctl load "$LAUNCHAGENT_PATH" || die "launchctl load failed"
   print "${TEAL}LaunchAgent installed ✓${RST}"
-  print "${MUTED}  polls every 10s for TP-7 in MTP mode${RST}"
-  print "${MUTED}  auto-runs music tp7 pull when detected${RST}"
+  print "${MUTED}  polls every 10s for TP-7 (audio or MTP mode)${RST}"
+  print "${MUTED}  auto-runs $SHARE_DIR/tp7-import.sh when detected${RST}"
   print "${MUTED}  handler: $handler${RST}"
   print "${MUTED}  plist:   $LAUNCHAGENT_PATH${RST}"
 }

@@ -197,9 +197,23 @@ if [[ -x "$MUSIC" && -n "${before:-}" ]]; then
     (( ${d[1,4]} > $(date +%Y) )) && d=$(date -j -v-14001d -f %F "$d" +%F)
     key="music/tp7/${d}-${hhmm}.mp3"
     n=2
-    while [[ "$(curl -s -o /dev/null -w '%{http_code}' -m 10 -I "https://r2.ejfox.com/$key")" == 200 ]]; do
-      key="music/tp7/${d}-${hhmm}-$n.mp3"; n=$((n+1))                        # never overwrite
+    head_ok=0
+    while true; do
+      http_code=$(curl -s -o /dev/null -w '%{http_code}' -m 10 -I "https://r2.ejfox.com/$key")
+      if [[ "$http_code" == 404 ]]; then
+        head_ok=1
+        break
+      elif [[ "$http_code" == 200 ]]; then
+        key="music/tp7/${d}-${hhmm}-$n.mp3"; n=$((n+1))                        # never overwrite
+      else
+        log "PUBLISH DEFERRED $base: HEAD $key returned HTTP ${http_code:-000} (won't risk overwrite; will retry next plug-in)"
+        jlog publish_fail wav="$base" key="$key" http="${http_code:-000}"
+        pnotify "NOT published: $base. Could not verify R2 key (HTTP ${http_code:-000}); retrying next plug-in." "Basso"
+        grep -qxF "$base" "$PENDING" || print -- "$base" >> "$PENDING"
+        break
+      fi
     done
+    (( head_ok )) || continue
     url="https://r2.ejfox.com/$key"
     len=$(printf '%d:%02d' $((secs / 60)) $((secs % 60)))
     mp3="/tmp/tp7-publish-$$.mp3"
