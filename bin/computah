@@ -2269,6 +2269,49 @@ for l in e.get("log",[])[-5:]: print(" ", l)' 2>/dev/null || echo "wall feed unr
     rssh "$@"
     ;;
 
+  codex)
+    # Codex's job queue on the PC (computah-telemetry pc/codex-queue.ps1, EJ 2026-11-28: "help our
+    # little codex buddy be all he can be"). One job at a time, interrupted jobs resume, 3 attempts,
+    # results land in ~/Desktop/from-computah/codex/<slug>.result.md.
+    #   computah codex                  state: running job, queue, gate, idle since, recent done/failed
+    #   computah codex add <prompt.md> [C:\\cwd]   queue a job (default cwd C:\dev\computah)
+    #   computah codex log [slug]       tail the running job's log (or a finished one)
+    #   computah codex pause|resume     off switch (codex\codex-queue.off); a running job finishes
+    sub="${2:-ls}"
+    q='C:\dev\computah\codex'
+    case "$sub" in
+      ls|status)
+        rssh "type $q\\state.json & echo. & echo -- done (newest 5): & dir /b /o-d $q\\done\\*.result.md 2>nul & echo -- failed: & dir /b $q\\failed\\*.md 2>nul" \
+          | tr -d '\r' | head -c 4000
+        echo
+        ;;
+      add)
+        f="${3:?usage: computah codex add <prompt.md> [C:\\cwd]}"
+        [ -f "$f" ] || { echo "no such file: $f" >&2; exit 1; }
+        base=$(basename "$f" .md | tr '[:upper:] ' '[:lower:]-' | tr -cd 'a-z0-9-')
+        slug="$(date +%Y%m%d-%H%M)-$base"
+        tmp=$(mktemp)
+        if [ -n "${4:-}" ]; then printf '<!-- cwd: %s -->\n' "$4" > "$tmp"; fi
+        cat "$f" >> "$tmp"
+        # upload under .part, rename once complete (the runner only picks *.md)
+        scp -q "$tmp" "computah:/C:/dev/computah/codex/queue/$slug.md.part" \
+          && rssh "move /y $q\\queue\\$slug.md.part $q\\queue\\$slug.md >nul" \
+          && echo "queued $slug" || { echo "queue upload failed" >&2; rm -f "$tmp"; exit 1; }
+        rm -f "$tmp"
+        ;;
+      log)
+        if [ -n "${3:-}" ]; then
+          rssh "powershell -NoProfile -Command \"Get-ChildItem $q -Recurse -Filter '${3}*.log' | Select-Object -First 1 | Get-Content -Tail 40\"" | tr -d '\r'
+        else
+          rssh "powershell -NoProfile -Command \"Get-ChildItem $q\\running -Filter *.log | Select-Object -First 1 | Get-Content -Tail 40\"" | tr -d '\r'
+        fi
+        ;;
+      pause)  rssh "type nul > $q\\codex-queue.off" && echo "codex queue paused (a running job finishes)" ;;
+      resume) rssh "del $q\\codex-queue.off 2>nul" ; echo "codex queue resumed" ;;
+      *) echo "usage: computah codex [ls|add <prompt.md> [cwd]|log [slug]|pause|resume]" >&2; exit 1 ;;
+    esac
+    ;;
+
   ls)
     # The one registry (computah-telemetry pc/services.json: mode + what) joined with live state:
     # name, mode (always | on-demand | off), running?, task state, RAM, VRAM. The same rows feed the
