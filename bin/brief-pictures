@@ -46,15 +46,15 @@ for _ in $(seq 90); do
   sleep 10
 done
 tok=$(tr -d '\n' < /data2/smallweb/data/anomalywatch/data/.artie-dm-token)
-dm() {  # dm <message-file> <discord-user-id> <attachment> <attachment-name> -> prints http code
-  jq -n --arg u "$2" --rawfile m "$1" --rawfile b <(base64 -w0 "$3") --arg n "$4" \
-    '{userId:$u, message:$m, fileBase64:$b, fileName:$n}' \
+dm() {  # dm <message-file> <discord-user-id> <attachment> <attachment-name> <kind> -> prints http code
+  jq -n --arg u "$2" --rawfile m "$1" --rawfile b <(base64 -w0 "$3") --arg n "$4" --arg k "${5:-card}" \
+    '{userId:$u, message:$m, fileBase64:$b, fileName:$n, source:"brief-pictures", kind:$k}' \
   | curl -s -m 60 -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:47321/api/dm \
       -H 'Content-Type: application/json' -H "Authorization: Bearer $tok" -d @-
 }
 # the desk sheet first (first word printed = its http code; the Mac stamps the day on a 2xx)
 if [ "${4:-}" != nodesk ] && [ -f sheet.jpg ]; then
-  c=$(dm message.txt "$2" sheet.jpg "desk-$3.jpg"); printf '%s' "$c"
+  c=$(dm message.txt "$2" sheet.jpg "desk-$3.jpg" card); printf '%s' "$c"
   # the card carried the anomalywatch digest lines: ack their ids so 09:05 does not resend (2026-11-24)
   [ "${c:0:1}" = 2 ] && /home/debian/scripts/briefs/digest-ack.sh "$3" >/dev/null 2>&1
 fi
@@ -64,7 +64,7 @@ if [ -f river.tsv ]; then
   codes=""
   while IFS=$'\t' read -r f cap name; do
     [ -f "$f" ] || continue
-    codes="$codes$(dm "$cap" "$2" "$f" "$name"),"
+    codes="$codes$(dm "$cap" "$2" "$f" "$name" river),"
   done < river.tsv
   printf ' river:%s' "$codes"
 fi
@@ -291,7 +291,13 @@ def fetch_brief(wait_s=900):
             return None
         time.sleep(10)
 
-def parse_brief(text):
+def fetch_facts():
+    """facts.json from the VPS (the brief's text now carries only changes; the card's tile counts live here)."""
+    r = subprocess.run(["ssh", "-o", "ConnectTimeout=10", "vps", "cat /home/debian/briefs/facts.json"], capture_output=True, text=True)
+    try: return json.loads(r.stdout)
+    except ValueError: return {}
+
+def parse_brief(text, facts=None):
     b = {"headline": "", "action": "", "cal": [], "stats": []}
     for line in text.splitlines():
         s = line.strip()
@@ -308,11 +314,13 @@ def parse_brief(text):
                 what = re.sub(r"\((\d+) attendees\)", r"· \1 people", what)
                 what = re.sub(r"^you and ", "", what)
                 b["cal"].append(("all day" if when == "All day" else when, what.strip()))
+    # tiles show what is true now and non-zero: a "0 done yesterday" tile scolds, an unchanged "4 blocked cards" tile is wallpaper
+    th = (facts or {}).get("things") or {}
     st = []
-    m = re.search(r"(\d+) completed yesterday", text); m and st.append((m.group(1), "done yesterday"))
-    m = re.search(r"(\d+) unread", text);               m and st.append((m.group(1), "unread"))
-    m = re.search(r"Aging ≥7d:(.*)\[things\]", text);   m and st.append((str(len(re.findall(r"\(\d+d\)", m.group(1)))), "aging ≥7d"))
-    m = re.search(r"(\d+) kanban cards? blocked", text); m and st.append((m.group(1), "blocked cards"))
+    m = re.search(r"(\d+) unread", text);   m and st.append((m.group(1), "unread"))
+    th.get("today") and st.append((str(th["today"]), "in today"))
+    th.get("aging") and st.append((str(th["aging"]), "aging ≥7d"))
+    th.get("new_today") and st.append((str(th["new_today"]), "new today"))
     b["stats"] = st[:4]
     return b
 
@@ -368,6 +376,10 @@ def render_card(b, hero, art, path):
         for when, what in b["cal"][:5]:
             what = wrap(what, M(32, "Medium"), W - 2 * PAD - 150)[0]
             d.text((PAD, y), when, font=M(32, "Medium"), fill=MUT); d.text((PAD + 150, y), what, font=M(32, "Medium"), fill=INKc); y += 48
+        y += 22; d.line((PAD, y, W - PAD, y), fill=RULE, width=2); y += 34
+    if b["action"]:   # the ONE action lives on the card; the DM text keeps only the pebble line
+        d.text((PAD, y), "NEXT", font=M(22, "Bold"), fill=MUT); y += 40
+        d.text((PAD, y), wrap(b["action"], M(32, "Medium"), W - 2 * PAD)[0], font=M(32, "Medium"), fill=INKc); y += 48
         y += 22; d.line((PAD, y, W - PAD, y), fill=RULE, width=2); y += 34
     panels = [p for p in (hero, art) if p]
     stats_h = 120 if b["stats"] else 0
@@ -530,7 +542,7 @@ def card_main():
     text = fetch_brief(wait_s=5 if DRY else 900)
     if not text:
         print("◇ no morning brief archive yet; VPS fallback (08:20) will send the text"); return True
-    b = parse_brief(text)
+    b = parse_brief(text, fetch_facts())
     # rhythm (2026-11-24, computah.json "rhythm" = the one source): the morning DM lands at EJ's FIRST
     # KEYSTROKE of the day (Hammerspoon presence log), with the brief_fallback clock as the backstop.
     rhythm = load_rhythm()
@@ -556,7 +568,7 @@ def card_main():
     render_card(b, hero, art, card)
     # action first, headline under it (EJ 2026-11-24), then the raw ANOMALYWATCH lines the brief folded in
     pb = pebble(); write_pebble(pb)   # the first keystroke makes the day's pebble: the DM's first line and the wall's top line
-    msg = f"◆ {pb['text']}\n" + (f"→ 10 min: {b['action']}\n" if b["action"] else "") + f"**{b['headline']}**"
+    msg = f"◆ {pb['text']}\n" + f"**{b['headline']}**"   # one action line (the pebble); the Things pick is the card's NEXT row
     if dt.date.today().weekday() == 4:
         mb = made_block()
         if mb: msg += "\n" + mb
