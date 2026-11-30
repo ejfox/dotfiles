@@ -2269,6 +2269,13 @@ for l in e.get("log",[])[-5:]: print(" ", l)' 2>/dev/null || echo "wall feed unr
     rssh "$@"
     ;;
 
+  find)
+    # computah find [--mine] <phrase>  search footage + YouTube transcripts. Runs on the Mac (the
+    # index lives here, ~/.local/share/workbench/footage); the PC only builds it. See bin/footage-find.
+    shift
+    exec "$(dirname "$0")/footage-find" "$@"
+    ;;
+
   codex)
     # Codex's job queue on the PC (computah-telemetry pc/codex-queue.ps1, EJ 2026-11-28: "help our
     # little codex buddy be all he can be"). One job at a time, interrupted jobs resume, 3 attempts,

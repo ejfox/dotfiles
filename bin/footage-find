@@ -1,0 +1,73 @@
+#!/usr/bin/env python3
+"""footage-find <phrase>  -- search EJ's footage transcripts (also: `computah find <phrase>`).
+
+Reads the workbench footage index directly on the Mac: ~/.local/share/workbench/footage/*.json,
+one file per clip or YouTube upload, written by computah's workbench footage lane. Exact phrase
+hits first, then segments containing all the words. Prints  <clip>  hh:mm:ss  <text>, plus a
+timestamped youtu.be link for YouTube uploads.
+
+  --mine   only clips on _voice-allowlist.txt (EJ's own voice: talk-to-camera + his uploads)
+
+Replaced the PC-side footage-find.ps1 (2026-11-30): the index lives here, and the PC version
+piped data over Win32-OpenSSH, which hung for 90 s when run remotely.
+"""
+import glob, json, os, re, sys
+
+ROOT = os.path.expanduser('~/.local/share/workbench/footage')
+
+
+def allowlist():
+    ids = set()
+    try:
+        for line in open(os.path.join(ROOT, '_voice-allowlist.txt'), encoding='utf-8'):
+            if line.strip() and not line.startswith('#'):
+                ids.add(line.split('\t', 1)[0].strip())
+    except OSError:
+        pass
+    return ids
+
+
+def label(d):
+    if d.get('source') == 'youtube' and d.get('title'):
+        return d['title']
+    return os.path.basename(re.split(r'[\\/]', str(d.get('path', '?')))[-1])
+
+
+def main(argv):
+    mine = '--mine' in argv
+    phrase = ' '.join(a for a in argv if a != '--mine').strip()
+    if not phrase:
+        print(__doc__.strip(), file=sys.stderr)
+        return 2
+    norm = ' '.join(phrase.casefold().split())
+    words = re.findall(r'\w+', norm)
+    keep = allowlist() if mine else None
+    hits = []
+    for f in glob.glob(os.path.join(ROOT, '*.json')):
+        if os.path.basename(f).startswith('_'):
+            continue
+        try:
+            d = json.load(open(f, encoding='utf-8'))
+        except (OSError, ValueError):
+            continue
+        if d.get('superseded') or (keep is not None and d.get('id') not in keep):
+            continue
+        for seg in d.get('segments') or []:
+            text = ' '.join(str(seg.get('text', '')).split())
+            low = text.casefold()
+            exact = norm in low
+            if not exact and not all(w in set(re.findall(r'\w+', low)) for w in words):
+                continue
+            s = max(0, int(float(seg.get('start', 0))))
+            stamp = '%02d:%02d:%02d' % (s // 3600, s % 3600 // 60, s % 60)
+            link = ''
+            if d.get('source') == 'youtube' and d.get('video_id'):
+                link = '  https://youtu.be/%s?t=%d' % (d['video_id'], s)
+            hits.append((0 if exact else 1, label(d), s, '%s  %s  %s%s' % (label(d), stamp, text, link)))
+    for h in sorted(hits):
+        print(h[3])
+    return 0 if hits else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
