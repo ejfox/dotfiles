@@ -33,7 +33,13 @@ alias mermaid=mermaid-ascii
 alias ascii-mermaid=mermaid-ascii
 alias mmd=mermaid-ascii
 alias elections=/Users/ejfox/client-code/ddhq/ddhq-rust-tui/target/release/ddhq-tui
-alias scrap=scrapbook-cli
+# scrapbook monorepo CLI (all scraps, fixed TUI search) once ~/code/scrapbook is cloned;
+# until then the old npm-linked scrapbook-cli (newest 500 only).
+if [[ -f ~/code/scrapbook/apps/cli/index.mjs ]]; then
+  alias scrap='node ~/code/scrapbook/apps/cli/index.mjs'
+else
+  alias scrap=scrapbook-cli
+fi
 alias weekly-summary='/Users/ejfox/Library/Mobile\ Documents/iCloud~md~obsidian/Documents/ejfox/scripts/weekly-summary'
 alias weekly-interview='/Users/ejfox/Library/Mobile\ Documents/iCloud~md~obsidian/Documents/ejfox/scripts/weekly-interview'
 alias weekly-batch='$HOME/Library/Mobile\ Documents/iCloud~md~obsidian/Documents/ejfox/scripts/weekly-batch-screenshots'
