@@ -1,0 +1,306 @@
+#!/usr/bin/python3
+"""codex-review -- the automatic coordinator for computah's Codex queue (EJ 2026-11-30: "let's get this
+all gucci and self-running"; picked "Judge + lesson + follow-up").
+
+When a Codex result lands in ~/Desktop/from-computah/codex/, headless Claude (read-only tools) judges the
+REAL output against the job prompt, Codex's house rules and LESSONS.md, and returns structured JSON.
+This script does every side effect, so the judge itself can change nothing:
+  - writes ~/Desktop/from-computah/codex/reviews/<slug>.review.md
+  - prepends one lesson to ~/code/computah-telemetry/codex/LESSONS.md, scp's it to the PC, commits that
+    one file (local only)
+  - verdict "fix": queues ONE follow-up job via `computah codex add` (never for a job that was itself an
+    auto follow-up; that chain goes to EJ instead)
+  - writes C:\\dev\\computah\\codex\\review.json, which the NET-RUNNER COMPUTAH panel shows
+It never applies patches, deploys, pushes or posts. Anything shippable waits as "ready for EJ".
+
+  codex-review            review every unreviewed result (at most 2 per run), then exit
+  codex-review --seed     mark every current result as reviewed without judging (first install)
+  codex-review --dry      judge the next one and print the JSON; no side effects
+Run by LaunchAgent com.ejfox.codex-review (WatchPaths on the codex folder + every 30 min).
+Off switch: touch ~/.local/share/codex-review/off   Log: ~/Library/Logs/codex-review.log
+"""
+import datetime, fcntl, glob, json, os, re, subprocess, sys
+
+HOME = os.path.expanduser('~')
+INBOX = f'{HOME}/.local/share/codex-inbox'   # real dir; ~/Desktop/from-computah/codex is a symlink to it (launchd can't read ~/Desktop: TCC)
+REVIEWS = f'{INBOX}/reviews'
+STATE = f'{HOME}/.local/share/codex-review'
+LEDGER = f'{STATE}/reviewed.tsv'          # slug \t ts \t verdict \t auto_followup_slug
+FOLLOWUPS = f'{STATE}/auto-followups.txt'  # slugs this script queued (never chained further)
+REPO = f'{HOME}/code/computah-telemetry'
+AGENTS, LESSONS = f'{REPO}/codex/AGENTS.md', f'{REPO}/codex/LESSONS.md'
+CLAUDE = f'{HOME}/.claude/local/claude'
+COMPUTAH = f'{HOME}/.dotfiles/bin/computah'
+LOG = f'{HOME}/Library/Logs/codex-review.log'
+PER_RUN = 2
+BUDGET_USD = '4'
+
+SCHEMA = {
+  'type': 'object', 'additionalProperties': False,
+  'required': ['verdict', 'line', 'review_md', 'lesson', 'followup_prompt'],
+  'properties': {
+    'verdict': {'enum': ['ready_for_ej', 'fix', 'reject', 'info']},
+    'line': {'type': 'string', 'maxLength': 160},
+    'review_md': {'type': 'string'},
+    'lesson': {'anyOf': [{'type': 'null'}, {'type': 'object', 'additionalProperties': False,
+               'required': ['title', 'what', 'rule'],
+               'properties': {'title': {'type': 'string'}, 'what': {'type': 'string'}, 'rule': {'type': 'string'}}}]},
+    'followup_prompt': {'anyOf': [{'type': 'null'}, {'type': 'string'}]},
+  },
+}
+
+PROMPT = """You are the coordinator who judges work done by EJ's Codex robot on his Windows PC ("computah").
+Codex ran a job unattended. Judge it the way EJ would, then answer ONLY with the JSON the schema asks for.
+
+Read first, in this order:
+1. Codex's house rules: {agents}
+2. The running lessons (what past reviews liked and rejected): {lessons}
+3. The job prompt Codex was given: {prompt}
+4. Codex's result: {result}
+5. Every file the result or its bundle points at (reports, patches, shadow runs, proof). Paths under
+   ~/Desktop/from-computah/codex/ live at {inbox}/ (same files; read them there). Bundles outside
+   codex/ are not readable from here: say so instead of guessing. Read the actual output a human would see, line by line. Not the test counts.
+
+How to judge (EJ's standards):
+- The output is what matters. Passing checks only mean the code runs. Read the real rows, cards, lines,
+  pages or numbers the job produced and ask: is each one true, clean and worth EJ's glance?
+- Silence beats a stretch. Monochrome, data-rooted, no decoration, fewer tests, subtract over add, the
+  one thing asked for (no variants). Plain short report, verdict first.
+- Check Codex's claims against the delivered files where you can. Say plainly what you could not verify
+  (you have read-only tools on the Mac; you cannot see the PC).
+- Never-list (if Codex crossed it, verdict is reject and say so first): pushing/PRs/deploys/posting,
+  deleting what it didn't create, Unreal/SB2 except sb2-beta, waking the PC, installs, secrets in output.
+
+Verdicts:
+- "ready_for_ej": good enough to ship; it waits for EJ (or a live session) to apply. The review says
+  exactly what to apply and how.
+- "fix": real defects with a clear, bounded fix inside the original job's scope. Write followup_prompt:
+  a complete Codex job prompt (it runs with no other context), naming the defects you SAW with real
+  examples, what "done" looks like, and the original job's rules. Never ask it to deploy, push or post.
+- "reject": wrong direction or a Never-list breach; needs EJ. No followup.
+- "info": a report or research job with nothing to apply; summarize what EJ should know.
+{chain_note}
+line: ONE plain line under 160 chars for the wall (no markdown, no paths), e.g.
+  "sb2 #512 glow view: ready, apply branch agent/512 in sb2-beta" or "moments r2: 2 junk cards, fix queued".
+review_md: the full review, short. Verdict first, then what you read, what is good, what is wrong (quote
+  the real output), what you could not verify, and for ready_for_ej the exact apply steps.
+lesson: ONE lesson for Codex if this job taught one (a miss to avoid, or a KEEP worth repeating), else
+  null. It must be concrete and drawn from this job's real output, not a restatement of AGENTS.md. Don't
+  repeat a lesson already in LESSONS.md; if it repeats one, say so in review_md instead (that rule should
+  move into AGENTS.md).
+No personal facts about EJ or anyone in his life in the lesson or followup (they are copied to the PC).
+"""
+
+
+def log(msg):
+    with open(LOG, 'a') as f:
+        f.write(f'{datetime.datetime.now():%Y-%m-%d %H:%M:%S} {msg}\n')
+
+
+def ledger():
+    done = {}
+    try:
+        for line in open(LEDGER):
+            parts = line.rstrip('\n').split('\t')
+            if parts and parts[0]:
+                done[parts[0]] = parts
+    except OSError:
+        pass
+    return done
+
+
+def auto_followups():
+    try:
+        return {l.strip() for l in open(FOLLOWUPS) if l.strip()}
+    except OSError:
+        return set()
+
+
+def candidates():
+    done = ledger()
+    out = []
+    for p in sorted(glob.glob(f'{INBOX}/*.result.md'), key=os.path.getmtime):
+        slug = os.path.basename(p)[:-len('.result.md')]
+        if slug not in done:
+            out.append((slug, p))
+    return out
+
+
+def fetch_prompt(slug, work):
+    """The job prompt lives on the PC as done\\<slug>.md (or failed\\). scp, never an ssh pipe."""
+    dest = f'{work}/{slug}.prompt.md'
+    for folder in ('done', 'failed'):
+        r = subprocess.run(['scp', '-q', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+                            f'computah:/C:/dev/computah/codex/{folder}/{slug}.md', dest],
+                           stdin=subprocess.DEVNULL, capture_output=True, timeout=90)
+        if r.returncode == 0 and os.path.exists(dest):
+            return dest
+    return None
+
+
+def judge(slug, result_path):
+    work = f'{STATE}/work/{slug}'
+    os.makedirs(work, exist_ok=True)
+    prompt_path = fetch_prompt(slug, work) or '(the job prompt could not be fetched from the PC; judge from the result alone and say so)'
+    chain = ''
+    if slug in auto_followups():
+        chain = ('\nThis job was itself an automatic follow-up. Do NOT return "fix": if defects remain, return '
+                 '"ready_for_ej" or "reject" and list them; a human decides the next round.\n')
+    text = PROMPT.format(inbox=INBOX, agents=AGENTS, lessons=LESSONS, prompt=prompt_path, result=result_path, chain_note=chain)
+    cmd = [CLAUDE, '-p', text, '--output-format', 'json', '--json-schema', json.dumps(SCHEMA),
+           '--allowedTools', 'Read', 'Grep', 'Glob', '--max-budget-usd', BUDGET_USD,
+           '--add-dir', INBOX, '--add-dir', f'{REPO}/codex', '--add-dir', work,
+           '--no-session-persistence']
+    r = subprocess.run(cmd, cwd=work, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=1800)
+    if r.returncode != 0:
+        raise RuntimeError(f'claude rc={r.returncode}: {(r.stderr or r.stdout)[-400:]}')
+    env = json.loads(r.stdout)
+    out = env.get('structured_output')
+    if out is None:
+        out = json.loads(env.get('result') or '{}')
+    for k in SCHEMA['required']:
+        if k not in out:
+            raise RuntimeError(f'judge output missing {k}')
+    return out
+
+
+def add_lesson(slug, lesson):
+    today = datetime.date.today().isoformat()
+    short = re.sub(r'^\d{8}-\d{4}-', '', slug)
+    entry = f"### {today} | {short} | {lesson['title'].strip()}\nWhat happened: {lesson['what'].strip()}\nRule: {lesson['rule'].strip()}\n\n"
+    entry = entry.encode('ascii', 'replace').decode('ascii')   # the PC reads it; house files are ASCII
+    body = open(LESSONS).read()
+    marker = '---\n\n'
+    i = body.find(marker)
+    if i < 0:
+        raise RuntimeError('LESSONS.md has no --- marker')
+    body = body[:i + len(marker)] + entry + body[i + len(marker):]
+    with open(LESSONS + '.part', 'w') as f:
+        f.write(body)
+    os.replace(LESSONS + '.part', LESSONS)
+    r = subprocess.run(['scp', '-q', '-o', 'BatchMode=yes', LESSONS, 'computah:/C:/Users/ejfox/.codex/LESSONS.md'],
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=90)
+    if r.returncode != 0:
+        log(f'{slug}: lesson saved locally, scp to PC failed (next lesson retries)')
+    subprocess.run(['git', '-C', REPO, 'commit', '-q', '-m', f'codex LESSONS: {short} (auto review)', '--', 'codex/LESSONS.md'],
+                   stdin=subprocess.DEVNULL, capture_output=True, timeout=60)
+
+
+def job_cwd(slug):
+    """The original job's working directory, from its sidecar done\\<slug>.json (scp, never a pipe)."""
+    dest = f'{STATE}/work/{slug}/meta.json'
+    r = subprocess.run(['scp', '-q', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=10',
+                        f'computah:/C:/dev/computah/codex/done/{slug}.json', dest],
+                       stdin=subprocess.DEVNULL, capture_output=True, timeout=90)
+    if r.returncode != 0:
+        return None
+    try:
+        return json.load(open(dest)).get('cwd') or None
+    except (OSError, ValueError):
+        return None
+
+
+def queue_followup(slug, prompt):
+    cwd = job_cwd(slug)
+    if not cwd:
+        raise RuntimeError('original job cwd unknown; not queueing a follow-up blind')
+    short = re.sub(r'^\d{8}-\d{4}-', '', slug)[:60]
+    path = f'{STATE}/work/{slug}/{short}-fix.md'   # the queue names the job after the file
+    with open(path, 'w') as f:
+        f.write(prompt.rstrip() + '\n')
+    r = subprocess.run([COMPUTAH, 'codex', 'add', path, cwd],
+                       stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=180)
+    m = re.search(r'queued (\S+)', r.stdout or '')
+    if not m:
+        raise RuntimeError(f'codex add failed: {(r.stdout + r.stderr)[-300:]}')
+    with open(FOLLOWUPS, 'a') as f:
+        f.write(m.group(1) + '\n')
+    return m.group(1)
+
+
+def publish_wall(entry):
+    """review.json on the PC: newest first, last 8. The wall reads it (netrunner _codex_gather)."""
+    path = f'{STATE}/review.json'
+    try:
+        hist = json.load(open(path))
+    except (OSError, ValueError):
+        hist = []
+    hist = [entry] + [h for h in hist if h.get('slug') != entry['slug']]
+    hist = hist[:8]
+    with open(path + '.part', 'w') as f:
+        json.dump(hist, f, indent=1)
+    os.replace(path + '.part', path)
+    subprocess.run(['scp', '-q', '-o', 'BatchMode=yes', path, 'computah:/C:/dev/computah/codex/review.json'],
+                   stdin=subprocess.DEVNULL, capture_output=True, timeout=90)
+
+
+def review_one(slug, result_path, dry=False):
+    out = judge(slug, result_path)
+    if dry:
+        print(json.dumps(out, indent=1))
+        return
+    verdict = out['verdict']
+    followup = ''
+    if verdict == 'fix' and out.get('followup_prompt') and slug not in auto_followups():
+        try:
+            followup = queue_followup(slug, out['followup_prompt'])
+        except Exception as e:
+            log(f'{slug}: follow-up not queued ({e}); handing to EJ')
+            verdict = 'ready_for_ej'
+    elif verdict == 'fix':
+        verdict = 'ready_for_ej'   # a second round needs a human; never chain auto follow-ups
+    os.makedirs(REVIEWS, exist_ok=True)
+    head = f'# Review: {slug}\n\nVerdict: **{verdict}**' + (f' · follow-up queued: `{followup}`' if followup else '') + '\n\n'
+    with open(f'{REVIEWS}/{slug}.review.md', 'w') as f:
+        f.write(head + out['review_md'].strip() + '\n')
+    if out.get('lesson'):
+        add_lesson(slug, out['lesson'])
+    now = datetime.datetime.now().isoformat(timespec='seconds')
+    publish_wall({'slug': slug, 'verdict': verdict, 'line': out['line'], 'ts': now, 'followup': followup})
+    with open(LEDGER, 'a') as f:
+        f.write(f'{slug}\t{now}\t{verdict}\t{followup}\n')
+    log(f'{slug}: {verdict}' + (f' -> {followup}' if followup else '') + f' | {out["line"]}')
+
+
+def main(argv):
+    os.makedirs(STATE, exist_ok=True)
+    if os.path.exists(f'{STATE}/off'):
+        return 0
+    lock = open(f'{STATE}/lock', 'w')
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        return 0
+    try:
+        os.listdir(INBOX)   # macOS privacy (TCC) can block ~/Desktop for launchd jobs; glob would hide it
+    except OSError as e:
+        log(f'cannot read {INBOX}: {e}')
+        return 1
+    todo = candidates()
+    if '--seed' in argv:
+        now = datetime.datetime.now().isoformat(timespec='seconds')
+        with open(LEDGER, 'a') as f:
+            for slug, _ in todo:
+                f.write(f'{slug}\t{now}\tseeded\t\n')
+        print(f'seeded {len(todo)}')
+        return 0
+    for slug, path in todo[:PER_RUN]:
+        if time_too_fresh(path):
+            continue
+        try:
+            review_one(slug, path, dry='--dry' in argv)
+        except Exception as e:
+            log(f'{slug}: review failed, retries next run: {e}')
+        if '--dry' in argv:
+            break
+    return 0
+
+
+def time_too_fresh(path):
+    """Codex tomacs the result before the bundle finishes landing: wait 3 min after the last write."""
+    import time
+    return time.time() - os.path.getmtime(path) < 180
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))
