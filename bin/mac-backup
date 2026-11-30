@@ -40,12 +40,12 @@ case "${1:-run}" in
     # Exit 3 = snapshot saved but some files unreadable: mostly iCloud "Optimize Mac
     # Storage" placeholders (evicted, cloud-only), which iCloud itself holds. Report, don't alarm.
     if [ "$rc" -eq 0 ]; then
-      "$HOME/.dotfiles/bin/kuma-push" 1b2c5e4a883655dd1163c65014e47944 up "restic snapshot ok"
+      "$HOME/.dotfiles/bin/kuma-push" mac-backup up "restic snapshot ok"
     elif [ "$rc" -eq 3 ]; then
       skipped=$(tail -n +"$((start + 1))" "$LOG" | grep -c '^error: ')
-      "$HOME/.dotfiles/bin/kuma-push" 1b2c5e4a883655dd1163c65014e47944 up "snapshot ok, $skipped unreadable skipped (iCloud cloud-only)"
+      "$HOME/.dotfiles/bin/kuma-push" mac-backup up "snapshot ok, $skipped unreadable skipped (iCloud cloud-only)"
     else
-      "$HOME/.dotfiles/bin/kuma-push" 1b2c5e4a883655dd1163c65014e47944 down "restic backup exit $rc"
+      "$HOME/.dotfiles/bin/kuma-push" mac-backup down "restic backup exit $rc"
     fi
     ;;
   *) sed -n '2,8p' "$0" | sed 's/^# \{0,1\}//'; exit 1 ;;

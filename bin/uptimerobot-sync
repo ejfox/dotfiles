@@ -34,6 +34,10 @@ MONITORS = [
     ("archive.ejfox.com",          "https://archive.ejfox.com",                       HTTP,    None),
     ("umami.tools.ejfox.com",      "https://umami.tools.ejfox.com",                   HTTP,    None),
     ("grafana.tools.ejfox.com/login", "https://grafana.tools.ejfox.com/login",        HTTP,    None),
+    # watch the watchers from off-box (alert audit 2026-11-30): Kuma and n8n run on the VPS,
+    # so nothing on the VPS can report them dead
+    ("Uptime Kuma (status.tools)", "https://status.tools.ejfox.com",                  HTTP,    None),
+    ("n8n (healthz)",              "https://n8n.tools.ejfox.com/healthz",             KEYWORD, '"status":"ok"'),
     # public sites (Cloudflare zones) — keyword = the site's own title text
     ("ejfox.com",                  "https://ejfox.com",                               HTTP,    None),
     ("artartartgame.com",          "https://artartartgame.com",                       KEYWORD, "Art Art Art"),
