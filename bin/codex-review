@@ -285,8 +285,7 @@ def main(argv):
         print(f'seeded {len(todo)}')
         return 0
     for slug, path in todo[:PER_RUN]:
-        if time_too_fresh(path):
-            continue
+        settle(path)
         try:
             review_one(slug, path, dry='--dry' in argv)
         except Exception as e:
@@ -296,10 +295,13 @@ def main(argv):
     return 0
 
 
-def time_too_fresh(path):
-    """Codex tomacs the result before the bundle finishes landing: wait 3 min after the last write."""
+def settle(path):
+    """Codex tomacs the result before the bundle finishes landing: wait until 3 min after the last write.
+    Wait here rather than skip: nothing else wakes this job until the 30-min timer (lost 10 min on 11-30)."""
     import time
-    return time.time() - os.path.getmtime(path) < 180
+    left = 180 - (time.time() - os.path.getmtime(path))
+    if left > 0:
+        time.sleep(left)
 
 
 if __name__ == '__main__':
