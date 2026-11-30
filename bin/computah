@@ -399,7 +399,14 @@ PS
       bad "sd-server down with no lease or game: computah sd-server start"
     fi
     # Qwen holds ~9 GB of VRAM; the policy is off when done (report only, a session may be using it)
-    nc -z -G 3 "$h" 8085 2>/dev/null && bad "Qwen (:8085) still loaded, 9 GB VRAM: computah llm off when done"
+    # The scrap mill (HOLD_scrap-mill) keeps Qwen loaded on purpose while it drains its backlog
+    # and unloads it when done (EJ, 2026-11-30: "mill first"); only Qwen with no mill hold is a leftover.
+    if nc -z -G 3 "$h" 8085 2>/dev/null; then
+      case "$pchold" in
+        *HOLD_scrap-mill*) ok "Qwen (:8085) loaded for the scrap mill (HOLD_scrap-mill)" ;;
+        *) bad "Qwen (:8085) still loaded, 9 GB VRAM: computah llm off when done" ;;
+      esac
+    fi
     if [ "$sched" -eq 1 ] && [ $(( ${#probs[@]} + ${#fixes[@]} )) -gt 0 ]; then
       level=info; [ "${#probs[@]}" -gt 0 ] && level=warning
       msg="computah doctor: ${#probs[@]} problem(s)"
@@ -592,6 +599,8 @@ PS
         # The llama-server task already exists and runs through hidden-ps.vbs (no console popup,
         # 2026-11-24). It is NOT re-created here any more: the wrapped command is over schtasks'
         # 261-char /tr limit. To change flags, edit the task's action on the PC (task-backup has the XML).
+        # Since 2026-11-30 it runs -c 16384 -np 2 (two 8k slots for the scrap mill's two lanes);
+        # the XML is versioned in computah-telemetry/pc/tasks/llama-server.xml.
         # check the port, not the name: embed-server (:8090) is a llama-server.exe too
         _rc=0; _r=$(rssh "netstat -ano | findstr LISTENING | findstr :8085 >nul && echo already running || (schtasks /run /tn llama-server >nul && echo llama-server starting on :8085)" | tr -d '\r') || _rc=$?
         echo "${_r:-llm on: remote command failed (rc=$_rc)}"
