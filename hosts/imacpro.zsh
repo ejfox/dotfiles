@@ -27,6 +27,10 @@ export PREVIEW_PORT=4173
 export DESKTOP_PROJECTS="$HOME/projects"
 export ARCHIVE_DIR="$HOME/archive"
 
+# scrapbook CLI/TUI from the monorepo's live checkout (main; the mill runs from it too).
+# Reads creds from apps/cli/.env. The laptop's `scrap` is the old npm-linked scrapbook-cli.
+alias scrap='node ~/code/scrapbook-core/.worktrees/live/apps/cli/index.mjs'
+
 # --- Machine info / thermals ------------------------------------------------
 alias cores='sysctl -n hw.ncpu'
 alias temp='sudo powermetrics --samplers smc -i1 -n1 | grep -i "CPU die temperature"'
