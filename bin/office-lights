@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""office-lights onair | restore | status
+"""office-lights onair | night | restore | status
 On-air look for the iPhone cam (matches obs/luts/ejfox-iphone-onair.cube, tuned 2026-10-26):
 key "Office Show Light" 5000K 50%, fill "Desk Lamp" 4500K 45% + "Desk Underlight" 4000K 30%.
 `onair` saves the Office's current state first (once; a pending save is never overwritten),
@@ -10,6 +10,12 @@ import json, os, ssl, sys, urllib.request
 ONAIR = {"Office Show Light": {"k": 5000, "bri": 50},
          "Desk Lamp": {"k": 4500, "bri": 45},
          "Desk Underlight": {"k": 4000, "bri": 30}}
+# After dark the window stops filling, so the 5000K key reads cold and flat.
+# Night: key down and warmer, practicals up (DJ Light = clip lamp on the brick). Tuned 2026-11-30.
+NIGHT = {"Office Show Light": {"k": 3800, "bri": 12},
+         "Desk Lamp": {"k": 3200, "bri": 55},
+         "Desk Underlight": {"k": 2700, "bri": 25},
+         "DJ Light": {"bri": 80}}
 ALLOWED = {"office"}
 STATE = os.path.expanduser("~/.cache/office-lights/before.json")
 
@@ -55,19 +61,20 @@ def put(light, body):
 
 def main(cmd):
     lights = office()
-    if cmd == "onair":
+    if cmd in ("onair", "night"):
+        look = {"onair": ONAIR, "night": NIGHT}[cmd]
         if not os.path.exists(STATE):
             os.makedirs(os.path.dirname(STATE), exist_ok=True)
             state = {n: {"on": l["on"]["on"], "bri": l.get("dimming", {}).get("brightness"),
                          "mirek": l.get("color_temperature", {}).get("mirek")} for n, l in lights.items()}
             json.dump(state, open(STATE, "w"), indent=1)
-        for n, s in ONAIR.items():
+        for n, s in look.items():
             if n in lights:
                 body = {"on": {"on": True}, "dimming": {"brightness": s["bri"]}}
-                if "color_temperature" in lights[n]:
+                if "k" in s and "color_temperature" in lights[n]:
                     body["color_temperature"] = {"mirek": round(1e6 / s["k"])}
                 put(lights[n], body)
-        print("on-air")
+        print(cmd)
     elif cmd == "restore":
         if not os.path.exists(STATE):
             print("nothing saved"); return
