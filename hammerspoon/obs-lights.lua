@@ -53,18 +53,30 @@ local function startAudiowatch()
   M.audiowatch:start()
 end
 
+-- greenroom: the guest queue (callers, voicemails, ride-alongs), ~/code/stream-overlays/greenroom.
+-- Control page http://127.0.0.1:7789/. It takes every guest off the air when it starts and stops.
+local GREENROOM = os.getenv("HOME") .. "/code/stream-overlays/greenroom/greenroom.py"
+local function startGreenroom()
+  if M.greenroom and M.greenroom:isRunning() then return end
+  M.greenroom = hs.task.new("/usr/local/bin/python3", function(code, _, err)
+    if code ~= 0 then print("greenroom exited " .. code .. ": " .. (err or "")) end
+  end, { GREENROOM, "serve" })
+  M.greenroom:start()
+end
+
 M.watcher = hs.application.watcher.new(function(_, event, app)
   if not app or app:bundleID() ~= OBS then return end
   if event == hs.application.watcher.launched then
-    run("onair"); startAutomute(); startAudiowatch()
+    run("onair"); startAutomute(); startAudiowatch(); startGreenroom()
   elseif event == hs.application.watcher.terminated then
     run("restore")
     if M.automute and M.automute:isRunning() then M.automute:terminate() end
     if M.audiowatch and M.audiowatch:isRunning() then M.audiowatch:terminate() end
+    if M.greenroom and M.greenroom:isRunning() then M.greenroom:terminate() end
   end
 end):start()
 
 -- OBS already open when Hammerspoon (re)loads: make sure the helpers are running
-if hs.application.get(OBS) then startAutomute(); startAudiowatch() end
+if hs.application.get(OBS) then startAutomute(); startAudiowatch(); startGreenroom() end
 
 return M
