@@ -6,6 +6,8 @@
   obs-cmd fpv           FPV is ready on computah: switch to "Game · computah" and post a notification.
                         Called over ssh by computah's stream-ready.ps1 -Fpv (EJ 2026-12-03: fewer
                         clicks from zero to live). Never starts a stream.
+  obs-cmd quit-if-idle  quit OBS unless it's streaming or recording; prints quit / busy / down.
+                        computah's stream-ready.ps1 -AutoDone calls it, only if it opened this OBS.
 
 Password comes from OBS's own websocket config, never printed.
 """
@@ -63,6 +65,17 @@ def main(args):
         if cmd == "fpv":
             notify("FPV ready. OBS is on Game · computah; start the stream when you want.")
         print(f"ok scene {scene}")
+        return 0
+
+    if cmd == "quit-if-idle":
+        c = connect()
+        if c is None:
+            print("down")
+        elif c.get_stream_status().output_active or c.get_record_status().output_active:
+            print("busy")
+        else:
+            subprocess.run(["osascript", "-e", 'tell application "OBS" to quit'], capture_output=True)
+            print("quit")
         return 0
 
     print(__doc__.strip())
