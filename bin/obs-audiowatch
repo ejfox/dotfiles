@@ -1,0 +1,145 @@
+#!/usr/local/bin/python3
+"""obs-audiowatch — shout when the stream's sound is broken (EJ 2026-12-03: "surface big alerts if
+like, the sound isn't coming thru, or the mic isn't on, or its muted, little shits like that").
+
+Only while OBS is STREAMING or RECORDING (idle OBS is nobody's business):
+  MIC MUTED            the SM7dB is muted or its fader is at zero, outside the BRB/Starting Soon
+                       scenes (obs-automute mutes it there on purpose)
+  MIC SILENT           no signal from the SM7dB for 30 s (unplugged, interface asleep, wrong input)
+  GAME AUDIO MUTED     the computah feed is on screen but muted or faded out
+  NO GAME AUDIO        the computah feed is on screen but silent for 60 s (VoiceMeeter/teleport)
+Checked the moment the stream starts, then every 2 s; a problem that persists is repeated every
+30 s, and "fixed" is announced once when it clears.
+
+Prints one line per alert: "ALERT <text>" or "OK <text>". hammerspoon/obs-lights.lua starts it
+when OBS launches and turns those lines into big on-screen alerts. Exits when OBS closes.
+Password comes from OBS's own websocket config, never printed.
+
+  obs-audiowatch           run (foreground)
+  obs-audiowatch --check   listen 35 s, then print what's wrong right now even if OBS is idle
+"""
+import json, logging, math, os, sys, threading, time
+import obsws_python as obs
+
+logging.disable(logging.CRITICAL)
+
+MIC = "SM7dB"
+GAME = "computah (Teleport)"
+MUTE_SCENES = {"Show · BRB", "Show · Starting Soon"}
+SILENT_DB = -50      # quieter than this counts as no signal
+MIC_SILENT_S = 30
+GAME_SILENT_S = 60
+REPEAT_S = 30
+FIXED = {"mic-muted": "mic unmuted", "mic-silent": "mic signal back",
+         "game-muted": "game audio unmuted", "game-silent": "game audio back"}
+CFG = os.path.expanduser("~/Library/Application Support/obs-studio/plugin_config/obs-websocket/config.json")
+
+
+def connect(kind, **extra):
+    cfg = json.load(open(CFG))
+    for _ in range(90):  # OBS takes a few seconds to bring the websocket up after launch
+        try:
+            return kind(host="127.0.0.1", port=cfg["server_port"], password=cfg["server_password"], timeout=5, **extra)
+        except Exception:
+            time.sleep(2)
+    sys.exit("obs-audiowatch: obs-websocket never came up")
+
+
+def say(kind, text):
+    print(f"{kind} {text}", flush=True)
+
+
+req = connect(obs.ReqClient)
+lock = threading.Lock()
+last_loud = {MIC: time.time(), GAME: time.time()}   # input name -> last time it had signal
+went_active = time.time()
+
+
+def on_input_volume_meters(data):
+    now = time.time()
+    with lock:
+        for meter in data.inputs:
+            name = meter["inputName"]
+            if name not in last_loud:
+                continue
+            peaks = [channel[1] for channel in meter["inputLevelsMul"] if len(channel) > 1]
+            if peaks and 20 * math.log10(max(max(peaks), 1e-9)) > SILENT_DB:
+                last_loud[name] = now
+
+
+def silenced(name):
+    """Muted, or the fader is all the way down."""
+    return req.get_input_mute(name).input_muted or req.get_input_volume(name).input_volume_db < -90
+
+
+def problems():
+    """The current list of (key, alert text)."""
+    now = time.time()
+    found = []
+    scene = req.get_current_program_scene().scene_name
+    with lock:
+        mic_quiet = now - max(last_loud[MIC], went_active)
+        game_quiet = now - max(last_loud[GAME], went_active)
+
+    if scene not in MUTE_SCENES:
+        if silenced(MIC):
+            found.append(("mic-muted", "MIC MUTED"))
+        elif mic_quiet > MIC_SILENT_S:
+            found.append(("mic-silent", f"MIC SILENT for {int(mic_quiet)} s"))
+
+    try:
+        game_on_screen = req.get_source_active(GAME).video_active
+    except Exception:
+        game_on_screen = False   # source missing: nothing to check
+    if game_on_screen:
+        if silenced(GAME):
+            found.append(("game-muted", "GAME AUDIO MUTED"))
+        elif game_quiet > GAME_SILENT_S:
+            found.append(("game-silent", f"NO GAME AUDIO for {int(game_quiet)} s"))
+    return found
+
+
+def output_active():
+    return req.get_stream_status().output_active or req.get_record_status().output_active
+
+
+events = connect(obs.EventClient, subs=obs.Subs.LOW_VOLUME | obs.Subs.INPUTVOLUMEMETERS)
+events.callback.register([on_input_volume_meters])
+
+if "--check" in sys.argv:
+    time.sleep(MIC_SILENT_S + 5)
+    found = problems()
+    for _, alert in found:
+        say("ALERT", alert)
+    if not found:
+        say("OK", "nothing wrong")
+    sys.exit(0)
+
+open_alerts = {}   # key -> last time shown
+was_active = False
+while True:
+    time.sleep(2)
+    try:
+        active = output_active()
+        if active and not was_active:
+            went_active = time.time()
+        was_active = active
+        current = problems() if active else []
+    except Exception:
+        try:
+            req.get_version()
+            continue           # a hiccup: try again next tick
+        except Exception:
+            sys.exit(0)        # OBS is gone
+
+    now = time.time()
+    keys = {key for key, _ in current}
+    for key, alert in current:
+        if now - open_alerts.get(key, 0) >= REPEAT_S:
+            say("ALERT", alert)
+            open_alerts[key] = now
+    for key in list(open_alerts):
+        if key not in keys:
+            del open_alerts[key]
+            if active:
+                say("OK", FIXED[key])

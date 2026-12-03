@@ -22,17 +22,49 @@ local function startAutomute()
   M.automute:start()
 end
 
+-- obs-audiowatch: while streaming/recording, prints "ALERT <text>" when the mic is muted or silent
+-- or the computah game audio is muted or missing, and "OK <text>" when it's fixed (EJ 2026-12-03:
+-- "big alerts if the sound isn't coming thru"). Shown here on every screen. No sound: system audio
+-- is captured by OBS, so a beep would go out on the stream.
+local AUDIOWATCH = os.getenv("HOME") .. "/.dotfiles/bin/obs-audiowatch"
+local BIG = { textSize = 64, textColor = { hex = "#ffffff" }, fillColor = { hex = "#e60067", alpha = 0.95 },
+              strokeColor = { hex = "#ff277d" }, strokeWidth = 6, radius = 12, padding = 40 }
+local SMALL = { textSize = 28, textColor = { hex = "#000000" }, fillColor = { hex = "#6eedf7", alpha = 0.9 },
+                strokeWidth = 0, radius = 8 }
+local function announce(line)
+  local kind, text = line:match("^(%u+) (.+)$")
+  if not kind then return end
+  for _, screen in ipairs(hs.screen.allScreens()) do
+    if kind == "ALERT" then hs.alert.show("◆ " .. text, BIG, screen, 8)
+    else hs.alert.show(text, SMALL, screen, 3) end
+  end
+end
+local function startAudiowatch()
+  if M.audiowatch and M.audiowatch:isRunning() then return end
+  local pending = ""
+  M.audiowatch = hs.task.new("/usr/local/bin/python3", function(code, _, err)
+    if code ~= 0 then print("obs-audiowatch exited " .. code .. ": " .. (err or "")) end
+  end, function(_, out)
+    pending = pending .. (out or "")
+    for line in pending:gmatch("([^\n]*)\n") do announce(line) end
+    pending = pending:match("[^\n]*$")
+    return true
+  end, { AUDIOWATCH })
+  M.audiowatch:start()
+end
+
 M.watcher = hs.application.watcher.new(function(_, event, app)
   if not app or app:bundleID() ~= OBS then return end
   if event == hs.application.watcher.launched then
-    run("onair"); startAutomute()
+    run("onair"); startAutomute(); startAudiowatch()
   elseif event == hs.application.watcher.terminated then
     run("restore")
     if M.automute and M.automute:isRunning() then M.automute:terminate() end
+    if M.audiowatch and M.audiowatch:isRunning() then M.audiowatch:terminate() end
   end
 end):start()
 
--- OBS already open when Hammerspoon (re)loads: make sure the automute is running
-if hs.application.get(OBS) then startAutomute() end
+-- OBS already open when Hammerspoon (re)loads: make sure the helpers are running
+if hs.application.get(OBS) then startAutomute(); startAudiowatch() end
 
 return M
