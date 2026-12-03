@@ -60,6 +60,9 @@ local function startGreenroom()
   if M.greenroom and M.greenroom:isRunning() then return end
   M.greenroom = hs.task.new("/usr/local/bin/python3", function(code, _, err)
     if code ~= 0 then print("greenroom exited " .. code .. ": " .. (err or "")) end
+    -- Crashed or killed while OBS is up (0 = OBS gone, 1 = setup never run): restart it, and the
+    -- restart takes whoever was on air off.
+    if code ~= 0 and code ~= 1 and hs.application.get(OBS) then hs.timer.doAfter(3, startGreenroom) end
   end, { GREENROOM, "serve" })
   M.greenroom:start()
 end
