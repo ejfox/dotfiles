@@ -258,29 +258,14 @@ def main():
             urls = u; repo = r
             if i: r["fallback"] = "%s has nothing showable" % ranked[0]["name"]
             break
-    # the pebble (brief-pictures writes ~/.local/state/pebble.json at the first keystroke): its
-    # material ranks FIRST, so the arranged windows ARE the pebble's materials. Same gate as every
-    # other URL: only an http(s) page that answers anonymously is shown; a vault file is reported, not shown.
-    pebble = None
-    try: pebble = json.load(open(os.path.join(HOME, ".local/state/pebble.json")))
-    except (OSError, ValueError): pass
-    if pebble and not pebble.get("done_at"):
-        link = pebble.get("link") or ""
-        why = "pebble: " + pebble.get("text", "")[:70]
-        if link.startswith("http"):
-            good, code = reachable(link)
-            if good: urls = [{"url": link, "why": why}] + [u for u in urls if u["url"] != link]
-            else: dropped.insert(0, {"url": link, "why": why + " (not reachable anonymously, HTTP %s)" % code})
-        elif link: dropped.insert(0, {"url": link, "why": why + " (vault file, lives on the Mac)"})
     runners = [{"name": r["name"], "score": r["score"]} for r in ranked if r is not repo]
     mode = "code" if repo else ("writing" if wr else "idle")
     if repo and wr and wr[0]["ago_s"] < repo["ago_s"]: mode = "writing"
     d = {"ts": int(NOW), "host": os.uname().nodename.split(".")[0], "mode": mode, "repo": repo, "runners": runners,
-         "writing": wr[:3], "urls": urls, "dropped": dropped, "signals": len(sig), "pebble": pebble}
+         "writing": wr[:3], "urls": urls, "dropped": dropped, "signals": len(sig)}
     if "--json" in sys.argv:
         print(json.dumps(d)); return
     print("mode    %s" % mode)
-    if pebble and not pebble.get("done_at"): print("pebble  %s" % pebble.get("text", ""))
     if repo:
         print("repo    %s  (%s)  branch %s  score %d via %s, last %ds ago%s" % (repo["name"], repo["path"], repo.get("branch"), repo["score"],
               ",".join("%s x%d" % kv for kv in repo["srcs"].items()), repo["ago_s"], "  PRIVATE" if repo.get("private") else ""))

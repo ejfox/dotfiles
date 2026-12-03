@@ -2229,22 +2229,6 @@ PYEOF
     esac
     ;;
 
-  pebble)
-    # The day's pebble (brief-pictures writes ~/.local/state/pebble.json at the first keystroke and
-    # copies it to farm\pebble.json; the wall shows it as its top line). `computah pebble done` marks
-    # it done (the wall then shows "done HH:MM" quietly for the rest of the day). No count, no streak.
-    PB="$HOME/.local/state/pebble.json"
-    case "${2:-status}" in
-      done)
-        [ -s "$PB" ] || { echo "no pebble today"; exit 1; }
-        PB="$PB" /usr/bin/python3 -c 'import json,os,datetime
-p=os.environ["PB"]; d=json.load(open(p)); d["done_at"]=datetime.datetime.now().isoformat(timespec="seconds"); json.dump(d,open(p,"w"),indent=1); print("pebble done:", d.get("text","")[:80])'
-        scp -q -o ConnectTimeout=8 "$PB" "computah:C:/dev/computah/farm/pebble.json" 2>/dev/null || echo "(PC unreachable; the wall catches up when brief-pictures next copies it)"
-        ;;
-      *) [ -s "$PB" ] && PB="$PB" /usr/bin/python3 -c 'import json,os;d=json.load(open(os.environ["PB"]));print(("done "+d["done_at"][11:16]+" | " if d.get("done_at") else "open | ")+d["text"]+"\n"+d.get("source","")+" | "+d.get("link",""))' || echo "no pebble today" ;;
-    esac
-    ;;
-
   embers)
     # Night mode (2026-11-24). The decision runs in netrunner.py's gather loop on the PC
     # (embers_tick: past 01:00 + both machines idle 30 min -> ASLEEP; input before 06:00 ->

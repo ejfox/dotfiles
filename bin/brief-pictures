@@ -377,7 +377,7 @@ def render_card(b, hero, art, path):
             what = wrap(what, M(32, "Medium"), W - 2 * PAD - 150)[0]
             d.text((PAD, y), when, font=M(32, "Medium"), fill=MUT); d.text((PAD + 150, y), what, font=M(32, "Medium"), fill=INKc); y += 48
         y += 22; d.line((PAD, y, W - PAD, y), fill=RULE, width=2); y += 34
-    if b["action"]:   # the ONE action lives on the card; the DM text keeps only the pebble line
+    if b["action"]:   # the ONE action lives on the card
         d.text((PAD, y), "NEXT", font=M(22, "Bold"), fill=MUT); y += 40
         d.text((PAD, y), wrap(b["action"], M(32, "Medium"), W - 2 * PAD)[0], font=M(32, "Medium"), fill=INKc); y += 48
         y += 22; d.line((PAD, y, W - PAD, y), fill=RULE, width=2); y += 34
@@ -426,101 +426,7 @@ def wait_first_keystroke(fallback="11:00"):
         time.sleep(60)
     print(f"◇ no keystroke by {fallback}; sending the card anyway"); return False
 
-# ---- pebble: the brief's first line (EJ approved 2026-11-24, "implement this wisdom"). One tiny,
-# concrete, if-then next step (~15 min) on the piece in progress: the newest vault draft or video
-# script; Sat/Sun aim at Monday's video; a voice memo transcribed last night (22:00-06:00) may take
-# the slot, quoted verbatim. Never a big task, no streaks, no guilt. Friday adds "made this week"
-# (chart-desk `desk made` output, facts + links, no scoring). Preview: brief-pictures --pebble [fri|sat].
-VAULT = f"{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/ejfox"
-MEMO_DIRS = [f"{VAULT}/voicememos", f"{HOME}/tp7/memos-real"]
-MEMO_FLOOR = dt.datetime(2026, 10, 28)
-def _excluded_words():
-    """Names to keep out of quoted memos: read at runtime from the memory file named by
-    BRIEF_MEMO_EXCLUDE_FILE in ~/.env (gitignored); nothing is spelled here."""
-    f = ""
-    try:
-        for line in open(f"{HOME}/.env"):
-            line = line.strip().removeprefix("export ")
-            if line.startswith("BRIEF_MEMO_EXCLUDE_FILE="): f = os.path.expanduser(line.split("=", 1)[1].strip().strip('"'))
-    except OSError: pass
-    if not f: return []
-    try:
-        for line in open(f):
-            if line.startswith("description:"):
-                m = re.search(r"USER:\s*([A-Z][a-z]+)(?:\s*\(pet name\s*([A-Z][a-z]+)\))?", line)
-                return [w.lower() for w in (m.groups() if m else ()) if w]
-    except OSError: pass
-    return []
-def _newest(d, pat="*.md"):
-    import glob
-    # 2026-11-25: only EJ's own pieces touched in the last 30 days. chart-desk's weekly auto-drafts
-    # are not his writing (the first pebble preview picked a 6-week-old one).
-    import time
-    def _his(f):
-        try:
-            with open(f, errors="ignore") as fh: head = fh.read(1500)
-        except OSError: return False
-        # 2026-12-03: the ai-react cue sheet (robot: true, shipped 12-01) was the pebble for 6 days
-        # ("add one line" to a script that didn't exist). Robot-made and finished pieces aren't next steps.
-        return ("chart-desk" not in head and not re.search(r"(?m)^robot:\s*true", head)
-                and not re.search(r"(?mi)^status:\s*(shipped|published|posted|done)\b", head))
-    fs = [f for f in glob.glob(f"{d}/{pat}")
-          if not os.path.basename(f).startswith(("!", "Untitled"))
-          and time.time() - os.path.getmtime(f) < 30 * 86400 and _his(f)]
-    return max(fs, key=os.path.getmtime) if fs else None
-def _title(f):
-    try:
-        for line in open(f):
-            if line.startswith("title:"): return line.split(":", 1)[1].strip().strip('"')
-    except OSError: pass
-    return os.path.basename(f).replace(".md", "").replace("-", " ")
-def night_memo(now=None):
-    """(line, path) of the best verbatim line from a memo transcribed last night, or None."""
-    now = now or dt.datetime.now()
-    start = (now - dt.timedelta(days=1)).replace(hour=22, minute=0, second=0, microsecond=0)
-    end = now.replace(hour=6, minute=0, second=0, microsecond=0)
-    bad = _excluded_words()
-    best = None
-    for d in MEMO_DIRS:
-        for f in (os.listdir(d) if os.path.isdir(d) else []):
-            path = f"{d}/{f}"
-            if not f.endswith((".md", ".txt")): continue
-            mt = dt.datetime.fromtimestamp(os.path.getmtime(path))
-            if mt < MEMO_FLOOR or not (start <= mt <= end): continue
-            try: text = open(path, errors="ignore").read()
-            except OSError: continue
-            if any(w and w in text.lower() for w in bad): continue
-            lines = [l.strip(" -•\t") for l in text.splitlines() if l.strip() and not l.startswith(("#", "---", "title:", "date:"))]
-            lines = [l for l in lines if 6 <= len(l.split()) <= 20]
-            if lines and (best is None or mt > best[2]): best = (lines[0], path, mt)
-    return (best[0], best[1]) if best else None
-PEBBLE_FILE = f"{HOME}/.local/state/pebble.json"   # ONE source; copied to computah farm\pebble.json for the wall
-def _vlink(path): return "obsidian://open?vault=ejfox&file=" + urllib.parse.quote(os.path.relpath(path, VAULT)) if path and path.startswith(VAULT) else (path or "")
-def pebble(day=None):
-    """{text, piece, link, source} for the day: night_idea (memo transcribed 22-06) > ship (draft/script) > story."""
-    day = day or dt.date.today(); wd = day.weekday()
-    memo = night_memo(dt.datetime.combine(day, dt.time(8, 0)))
-    if memo:
-        return {"text": f"when you open the laptop: pick up last night's idea: \"{memo[0]}\"", "piece": os.path.basename(memo[1]), "link": _vlink(memo[1]), "source": "night_idea"}
-    script = _newest(f"{VAULT}/video-scripts"); draft = _newest(f"{VAULT}/drafts")
-    if wd >= 5 and script:
-        return {"text": f"when you sit down: read the first page of \"{_title(script)}\" aloud once and mark the one line to cut (Monday's video)", "piece": _title(script), "link": _vlink(script), "source": "ship"}
-    if wd == 0 and (script or draft):
-        piece = script or draft
-        return {"text": f"this week's ONE piece is \"{_title(piece)}\". When you open the laptop: write its next paragraph, one, then stop", "piece": _title(piece), "link": _vlink(piece), "source": "ship"}
-    if draft:
-        return {"text": f"when you open the laptop: write the next paragraph of \"{_title(draft)}\" (one paragraph is the whole job)", "piece": _title(draft), "link": _vlink(draft), "source": "ship"}
-    if script:
-        return {"text": f"when you open the laptop: read the last scene of \"{_title(script)}\" and add one line", "piece": _title(script), "link": _vlink(script), "source": "ship"}
-    # 2026-11-25: the story-desk lane is deferred (no pack exists); fall back to his real ideas file
-    return {"text": "when you open the laptop: open !ideas and copy one line into a new script", "piece": "!ideas", "link": "obsidian://open?vault=ejfox&file=video-scripts/!ideas.md", "source": "ideas"}
-def pebble_line(day=None): return pebble(day)["text"]
-def write_pebble(pb, path=PEBBLE_FILE, ship=True):
-    """Write pebble.json (made_at now, done_at null) and copy it to the PC farm for the wall / working-on."""
-    pb = {**pb, "made_at": dt.datetime.now().isoformat(timespec="seconds"), "done_at": None}
-    os.makedirs(os.path.dirname(path), exist_ok=True); json.dump(pb, open(path, "w"), indent=1)
-    if ship: subprocess.run(["scp", "-q", "-o", "ConnectTimeout=8", path, "computah:C:/dev/computah/farm/pebble.json"], capture_output=True)
-    return pb
+# Friday: what he MADE this week (facts + links, no scoring); the DM's only extra block.
 def made_block():
     """Friday: what he MADE this week, from chart-desk `desk made` (facts + links, no scoring)."""
     import glob
@@ -569,9 +475,7 @@ def card_main():
             art = (wall, "from the wall", (pf.get("subject") or pf.get("why") or "your pick")[:40])
     card = f"{OUT}/sheet.jpg"          # send.sh ships sheet.jpg + message.txt as ONE DM
     render_card(b, hero, art, card)
-    # action first, headline under it (EJ 2026-11-24), then the raw ANOMALYWATCH lines the brief folded in
-    pb = pebble(); write_pebble(pb)   # the first keystroke makes the day's pebble: the DM's first line and the wall's top line
-    msg = f"◆ {pb['text']}\n" + f"**{b['headline']}**"   # one action line (the pebble); the Things pick is the card's NEXT row
+    msg = f"**{b['headline']}**"   # the daily next-step line was removed 2026-12-03 (EJ: "just remove the entire concept")
     if dt.date.today().weekday() == 4:
         mb = made_block()
         if mb: msg += "\n" + mb
@@ -600,20 +504,7 @@ def card_main():
     return True
 
 
-def pebble_preview(which):
-    """--pebble [weekday|fri|sat]: print the composed first line(s) for that kind of day, send nothing."""
-    today = dt.date.today(); target = {"fri": 4, "sat": 5, "mon": 0}.get(which)
-    day = today if target is None else today + dt.timedelta(days=(target - today.weekday()) % 7)
-    print(f"# pebble preview for {day:%A %Y-%m-%d}")
-    pb = pebble(day); print(f"◆ {pb['text']}")
-    prev = os.environ.get("PEBBLE_PREVIEW_FILE")
-    if prev: print("pebble.json ->", prev); json.dump(write_pebble(pb, prev, ship=False), sys.stdout, indent=1); print()
-    if day.weekday() == 4:
-        print(made_block() or "MADE THIS WEEK: nothing from chart-desk `desk made` yet")
-
 def main():
-    if "--pebble" in sys.argv:
-        i = sys.argv.index("--pebble"); return pebble_preview(sys.argv[i + 1] if len(sys.argv) > i + 1 else "weekday")
     if os.path.exists(f"{HOME}/.config/brief-pictures-disabled"):
         return
     if "--prefetch" in sys.argv:
