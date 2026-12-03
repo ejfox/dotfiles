@@ -81,7 +81,9 @@ end
 M.watcher = hs.application.watcher.new(function(_, event, app)
   if not app or app:bundleID() ~= OBS then return end
   if event == hs.application.watcher.launched then
-    run("onair"); startAutomute(); startAudiowatch(); startGreenroom(); startGreenroomDiscord()
+    run("onair"); startAutomute(); startAudiowatch()
+    -- greenroom + its Discord remote: PARKED 2026-12-03 (EJ: "feels a bit over-engineered"); re-add
+    -- startGreenroom(); startGreenroomDiscord() here and below to bring them back.
   elseif event == hs.application.watcher.terminated then
     run("restore")
     if M.automute and M.automute:isRunning() then M.automute:terminate() end
@@ -92,6 +94,6 @@ M.watcher = hs.application.watcher.new(function(_, event, app)
 end):start()
 
 -- OBS already open when Hammerspoon (re)loads: make sure the helpers are running
-if hs.application.get(OBS) then startAutomute(); startAudiowatch(); startGreenroom(); startGreenroomDiscord() end
+if hs.application.get(OBS) then startAutomute(); startAudiowatch() end
 
 return M
