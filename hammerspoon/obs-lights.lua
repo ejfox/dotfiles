@@ -53,30 +53,7 @@ local function startAudiowatch()
   M.audiowatch:start()
 end
 
--- greenroom: the guest queue (callers, voicemails, ride-alongs), ~/code/stream-overlays/greenroom.
--- Control page http://127.0.0.1:7789/. It takes every guest off the air when it starts and stops.
-local GREENROOM = os.getenv("HOME") .. "/code/stream-overlays/greenroom/greenroom.py"
-local function startGreenroom()
-  if M.greenroom and M.greenroom:isRunning() then return end
-  M.greenroom = hs.task.new("/usr/local/bin/python3", function(code, _, err)
-    if code ~= 0 then print("greenroom exited " .. code .. ": " .. (err or "")) end
-    -- Crashed or killed while OBS is up (0 = OBS gone, 1 = setup never run): restart it, and the
-    -- restart takes whoever was on air off.
-    if code ~= 0 and code ~= 1 and hs.application.get(OBS) then hs.timer.doAfter(3, startGreenroom) end
-  end, { GREENROOM, "serve" })
-  M.greenroom:start()
-end
-
--- greenroom-discord: Discord is greenroom's remote (Stage speakers, ▶ on voicemails and links).
-local GREENROOM_DISCORD = os.getenv("HOME") .. "/code/stream-overlays/greenroom/greenroom-discord.js"
 local NODE = os.getenv("HOME") .. "/.nvm/versions/node/v22.23.5/bin/node"   -- pinned, see memory zshrc-pinned-node-path
-local function startGreenroomDiscord()
-  if M.greenroomDiscord and M.greenroomDiscord:isRunning() then return end
-  M.greenroomDiscord = hs.task.new(NODE, function(code, _, err)
-    if code ~= 0 then print("greenroom-discord exited " .. code .. ": " .. (err or "")) end
-  end, { GREENROOM_DISCORD })
-  M.greenroomDiscord:start()
-end
 
 -- discord-follow: points the StreamKit guest labels at whatever voice channel EJ is in (blank when
 -- he's in none). ~/code/stream-overlays/streamkit. Exits by itself when OBS closes.
@@ -93,15 +70,11 @@ M.watcher = hs.application.watcher.new(function(_, event, app)
   if not app or app:bundleID() ~= OBS then return end
   if event == hs.application.watcher.launched then
     run("onair"); startAutomute(); startAudiowatch(); startDiscordFollow()
-    -- greenroom + its Discord remote: PARKED 2026-12-03 (EJ: "feels a bit over-engineered"); re-add
-    -- startGreenroom(); startGreenroomDiscord() here and below to bring them back.
   elseif event == hs.application.watcher.terminated then
     run("restore")
     if M.automute and M.automute:isRunning() then M.automute:terminate() end
     if M.audiowatch and M.audiowatch:isRunning() then M.audiowatch:terminate() end
     if M.discordFollow and M.discordFollow:isRunning() then M.discordFollow:terminate() end
-    if M.greenroom and M.greenroom:isRunning() then M.greenroom:terminate() end
-    if M.greenroomDiscord and M.greenroomDiscord:isRunning() then M.greenroomDiscord:terminate() end
   end
 end):start()
 
