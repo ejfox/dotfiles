@@ -460,7 +460,10 @@ def _newest(d, pat="*.md"):
         try:
             with open(f, errors="ignore") as fh: head = fh.read(1500)
         except OSError: return False
-        return "chart-desk" not in head
+        # 2026-12-03: the ai-react cue sheet (robot: true, shipped 12-01) was the pebble for 6 days
+        # ("add one line" to a script that didn't exist). Robot-made and finished pieces aren't next steps.
+        return ("chart-desk" not in head and not re.search(r"(?m)^robot:\s*true", head)
+                and not re.search(r"(?mi)^status:\s*(shipped|published|posted|done)\b", head))
     fs = [f for f in glob.glob(f"{d}/{pat}")
           if not os.path.basename(f).startswith(("!", "Untitled"))
           and time.time() - os.path.getmtime(f) < 30 * 86400 and _his(f)]
