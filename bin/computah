@@ -16,6 +16,8 @@
 #   computah mount           mount the renders share in Finder
 #   computah screenshot [--up]  the real Windows desktop -> ~/screenshots/computah + clipboard (--up: Cloudinary too)
 #   computah obs [start|rec|stop|status]  OBS on the PC (off by default; Fortnite matches still auto-open it)
+#   computah fpv             zero to stream-ready: wake the PC if needed and launch Uncrashed; game-guard
+#                            sees the sim and readies everything (PC OBS, overlays, Mac OBS scene). No go-live.
 #   computah rgb [wave|breathe|pulse|screen|hue|off]  PC case+DualSense RGB (hue = opt-in desk mirror)
 #   computah embers [status|on|off|dry <phase>]  night mode (netrunner embers_tick; lights + wall)
 #   computah stream [app]    Moonlight-stream the PC desktop (or an app) here
@@ -162,6 +164,16 @@ case "${1:-ssh}" in
     # (task stream-ready/stream-done, visible checklist window); same as the desktop icons.
     rssh "schtasks /run /tn $1" >/dev/null && echo "→ $1 started on computah (checklist window on the PC; log C:\\dev\\computah\\logs\\stream-ready.log)"
     sleep 45; rssh "powershell -NoProfile -Command \"Get-Content C:\\dev\\computah\\logs\\stream-ready.log -Tail 12\"" 2>/dev/null | tr -d '\r'
+    ;;
+  fpv)
+    # EJ 2026-12-03: "the fewer clicks to go from zero to live the better". Launching the sim is the
+    # whole job: game-guard.ps1 sees it within 20 s and runs stream-ready.ps1 -Fpv (hidden), which
+    # ends with a notification here. Going live stays EJ's click in the iMac OBS.
+    if ! nc -z -G 2 "$LAN_IP" 22 2>/dev/null && ! nc -z -G 2 "$TS_IP" 22 2>/dev/null; then
+      echo "→ waking computah"; wake
+      for _ in $(seq 1 45); do nc -z -G 2 "$LAN_IP" 22 2>/dev/null && break; sleep 2; done
+    fi
+    rssh "schtasks /run /tn uncrashed-open" >/dev/null && echo "→ Uncrashed launching; you'll get a notification here when the stream is ready (about a minute)"
     ;;
   ssh)
     exec ssh "$REMOTE_USER@$(host)"

@@ -1,0 +1,62 @@
+#!/usr/local/bin/python3
+"""obs-cmd — small questions and nudges for the iMac OBS over its websocket.
+
+  obs-cmd live          prints live / idle / down (is OBS streaming?)
+  obs-cmd scene NAME    switch the program scene (waits up to 60 s for OBS to come up)
+  obs-cmd fpv           FPV is ready on computah: switch to "Game · computah" and post a notification.
+                        Called over ssh by computah's stream-ready.ps1 -Fpv (EJ 2026-12-03: fewer
+                        clicks from zero to live). Never starts a stream.
+
+Password comes from OBS's own websocket config, never printed.
+"""
+import json, logging, os, subprocess, sys, time
+import obsws_python as obs
+
+logging.disable(logging.CRITICAL)   # obsws logs a traceback for every refused connection
+
+CFG = os.path.expanduser("~/Library/Application Support/obs-studio/plugin_config/obs-websocket/config.json")
+FPV_SCENE = "Game · computah"
+
+
+def connect(wait=0):
+    cfg = json.load(open(CFG))
+    deadline = time.time() + wait
+    while True:
+        try:
+            return obs.ReqClient(host="127.0.0.1", port=cfg["server_port"], password=cfg["server_password"], timeout=5)
+        except Exception:
+            if time.time() >= deadline:
+                return None
+            time.sleep(2)
+
+
+def notify(text):
+    subprocess.run(["osascript", "-e", f'display notification "{text}" with title "computah"'], capture_output=True)
+
+
+def main(args):
+    cmd = args[0] if args else ""
+
+    if cmd == "live":
+        c = connect()
+        print("down" if c is None else ("live" if c.get_stream_status().output_active else "idle"))
+        return 0
+
+    if cmd in ("scene", "fpv"):
+        scene = FPV_SCENE if cmd == "fpv" else " ".join(args[1:])
+        c = connect(wait=60)
+        if c is None:
+            print("error: OBS websocket not up after 60 s")
+            return 1
+        c.set_current_program_scene(scene)
+        if cmd == "fpv":
+            notify("FPV ready. OBS is on Game · computah; start the stream when you want.")
+        print(f"ok scene {scene}")
+        return 0
+
+    print(__doc__.strip())
+    return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
