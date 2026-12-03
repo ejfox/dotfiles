@@ -53,15 +53,38 @@ local function startAudiowatch()
   M.audiowatch:start()
 end
 
-local NODE = os.getenv("HOME") .. "/.nvm/versions/node/v22.23.5/bin/node"   -- pinned, see memory zshrc-pinned-node-path
+-- node: the pinned version (memory zshrc-pinned-node-path), else the newest nvm one, else brew's.
+local function findNode()
+  local home = os.getenv("HOME")
+  local pinned = home .. "/.nvm/versions/node/v22.23.5/bin/node"
+  if hs.fs.attributes(pinned) then return pinned end
+  local newest
+  for v in hs.fs.dir(home .. "/.nvm/versions/node") or function() end do
+    if v:match("^v%d") and hs.fs.attributes(home .. "/.nvm/versions/node/" .. v .. "/bin/node") then
+      if not newest or v > newest then newest = v end
+    end
+  end
+  if newest then return home .. "/.nvm/versions/node/" .. newest .. "/bin/node" end
+  for _, p in ipairs({ "/usr/local/bin/node", "/opt/homebrew/bin/node" }) do
+    if hs.fs.attributes(p) then return p end
+  end
+end
 
 -- discord-follow: points the StreamKit guest labels at whatever voice channel EJ is in (blank when
--- he's in none). ~/code/stream-overlays/streamkit. Exits by itself when OBS closes.
+-- he's in none). ~/code/stream-overlays/streamkit. Exits 0 when OBS closes; any other exit while OBS
+-- is still up (network blip, websocket restart) gets restarted, at most 5 times per OBS session.
 local DISCORD_FOLLOW = os.getenv("HOME") .. "/code/stream-overlays/streamkit/discord-follow.js"
 local function startDiscordFollow()
   if M.discordFollow and M.discordFollow:isRunning() then return end
-  M.discordFollow = hs.task.new(NODE, function(code, _, err)
-    if code ~= 0 then print("discord-follow exited " .. code .. ": " .. (err or "")) end
+  local node = findNode()
+  if not node then print("discord-follow: no node found"); return end
+  M.discordFollow = hs.task.new(node, function(code, _, err)
+    if code == 0 then return end
+    print("discord-follow exited " .. code .. ": " .. (err or ""))
+    if code ~= 2 and hs.application.get(OBS) and (M.followRestarts or 0) < 5 then   -- 2 = fatal (bad token)
+      M.followRestarts = (M.followRestarts or 0) + 1
+      hs.timer.doAfter(10 * M.followRestarts, startDiscordFollow)
+    end
   end, { DISCORD_FOLLOW })
   M.discordFollow:start()
 end
@@ -69,6 +92,7 @@ end
 M.watcher = hs.application.watcher.new(function(_, event, app)
   if not app or app:bundleID() ~= OBS then return end
   if event == hs.application.watcher.launched then
+    M.followRestarts = 0
     run("onair"); startAutomute(); startAudiowatch(); startDiscordFollow()
   elseif event == hs.application.watcher.terminated then
     run("restore")
