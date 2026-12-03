@@ -67,19 +67,31 @@ local function startGreenroom()
   M.greenroom:start()
 end
 
+-- greenroom-discord: Discord is greenroom's remote (Stage speakers, ▶ on voicemails and links).
+local GREENROOM_DISCORD = os.getenv("HOME") .. "/code/stream-overlays/greenroom/greenroom-discord.js"
+local NODE = os.getenv("HOME") .. "/.nvm/versions/node/v22.23.5/bin/node"   -- pinned, see memory zshrc-pinned-node-path
+local function startGreenroomDiscord()
+  if M.greenroomDiscord and M.greenroomDiscord:isRunning() then return end
+  M.greenroomDiscord = hs.task.new(NODE, function(code, _, err)
+    if code ~= 0 then print("greenroom-discord exited " .. code .. ": " .. (err or "")) end
+  end, { GREENROOM_DISCORD })
+  M.greenroomDiscord:start()
+end
+
 M.watcher = hs.application.watcher.new(function(_, event, app)
   if not app or app:bundleID() ~= OBS then return end
   if event == hs.application.watcher.launched then
-    run("onair"); startAutomute(); startAudiowatch(); startGreenroom()
+    run("onair"); startAutomute(); startAudiowatch(); startGreenroom(); startGreenroomDiscord()
   elseif event == hs.application.watcher.terminated then
     run("restore")
     if M.automute and M.automute:isRunning() then M.automute:terminate() end
     if M.audiowatch and M.audiowatch:isRunning() then M.audiowatch:terminate() end
     if M.greenroom and M.greenroom:isRunning() then M.greenroom:terminate() end
+    if M.greenroomDiscord and M.greenroomDiscord:isRunning() then M.greenroomDiscord:terminate() end
   end
 end):start()
 
 -- OBS already open when Hammerspoon (re)loads: make sure the helpers are running
-if hs.application.get(OBS) then startAutomute(); startAudiowatch(); startGreenroom() end
+if hs.application.get(OBS) then startAutomute(); startAudiowatch(); startGreenroom(); startGreenroomDiscord() end
 
 return M
