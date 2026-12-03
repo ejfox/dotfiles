@@ -78,22 +78,34 @@ local function startGreenroomDiscord()
   M.greenroomDiscord:start()
 end
 
+-- discord-follow: points the StreamKit guest labels at whatever voice channel EJ is in (blank when
+-- he's in none). ~/code/stream-overlays/streamkit. Exits by itself when OBS closes.
+local DISCORD_FOLLOW = os.getenv("HOME") .. "/code/stream-overlays/streamkit/discord-follow.js"
+local function startDiscordFollow()
+  if M.discordFollow and M.discordFollow:isRunning() then return end
+  M.discordFollow = hs.task.new(NODE, function(code, _, err)
+    if code ~= 0 then print("discord-follow exited " .. code .. ": " .. (err or "")) end
+  end, { DISCORD_FOLLOW })
+  M.discordFollow:start()
+end
+
 M.watcher = hs.application.watcher.new(function(_, event, app)
   if not app or app:bundleID() ~= OBS then return end
   if event == hs.application.watcher.launched then
-    run("onair"); startAutomute(); startAudiowatch()
+    run("onair"); startAutomute(); startAudiowatch(); startDiscordFollow()
     -- greenroom + its Discord remote: PARKED 2026-12-03 (EJ: "feels a bit over-engineered"); re-add
     -- startGreenroom(); startGreenroomDiscord() here and below to bring them back.
   elseif event == hs.application.watcher.terminated then
     run("restore")
     if M.automute and M.automute:isRunning() then M.automute:terminate() end
     if M.audiowatch and M.audiowatch:isRunning() then M.audiowatch:terminate() end
+    if M.discordFollow and M.discordFollow:isRunning() then M.discordFollow:terminate() end
     if M.greenroom and M.greenroom:isRunning() then M.greenroom:terminate() end
     if M.greenroomDiscord and M.greenroomDiscord:isRunning() then M.greenroomDiscord:terminate() end
   end
 end):start()
 
 -- OBS already open when Hammerspoon (re)loads: make sure the helpers are running
-if hs.application.get(OBS) then startAutomute(); startAudiowatch() end
+if hs.application.get(OBS) then startAutomute(); startAudiowatch(); startDiscordFollow() end
 
 return M
