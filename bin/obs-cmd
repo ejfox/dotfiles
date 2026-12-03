@@ -44,11 +44,22 @@ def main(args):
 
     if cmd in ("scene", "fpv"):
         scene = FPV_SCENE if cmd == "fpv" else " ".join(args[1:])
-        c = connect(wait=60)
-        if c is None:
-            print("error: OBS websocket not up after 60 s")
-            return 1
-        c.set_current_program_scene(scene)
+        # A just-launched OBS accepts the websocket before its scenes are loaded, and the switch fails
+        # (2026-12-03, 4 s after `open -g`), so retry the whole thing for up to 60 s.
+        deadline, error = time.time() + 60, "OBS websocket not up"
+        while True:
+            c = connect(wait=max(0, deadline - time.time()))
+            try:
+                if c is None:
+                    raise RuntimeError(error)
+                c.set_current_program_scene(scene)
+                break
+            except Exception as e:
+                error = str(e) or type(e).__name__
+                if time.time() >= deadline:
+                    print(f"error: {error}")
+                    return 1
+                time.sleep(2)
         if cmd == "fpv":
             notify("FPV ready. OBS is on Game · computah; start the stream when you want.")
         print(f"ok scene {scene}")
