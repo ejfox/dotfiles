@@ -1,0 +1,404 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>trainbar</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+  /* vulpes palette: ~/code/vulpes-devices/shared/palette.js */
+  :root {
+    --bg: #000000; --fg: #f2cfdf; --fg-dim: #c490a8; --fg-dark: #735865;
+    --accent: #e60067; --bright: #ff277d; --teal: #6eedf7; --hair: #2a1520;
+    --mono: "IBM Plex Mono", "SF Mono", Menlo, monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { width: 100%; height: 100%; background: var(--bg); color: var(--fg);
+    font-family: var(--mono); overflow: hidden; cursor: default; user-select: none;
+    -webkit-font-smoothing: antialiased; }
+  body { position: relative; }
+  header span, .dep .meta span, .dep .arr { white-space: pre; }
+
+  /* static CRT texture: scanlines + vignette (no animation, no cost) */
+  body::after { content: ""; position: absolute; inset: 0; pointer-events: none; z-index: 9;
+    background:
+      repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0 2px, rgba(0,0,0,.28) 2px 3px),
+      radial-gradient(ellipse at 50% 40%, rgba(0,0,0,0) 55%, rgba(0,0,0,.65) 100%); }
+  /* bottom hairline: where the bar ends and the windows begin */
+  body::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+    background: linear-gradient(90deg, transparent, var(--accent) 20%, var(--accent) 80%, transparent);
+    opacity: .55; z-index: 10; }
+
+  header { position: absolute; left: 28px; right: 28px; top: 14px; height: 22px;
+    display: flex; align-items: baseline; gap: 18px; font-size: 13px; letter-spacing: .14em;
+    text-transform: uppercase; color: var(--fg-dark); }
+  header .route { color: var(--fg-dim); }
+  header .route b { color: var(--accent); font-weight: 400; }
+  header .spacer { flex: 1; }
+  header .feed.live { color: var(--teal); }
+  header .feed.stale { color: var(--bright); animation: blink 1.2s steps(2) infinite; }
+  header .clock { color: var(--fg); font-size: 15px; letter-spacing: .08em; font-variant-numeric: tabular-nums; }
+
+  #deps { position: absolute; left: 28px; right: 352px; top: 50px; height: 150px;
+    display: grid; grid-template-columns: minmax(0,1.25fr) repeat(3, minmax(0,1fr)); }
+  .dep { padding: 0 22px; border-left: 1px solid var(--hair); position: relative; overflow: hidden; }
+  .dep:first-child { padding-left: 0; border-left: 0; }
+  .dep .meta { font-size: 12px; letter-spacing: .12em; color: var(--fg-dark); text-transform: uppercase;
+    display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; }
+  .dep .st.ok { color: var(--teal); }
+  .dep .st.late { color: var(--bright); }
+  .dep .st.gone { color: var(--bright); text-decoration: line-through; }
+  .dep .time { font-size: 54px; font-weight: 300; line-height: 1.12; color: var(--fg-dim);
+    font-variant-numeric: tabular-nums; letter-spacing: -.01em; margin-top: 6px; }
+  .dep .time::after { content: attr(data-ap); font-size: 20px; color: var(--fg-dark); margin-left: 8px; letter-spacing: .08em; }
+  .dep .time small { font-size: 20px; color: var(--fg-dark); margin-left: 6px; letter-spacing: .05em; }
+  .dep .count { font-size: 20px; white-space: pre; color: var(--fg-dark); font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .dep .arr { font-size: 12px; letter-spacing: .1em; color: var(--fg-dark); margin-top: 10px; text-transform: uppercase; }
+  .dep.next .time { color: var(--fg); font-weight: 400; text-shadow: 0 0 18px rgba(230,0,103,.45); }
+  .dep.next .count { color: var(--bright); text-shadow: 0 0 12px rgba(255,39,125,.5); }
+  .dep.soon .count { animation: pulse 1s ease-in-out infinite; }
+  .dep.gone .time { color: var(--fg-dark); text-decoration: line-through; text-decoration-color: var(--accent); }
+  .dep.empty { color: var(--fg-dark); font-size: 13px; letter-spacing: .12em; padding-top: 30px; }
+
+  /* backup column: trains only catchable at the backup station (they skip FROM) */
+  #backup { position: absolute; right: 28px; top: 50px; width: 324px; height: 150px;
+    border-left: 1px solid var(--hair); padding-left: 22px; }
+  #backup .hd { font-size: 12px; letter-spacing: .12em; color: var(--fg-dark); text-transform: uppercase; white-space: pre; }
+  #backup .row { display: grid; grid-template-columns: 62px 62px 30px 1fr; font-size: 12px; line-height: 14px; color: var(--fg-dark);
+    font-variant-numeric: tabular-nums; margin-top: 2px; white-space: pre; }
+  #backup .hd { margin-bottom: 6px; }
+  #backup .row .t { color: var(--fg-dim); }
+  #backup .row .c { color: var(--fg-dark); }
+  #backup .row .x { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; align-self: center; }
+  #backup .row .x.late { color: var(--bright); }
+  #backup .row.gone .t { text-decoration: line-through; text-decoration-color: var(--accent); }
+
+  /* fare class: peak = filled pink block (costs more), off-peak = teal outline-free text */
+  .fare { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; padding: 1px 6px 0; margin-right: 10px; }
+  .fare.peak { background: var(--accent); color: #000; font-weight: 600; }
+  .fare.off { color: var(--teal); padding-left: 0; }
+  #backup .row .f { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; align-self: center; }
+  #backup .row .f.peak { color: var(--bright); }
+  #backup .row .f.off { color: var(--teal); opacity: .7; }
+
+  /* terminal type-out cursor */
+  .cur::after { content: "\2588"; color: var(--accent); margin-left: 1px; animation: blink .5s steps(2) infinite; }
+
+  #map { position: absolute; left: 28px; right: 28px; bottom: 16px; height: 78px; }
+  #map svg { width: 100%; height: 100%; overflow: visible; }
+  #map .rail { stroke: var(--fg-dark); stroke-width: 1; }
+  #map .tick { stroke: var(--fg-dark); stroke-width: 1; }
+  #map .lbl { fill: var(--fg-dark); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; }
+  #map .home { fill: var(--accent); }
+  #map .home-lbl { fill: var(--fg); }
+  .train { will-change: transform; transition: opacity 1.2s; }
+  .train.out, .train.new { opacity: 0; }
+  .train .sb { fill: var(--bright); filter: drop-shadow(0 0 5px rgba(255,39,125,.9)); }
+  .train .nb { fill: var(--teal); opacity: .55; }
+  .train .tail-sb { fill: url(#tailSB); }
+  .train .tail-nb { fill: url(#tailNB); opacity: .5; }
+  .train text { fill: var(--fg); font-size: 10px; letter-spacing: .08em; }
+  .train.mine .sb { r: 4; }
+
+  /* the scan sweep: one hairline of light crossing the map every 12 s (transform only) */
+  #sweep { position: absolute; top: 22px; height: 36px; width: 60px; left: -60px; pointer-events: none;
+    background: linear-gradient(90deg, transparent, rgba(230,0,103,.06) 80%, rgba(255,39,125,.35) 100%);
+    animation: sweep 12s linear infinite; will-change: transform; }
+
+  @keyframes blink { 50% { opacity: 0; } }
+  @keyframes pulse { 50% { opacity: .45; } }
+  @keyframes sweep { 0% { transform: translateX(0); } 70%, 100% { transform: translateX(1520px); } }
+</style>
+</head>
+<body>
+  <header>
+    <span class="route" id="route">Hudson Line</span>
+    <span class="spacer"></span>
+    <span class="feed" id="feed">connecting</span>
+    <span class="clock" id="clock"></span>
+  </header>
+  <section id="deps"></section>
+  <aside id="backup"><div class="hd"></div></aside>
+  <div id="map"><div id="sweep"></div><svg id="svg"></svg></div>
+
+<script>
+const STALE_S = 180;            // data older than this is shown as stale, not trusted
+let data = null, shown = {};    // shown: last text per element id, so only changes re-type
+
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2, "0");
+const h12 = d => (d.getHours() % 12) || 12;
+const ap = d => d.getHours() < 12 ? "am" : "pm";
+const hm = t => { const d = new Date(t * 1000); return h12(d) + ":" + pad(d.getMinutes()) + ap(d); };
+const now = () => Date.now() / 1000;
+
+// Real-terminal type-out: characters appear left to right behind a block cursor.
+const typing = new Map();
+function typeOut(el, text) {
+  if (el.dataset.text === text) return;
+  el.dataset.text = text;
+  clearInterval(typing.get(el));
+  let i = 0;
+  el.textContent = "";
+  el.classList.add("cur");
+  const t = setInterval(() => {
+    i += 1;
+    el.textContent = text.slice(0, i);
+    if (i >= text.length) { clearInterval(t); el._typing = false; setTimeout(() => el.classList.remove("cur"), 260); }
+  }, 26);
+  el._typing = true;
+  typing.set(el, t);
+}
+// numbers that tick every second just change, no typing
+function set(el, text) { if (el.textContent !== text) el.textContent = text; }
+
+function span(s) {
+  if (s < 3600) return pad(Math.floor(s / 60)) + ":" + pad(s % 60);
+  return Math.floor(s / 3600) + "h " + pad(Math.floor((s % 3600) / 60)) + "m";
+}
+// Counts down to when to walk out the door (leave_min from ~/.config/trainbar.json),
+// then to the train itself once that moment has passed.
+function countdown(d) {
+  const toTrain = Math.round(d.dep - now());
+  if (toTrain <= 0) return "boarding";
+  const lead = (data.leave_min || 0) * 60;
+  if (!lead) return "in " + span(toTrain);
+  const toLeave = toTrain - lead;
+  if (toLeave > 0) return "leave in " + span(toLeave);
+  return "go now  " + span(toTrain);
+}
+
+function status(d) {
+  if (d.status === "Cancelled") return ["cancelled", "gone"];
+  if (d.source !== "live") return ["scheduled", ""];
+  if (d.delay >= 60) return ["+" + Math.round(d.delay / 60) + " min late", "late"];
+  return [(d.status || "on time").toLowerCase(), "ok"];
+}
+
+function shortCount(dep) {
+  const s = Math.round(dep - now());
+  if (s <= 0) return "now";
+  if (s < 3600) return "in " + Math.floor(s / 60) + "m";
+  return "in " + Math.floor(s / 3600) + "h" + pad(Math.floor((s % 3600) / 60));
+}
+
+function renderBackup() {
+  const box = $("backup"), b = data && data.backup;
+  box.style.display = b ? "" : "none";
+  if (!b) return;
+  typeOut(box.querySelector(".hd"), "backup  " + b.from);
+  const deps = b.departures.filter(d => d.dep > now() - 60);
+  while (box.querySelectorAll(".row").length < 8) {  // 8 rows fit the 150px column
+    const r = document.createElement("div"); r.className = "row"; box.appendChild(r);
+  }
+  [...box.querySelectorAll(".row")].forEach((r, i) => {
+    const d = deps[i];
+    if (!r.children.length) r.innerHTML = '<span class="t"></span><span class="c"></span><span class="f"></span><span class="x"></span>';
+    const [t, c, f, x] = r.children;
+    if (!d) { [t, c, f, x].forEach(e => set(e, "")); return; }
+    f.className = "f " + (d.peak ? "peak" : "off");
+    set(f, d.peak == null ? "" : (d.peak ? "pk" : "off"));
+    const [st, cls] = status(d);
+    r.className = "row" + (cls === "gone" ? " gone" : "");
+    typeOut(t, hm(d.dep));
+    set(c, cls === "gone" ? "" : shortCount(d.dep));
+    x.className = "x " + cls;
+    typeOut(x, cls === "late" || cls === "gone" ? st : "gct " + hm(d.arr));
+  });
+}
+
+function renderDeps() {
+  const box = $("deps");
+  const deps = (data && data.departures || []).filter(d => d.dep > now() - 60).slice(0, 4);
+  // build the four columns once, then only update their parts
+  if (box.children.length !== 4) {
+    box.innerHTML = "";
+    for (let i = 0; i < 4; i++) {
+      const c = document.createElement("div");
+      c.className = "dep";
+      c.innerHTML = '<div class="meta"><span><span class="fare"></span><span class="no"></span></span><span class="st"></span></div>' +
+        '<div class="time"></div><div class="count"></div><div class="arr"></div>';
+      box.appendChild(c);
+    }
+  }
+  [...box.children].forEach((c, i) => {
+    const d = deps[i];
+    if (!d) {
+      c.className = "dep empty";
+      typeOut(c.querySelector(".time"), i === 0 ? "no trains" : "");
+      ["fare", "no", "st", "count", "arr"].forEach(k => set(c.querySelector("." + k), ""));
+      return;
+    }
+    const [st, cls] = status(d);
+    const left = d.dep - now();
+    const toLeave = left - (data.leave_min || 0) * 60;
+    c.className = "dep" + (i === 0 ? " next" : "") + (toLeave < 300 && left > 0 ? " soon" : "") + (cls === "gone" ? " gone" : "");
+    const fare = c.querySelector(".fare");
+    fare.className = "fare " + (d.peak ? "peak" : "off");
+    set(fare, d.peak == null ? "" : (d.peak ? "peak" : "off-peak"));
+    typeOut(c.querySelector(".no"), d.train);
+    const s = c.querySelector(".st"); s.className = "st " + cls; typeOut(s, st);
+    const dd = new Date(d.dep * 1000);
+    typeOut(c.querySelector(".time"), h12(dd) + ":" + pad(dd.getMinutes()));
+    c.querySelector(".time").dataset.ap = ap(dd);
+    set(c.querySelector(".count"), cls === "gone" ? "" : countdown(d));
+    const mins = Math.round((d.arr - d.dep) / 60);
+    const leaveAt = data.leave_min ? "leave " + hm(d.dep - data.leave_min * 60) + "  " : "";
+    typeOut(c.querySelector(".arr"), leaveAt + "gct " + hm(d.arr));
+    c.querySelector(".arr").title = mins + " min";
+  });
+}
+
+// station labels worth reading at this size; the rest are ticks
+const LABEL = new Set(["Grand Central", "Harlem-125 St", "Yonkers", "Tarrytown", "Croton-Harmon",
+  "Peekskill", "Cold Spring", "Beacon", "Poughkeepsie"]);
+const SHORT = { "Grand Central": "GCT", "Harlem-125 St": "125 St", "Croton-Harmon": "Croton" };
+let mapBuilt = false, W = 0, maxKm = 1;
+const xOf = km => 6 + (km / maxKm) * (W - 12);
+const RAIL_Y = 40;
+
+function buildMap() {
+  const svg = $("svg");
+  W = svg.getBoundingClientRect().width;
+  const line = data.line;
+  maxKm = line[line.length - 1].km || 1;
+  let h = '<defs>' +
+    '<linearGradient id="tailSB" x1="1" x2="0"><stop offset="0" stop-color="#ff277d" stop-opacity="0"/><stop offset="1" stop-color="#ff277d" stop-opacity=".7"/></linearGradient>' +
+    '<linearGradient id="tailNB"><stop offset="0" stop-color="#6eedf7" stop-opacity="0"/><stop offset="1" stop-color="#6eedf7" stop-opacity=".6"/></linearGradient>' +
+    '</defs>';
+  h += `<line class="rail" x1="${xOf(0)}" x2="${xOf(maxKm)}" y1="${RAIL_Y}" y2="${RAIL_Y}"/>`;
+  let flip = false;
+  for (const s of line) {
+    const x = xOf(s.km), home = s.name === data.from;
+    h += `<line class="tick" x1="${x}" x2="${x}" y1="${RAIL_Y - 3}" y2="${RAIL_Y + 3}"/>`;
+    if (home) h += `<rect class="home" x="${x - 4}" y="${RAIL_Y - 4}" width="8" height="8" transform="rotate(45 ${x} ${RAIL_Y})"/>`;
+    if (LABEL.has(s.name)) {
+      flip = !flip;
+      const y = flip ? RAIL_Y + 30 : RAIL_Y + 30;
+      const anchor = s.km === 0 ? "start" : (s.km === maxKm ? "end" : "middle");
+      h += `<text class="lbl${home ? " home-lbl" : ""}" x="${x}" y="${y}" text-anchor="${anchor}">${SHORT[s.name] || s.name}</text>`;
+    }
+  }
+  h += '<g id="trains"></g>';
+  svg.innerHTML = h;
+  mapBuilt = true;
+}
+
+function renderTrains() {
+  const g = $("trains");
+  if (!g) return;
+  const seen = new Set();
+  for (const t of data.live || []) {
+    const id = "t" + t.train;
+    seen.add(id);
+    let el = document.getElementById(id);
+    const y = t.south ? RAIL_Y - 9 : RAIL_Y + 9;
+    if (!el) {
+      el = document.createElementNS("http://www.w3.org/2000/svg", "g");
+      el.id = id;
+      // tail points back the way the train came: southbound runs right-to-left
+      el.innerHTML = t.south
+        ? `<rect class="tail-sb" x="0" y="-1" width="46" height="2"/><circle class="sb" r="3.2"/>`
+        : `<rect class="tail-nb" x="-46" y="-1" width="46" height="2"/><circle class="nb" r="2.6"/>`;
+      el.classList.add("train", "new");
+      setTimeout(() => el.classList.remove("new"), 50);
+      g.appendChild(el);
+    }
+    el.classList.toggle("mine", !!t.mine);
+    let lbl = el.querySelector("text");
+    if (t.mine && !lbl) {
+      lbl = document.createElementNS("http://www.w3.org/2000/svg", "text");
+      lbl.setAttribute("y", -8); lbl.setAttribute("text-anchor", "middle");
+      el.appendChild(lbl);
+    }
+    if (lbl) lbl.textContent = t.mine ? t.train + (t.delay >= 60 ? " +" + Math.round(t.delay / 60) : "") : "";
+    // Metro-North's "GPS" is snapped to the last/next station, so position comes
+    // from the live stop timetable (delays included). When fresh data moves a
+    // train, ease it there over 4 s instead of jumping.
+    const before = el._t ? kmAt(el, now()) : null;
+    el._t = t; el._y = y;
+    el._corr = before == null ? 0 : before - kmAt(el, now(), true);
+    el._corrAt = now();
+  }
+  // trains the feed dropped (arrived, out of service) fade out rather than pop
+  [...g.children].forEach(el => {
+    if (!seen.has(el.id) && !el.classList.contains("out")) {
+      el.classList.add("out");
+      el.id = "";
+      setTimeout(() => el.remove(), 1300);
+    }
+  });
+  moveTrains();
+}
+
+// km along the line at time t from a live stop timetable [[km, arrive, depart], ...]
+function tlKm(tl, t) {
+  if (t <= tl[0][1]) return tl[0][0];
+  for (let i = 0; i < tl.length; i++) {
+    const [km, , dep] = tl[i];
+    if (t <= dep) return km;                       // dwelling at the platform
+    const nx = tl[i + 1];
+    if (nx && t < nx[1]) return km + (nx[0] - km) * (t - dep) / Math.max(1, nx[1] - dep);
+  }
+  return tl[tl.length - 1][0];
+}
+
+function kmAt(el, t, raw) {
+  const tr = el._t;
+  let km = tr.tl && tr.tl.length ? tlKm(tr.tl, t) : tr.km;
+  if (!raw && el._corr) km += el._corr * Math.max(0, 1 - (t - el._corrAt) / 4);
+  return Math.max(0, Math.min(maxKm, km));
+}
+
+// real-time motion: every dot is re-placed once a second from its timetable (~0.5 px/s)
+function moveTrains() {
+  const g = $("trains");
+  if (!g || !data) return;
+  const t = now();
+  for (const el of g.children) {
+    if (!el._t) continue;
+    const km = kmAt(el, t);
+    el.style.transform = `translate(${xOf(km).toFixed(2)}px, ${el._y}px)`;
+  }
+}
+setInterval(moveTrains, 1000);
+
+function renderHeader() {
+  const d = new Date();
+  set($("clock"), h12(d) + ":" + pad(d.getMinutes()) + ":" + pad(d.getSeconds()) + " " + ap(d));
+  const feed = $("feed");
+  if (!data) return;
+  typeOut($("route"), "hudson line  " + data.from + "  →  " + data.to);
+  const age = Math.round(now() - data.generated);
+  if (age > STALE_S || data.errors.length) {
+    feed.className = "feed stale";
+    set(feed, data.errors.length ? "live feed down  schedule only" : "stale " + Math.round(age / 60) + " min");
+  } else {
+    feed.className = "feed live";
+    const n = (data.live || []).length;
+    set(feed, "● live  " + n + " trains on the line");
+  }
+}
+
+// Hammerspoon pushes fresh JSON here (trainbar.lua), every 45 s.
+window.trainbar = function (d) {
+  data = d;
+  if (!mapBuilt || $("svg").getBoundingClientRect().width !== W) buildMap();
+  renderTrains();
+  renderDeps();
+  renderBackup();
+  renderHeader();
+};
+
+setInterval(() => {
+  renderHeader();
+  if (data) { renderDeps(); renderBackup(); }
+  // a cursor must never outlive its finished type-out
+  document.querySelectorAll(".cur").forEach(el => {
+    if (el.textContent === el.dataset.text && !el._typing) el.classList.remove("cur");
+  });
+}, 1000);
+renderHeader();
+</script>
+</body>
+</html>

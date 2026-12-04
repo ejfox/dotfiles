@@ -1,0 +1,250 @@
+#!/usr/bin/env -S /Users/ejfox/.local/bin/uv run -q --script
+# /// script
+# requires-python = ">=3.10"
+# dependencies = ["gtfs-realtime-bindings"]
+# ///
+"""trainbar-data: next Metro-North departures FROM -> TO plus every live train on
+the line, as one JSON object on stdout (read by hammerspoon/trainbar.lua).
+
+Sources (no API key):
+  static  https://rrgtfsfeeds.s3.amazonaws.com/gtfsmnr.zip   cached, refreshed daily
+  live    MTA GTFS-RT mnr feed (trip updates + GPS positions + track/status ext 1005)
+Live times win; the schedule only fills in trains the live feed doesn't list yet.
+Settings: ~/.config/trainbar.json, e.g. {"from": "<stop_id>", "backup": "<stop_id>", "leave_min": 15}
+  stop_ids are in the static zip's stops.txt; "to" defaults to Grand Central ("1"),
+  "route" to the Hudson Line ("1").
+"""
+import csv, io, json, math, os, sys, time, urllib.request, zipfile, datetime as dt
+from zoneinfo import ZoneInfo
+from google.transit import gtfs_realtime_pb2
+from google.protobuf.unknown_fields import UnknownFieldSet
+
+TZ = ZoneInfo("America/New_York")
+CACHE = os.path.expanduser("~/.cache/trainbar")
+STATIC_URL = "https://rrgtfsfeeds.s3.amazonaws.com/gtfsmnr.zip"
+RT_URL = "https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/mnr%2Fgtfs-mnr"
+CFG = {"to": "1", "route": "1", "count": 4}
+try:
+    CFG.update(json.load(open(os.path.expanduser("~/.config/trainbar.json"))))
+except FileNotFoundError:
+    pass
+if not CFG.get("from"):
+    sys.exit('trainbar: set "from" (your station\'s stop_id) in ~/.config/trainbar.json')
+FROM, TO, ROUTE, COUNT = str(CFG["from"]), str(CFG["to"]), str(CFG["route"]), int(CFG["count"])
+# backup origin: trains you can only catch there (they skip FROM), e.g. a bigger station down the line
+BACKUP = str(CFG["backup"]) if CFG.get("backup") else None
+ORIGINS = [FROM] + ([BACKUP] if BACKUP else [])
+
+
+def fetch(url, timeout=20):
+    req = urllib.request.Request(url, headers={"User-Agent": "trainbar/1"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def static_zip():
+    os.makedirs(CACHE, exist_ok=True)
+    path = os.path.join(CACHE, "gtfsmnr.zip")
+    if not os.path.exists(path) or time.time() - os.path.getmtime(path) > 86400:
+        try:
+            data = fetch(STATIC_URL, 60)
+            zipfile.ZipFile(io.BytesIO(data)).testzip()
+            open(path + ".tmp", "wb").write(data)
+            os.replace(path + ".tmp", path)
+        except Exception as e:  # keep the old copy; say so
+            print(f"static refresh failed: {e}", file=sys.stderr)
+    return path
+
+
+def rows(z, name):
+    return csv.DictReader(io.TextIOWrapper(z.open(name), "utf-8-sig"))
+
+
+def hav(a, b):
+    la1, lo1, la2, lo2 = map(math.radians, (a[0], a[1], b[0], b[1]))
+    h = math.sin((la2 - la1) / 2) ** 2 + math.cos(la1) * math.cos(la2) * math.sin((lo2 - lo1) / 2) ** 2
+    return 2 * 6371 * math.asin(math.sqrt(h))
+
+
+def load_static():
+    """Index built once per zip and cached as JSON (stop_times is 20 MB)."""
+    zpath = static_zip()
+    idx = os.path.join(CACHE, f"index-{"-".join(ORIGINS)}-{TO}-{ROUTE}.json")
+    if os.path.exists(idx) and os.path.getmtime(idx) >= os.path.getmtime(zpath):
+        return json.load(open(idx))
+    z = zipfile.ZipFile(zpath)
+    stops = {r["stop_id"]: r for r in rows(z, "stops.txt")}
+    trips = {r["trip_id"]: r for r in rows(z, "trips.txt") if r["route_id"] == ROUTE}
+    dates = {}
+    for r in rows(z, "calendar_dates.txt"):
+        if r["exception_type"] == "1":
+            dates.setdefault(r["service_id"], []).append(r["date"])
+    per_trip = {}
+    for r in rows(z, "stop_times.txt"):
+        if r["trip_id"] in trips:
+            per_trip.setdefault(r["trip_id"], []).append((int(r["stop_sequence"]), r["stop_id"], r["departure_time"], r["arrival_time"]))
+    runs, all_ids, far = {o: [] for o in ORIGINS}, set(), (0, [])
+    def dist(ids):
+        return sum(hav((float(stops[a]["stop_lat"]), float(stops[a]["stop_lon"])),
+                       (float(stops[b]["stop_lat"]), float(stops[b]["stop_lon"]))) for a, b in zip(ids, ids[1:]))
+    for tid, st in per_trip.items():
+        st.sort()
+        ids = [s[1] for s in st]
+        all_ids.update(ids)
+        dd = dist(ids)
+        if dd > far[0]:
+            far = (dd, ids)
+        for o in ORIGINS:
+            if o in ids and TO in ids and ids.index(o) < ids.index(TO):
+                t = trips[tid]
+                runs[o].append({"train": t["trip_short_name"], "dates": dates.get(t["service_id"], []),
+                                "dep": st[ids.index(o)][2], "arr": st[ids.index(TO)][3],
+                                "stops": ids.index(TO) - ids.index(o), "peak": t.get("peak_offpeak") == "1",
+                                "via_from": FROM in ids})
+    # the whole line, south (GCT) to north: every stop the route serves, ordered by
+    # where it falls along the longest-distance run, then km measured along that order
+    spine = [{"lat": float(stops[s]["stop_lat"]), "lon": float(stops[s]["stop_lon"])} for s in far[1]]
+    km = 0.0
+    for i, sp in enumerate(spine):
+        km += hav((spine[i - 1]["lat"], spine[i - 1]["lon"]), (sp["lat"], sp["lon"])) if i else 0
+        sp["km"] = km
+    order = sorted(all_ids, key=lambda s: project(spine, float(stops[s]["stop_lat"]), float(stops[s]["stop_lon"]))[1])
+    if spine and spine[0]["lat"] > spine[-1]["lat"]:
+        order.reverse()
+    km, out = 0.0, []
+    for i, sid in enumerate(order):
+        p = (float(stops[sid]["stop_lat"]), float(stops[sid]["stop_lon"]))
+        if i:
+            km += hav(prev, p)
+        out.append({"id": sid, "name": stops[sid]["stop_name"], "lat": p[0], "lon": p[1], "km": round(km, 2)})
+        prev = p
+    data = {"runs": runs, "line": out,
+            "names": {o: stops[o]["stop_name"] for o in ORIGINS + [TO]}}
+    json.dump(data, open(idx + ".tmp", "w"))
+    os.replace(idx + ".tmp", idx)
+    return data
+
+
+def gtfs_epoch(day, hhmmss):
+    h, m, s = map(int, hhmmss.split(":"))
+    base = dt.datetime(day.year, day.month, day.day, 12, tzinfo=TZ) - dt.timedelta(hours=12)  # GTFS "noon minus 12h"
+    return int(base.timestamp()) + h * 3600 + m * 60 + s
+
+
+def ext(stu):
+    """MTA railroad extension 1005: track (1) and status text (2)."""
+    track = status = None
+    for u in UnknownFieldSet(stu):
+        if u.field_number != 1005:
+            continue
+        b = u.data
+        i = 0
+        while i < len(b):
+            key = b[i]; ln = b[i + 1]; val = b[i + 2:i + 2 + ln].decode("utf-8", "replace"); i += 2 + ln
+            if key >> 3 == 1 and val:
+                track = val
+            elif key >> 3 == 2 and val:
+                status = val
+    return track, status
+
+
+def project(line, lat, lon):
+    """km along the line of the nearest point on the station polyline."""
+    best = (1e9, None)
+    kx = math.cos(math.radians(lat)) * 111.32
+    for a, b in zip(line, line[1:]):
+        ax, ay, bx, by = a["lon"] * kx, a["lat"] * 110.57, b["lon"] * kx, b["lat"] * 110.57
+        px, py = lon * kx, lat * 110.57
+        dx, dy = bx - ax, by - ay
+        t = max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy or 1)))
+        d = math.hypot(ax + t * dx - px, ay + t * dy - py)
+        if d < best[0]:
+            best = (d, a["km"] + t * (b["km"] - a["km"]))
+    return best
+
+
+def main():
+    now = int(time.time())
+    st = load_static()
+    out = {"generated": now, "from": st["names"][FROM], "to": st["names"][TO],
+           "line": [{k: s[k] for k in ("id", "name", "km")} for s in st["line"]],
+           "departures": [], "backup": None, "live": [], "feed": None, "errors": [],
+           "leave_min": CFG.get("leave_min")}  # door-to-platform minutes for FROM
+
+    # live feed
+    kms = {x["id"]: x["km"] for x in st["line"]}
+    live_deps, live_trains, via_from = {o: {} for o in ORIGINS}, set(), set()
+    try:
+        f = gtfs_realtime_pb2.FeedMessage()
+        f.ParseFromString(fetch(RT_URL))
+        out["feed"] = f.header.timestamp
+        tu_by_train, pos = {}, {}
+        for e in f.entity:
+            if e.HasField("trip_update") and e.trip_update.trip.route_id == ROUTE:
+                tu_by_train[e.id] = e.trip_update
+            if e.HasField("vehicle"):
+                pos[e.vehicle.vehicle.label or e.id] = e.vehicle
+        for train, tu in tu_by_train.items():
+            live_trains.add(train)
+            ids = [s.stop_id for s in tu.stop_time_update]
+            cancelled = tu.trip.schedule_relationship == 3
+            if FROM in ids:
+                via_from.add(train)
+            for o in ORIGINS:
+                if o in ids and TO in ids and ids.index(o) < ids.index(TO):
+                    a, b = tu.stop_time_update[ids.index(o)], tu.stop_time_update[ids.index(TO)]
+                    track, status = ext(a)
+                    live_deps[o][train] = {"train": train, "dep": a.departure.time or a.arrival.time,
+                                           "arr": b.arrival.time or b.departure.time, "delay": a.departure.delay,
+                                           "track": track, "status": "Cancelled" if cancelled else status,
+                                           "stops": ids.index(TO) - ids.index(o), "source": "live"}
+            v = pos.get(train)
+            if v and v.HasField("position") and not cancelled:
+                d, km = project(st["line"], v.position.latitude, v.position.longitude)
+                if d < 3:  # on this line (km off the station polyline)
+                    sb = ids and ids[-1] == "1"
+                    delay = max((s.departure.delay or s.arrival.delay) for s in tu.stop_time_update) if tu.stop_time_update else 0
+                    # stop-by-stop live timetable [km, arrive, depart], so the page can
+                    # move the dot continuously between GPS fixes
+                    tl = [[kms[u.stop_id], u.arrival.time or u.departure.time, u.departure.time or u.arrival.time]
+                          for u in tu.stop_time_update if u.stop_id in kms]
+                    out["live"].append({"train": train, "km": round(km, 2), "south": bool(sb),
+                                        "mine": train in live_deps[FROM], "delay": delay, "at": v.timestamp,
+                                        "tl": tl})
+    except Exception as e:
+        out["errors"].append(f"live feed: {type(e).__name__}: {e}")
+
+    # scheduled runs for yesterday/today/tomorrow, live data replaces by train number
+    today = dt.datetime.now(TZ).date()
+
+    def upcoming(o):
+        deps = dict(live_deps[o])
+        for off in (-1, 0, 1):
+            day = today + dt.timedelta(days=off)
+            key = day.strftime("%Y%m%d")
+            for r in st["runs"][o]:
+                if key in r["dates"] and r["train"] not in deps:
+                    dep = gtfs_epoch(day, r["dep"])
+                    if r["train"] in live_trains and dep < now + 6 * 3600:
+                        continue  # live feed knows this train and it doesn't stop here now
+                    deps[r["train"] + key] = {"train": r["train"], "dep": dep, "arr": gtfs_epoch(day, r["arr"]),
+                                              "delay": 0, "track": None, "status": None, "stops": r["stops"],
+                                              "source": "schedule", "peak": r["peak"], "via_from": r["via_from"]}
+        # fare class lives only in the schedule (trips.txt peak_offpeak); live trains
+        # take it from the same train number
+        peak = {r["train"]: r["peak"] for r in st["runs"][o]}
+        for d in deps.values():
+            d["via_from"] = d.get("via_from") or d["train"] in via_from
+            d["peak"] = peak.get(d["train"])
+        return sorted((d for d in deps.values() if d["dep"] >= now - 30), key=lambda d: d["dep"])
+
+    out["departures"] = upcoming(FROM)[:COUNT]
+    if BACKUP:
+        # only trains that skip FROM: the ones you'd drive to BACKUP for
+        out["backup"] = {"from": st["names"][BACKUP],
+                         "departures": [d for d in upcoming(BACKUP) if not d["via_from"]][:int(CFG.get("backup_count", 8))]}
+    json.dump(out, sys.stdout)
+
+
+if __name__ == "__main__":
+    main()

@@ -71,6 +71,7 @@ for _ in $(seq 1 20); do
     local function grid(scr, list)
       if #list==0 then return end
       local f=scr:frame(); local n=#list
+      if type(scr)=='userdata' and type(_G.trainbar)=='table' then f=_G.trainbar.inset(scr,f) end  -- keep the trainbar strip clear
       local cols = (n<=2) and 1 or 2
       local rows = math.max(2, math.ceil(n/cols))
       for i,x in ipairs(list) do

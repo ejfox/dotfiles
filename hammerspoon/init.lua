@@ -7,6 +7,7 @@ _G.studio_lock = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammer
 _G.obs_lights = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/obs-lights.lua"))  -- OBS launch/quit -> Office on-air lights (guarded)
 _G.vclip = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/vclip.lua"))  -- floating CLIP button: vertical backtrack save (guarded)
 _G.tp7_unpublish = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/tp7-unpublish.lua"))  -- ✕ remove links for jams on music.tools (guarded)
+_G.trainbar = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/trainbar.lua"))  -- Metro-North strip atop the Dell (guarded)
 
 -- ── Config ──────────────────────────────────────────────────────────────
 local STREAK_GAP = 0.8       -- seconds of silence that resets streak
@@ -303,6 +304,8 @@ local CYCLES = {
 
 local function snapRectFor(screen, u)
   local f = screen:frame()   -- usable area: excludes menu bar + dock
+  -- minus the trainbar strip on the Dell (hammerspoon/trainbar.lua), when it's up
+  if type(_G.trainbar) == "table" and _G.trainbar.inset then f = _G.trainbar.inset(screen, f) end
   return hs.geometry.rect(f.x + u.x * f.w, f.y + u.y * f.h, u.w * f.w, u.h * f.h)
 end
 
