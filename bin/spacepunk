@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# spacepunk [up|down|status] -- spacepunk-logi on computah, played from this Mac.
+#   up      start the backend (:3666) + Nuxt dev (:3667) services and local Qwen
+#           on computah, then tunnel both ports to this Mac's localhost
+#           (the frontend hardcodes http://localhost:3666, so it must be localhost here too)
+#   down    close the tunnel, stop both services, unload Qwen (frees 9 GB VRAM)
+#   status  what's up
+# Code: computah C:\Dev\spacepunk-logi (world DB server\spacepunk.db). Services: computah-telemetry pc/services.json.
+set -uo pipefail
+SVC='C:\dev\computah\bin\svc.cmd'
+# the restored world's captain (test_player, The Rusty Hauler); plain /play makes a fresh dev-player
+URL='http://localhost:3667/play?player=8a09d523-873e-4436-8d4c-d767b1e8bf2b&ship=test-ship-001'
+
+tunnel_pid() { pgrep -f -- "-L 3666:localhost:3666" | head -1; }
+code() { curl -s -m5 -o /dev/null -w '%{http_code}' "$1"; }
+
+case "${1:-up}" in
+  up)
+    ssh -n computah "$SVC start spacepunk-api & $SVC start spacepunk-web" | grep -v '^$'
+    computah llm on | head -1
+    if [ -z "$(tunnel_pid)" ]; then
+      # own process, not the ControlMaster mux: the mux would hold the forwards
+      # invisibly and drop them when ControlPersist expires
+      ssh -fnN -o ControlMaster=no -o ControlPath=none -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 \
+        -L '3666:localhost:3666' -L '3667:[::1]:3667' computah >/dev/null 2>&1 \
+        || { echo "tunnel failed (is something else on :3666/:3667 here?)"; exit 1; }
+    fi
+    for i in $(seq 1 36); do
+      if [ "$(code localhost:3666/api/test)" = 200 ] && [ "$(code localhost:3667/)" = 200 ]; then
+        echo "◆ spacepunk: $URL"; exit 0
+      fi
+      # a crash under node --watch parks at "waiting for file changes" with the
+      # process alive, so run-logged never restarts it: kick it once
+      if [ "$i" = 12 ] && [ "$(code localhost:3666/api/test)" != 200 ]; then
+        echo "api not answering after 60 s, restarting it"
+        ssh -n computah "$SVC restart spacepunk-api" | grep -v '^$'
+      fi
+      sleep 5
+    done
+    echo "○ not answering after 3 min: ssh computah \"$SVC tail spacepunk-api\""; exit 1
+    ;;
+  down)
+    p="$(tunnel_pid)"
+    if [ -n "$p" ]; then kill "$p"; fi
+    ssh -n computah "$SVC stop spacepunk-api & $SVC stop spacepunk-web" | grep -v '^$'
+    computah llm off | head -1
+    ;;
+  status)
+    p="$(tunnel_pid)"
+    echo "tunnel: ${p:-none}"
+    echo "api :3666 -> $(code localhost:3666/api/test)   web :3667 -> $(code localhost:3667/)"
+    ;;
+  *) sed -n 2,8p "$0"; exit 2 ;;
+esac
