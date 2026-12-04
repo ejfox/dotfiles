@@ -91,14 +91,50 @@ return {
         return vim.api.nvim_buf_line_count(0) .. "L"
       end
 
-      -- Copilot status (AI ready indicator)
+      -- Copilot Free = 2,000 completions/month; when they run out, ghost text just
+      -- stops. Read the quota via gh (cached 1h in state dir) so the statusline
+      -- says so instead of failing silently. Shows "AI" normally, "AI 143" under
+      -- 200 left, "AI out" at zero.
+      local quota_file = vim.fn.stdpath("state") .. "/copilot-quota.json"
+      local quota = nil -- completions remaining, nil = unknown
+      local function read_quota()
+        local ok, lines = pcall(vim.fn.readfile, quota_file)
+        if not ok then return nil end
+        local ok2, d = pcall(vim.json.decode, table.concat(lines, "\n"))
+        if not ok2 or type(d) ~= "table" then return nil end
+        return d
+      end
+      local function refresh_quota()
+        local cached = read_quota()
+        if cached then quota = cached.remaining end
+        if cached and os.time() - (cached.at or 0) < 3600 then return end
+        if vim.fn.executable("gh") == 0 then return end
+        vim.system({ "gh", "api", "/copilot_internal/user" }, { text = true, timeout = 10000 }, function(o)
+          if o.code ~= 0 then return end
+          local ok, d = pcall(vim.json.decode, o.stdout)
+          local c = ok and d and d.quota_snapshots and d.quota_snapshots.completions
+          if not c then return end
+          local remaining = c.unlimited and math.huge or c.quota_remaining
+          vim.schedule(function()
+            quota = remaining
+            pcall(vim.fn.writefile, { vim.json.encode({ remaining = c.unlimited and -1 or remaining, at = os.time() }) }, quota_file)
+          end)
+        end)
+      end
+      -- lualine loads on VeryLazy, after VimEnter, so refresh now, then on focus.
+      refresh_quota()
+      vim.api.nvim_create_autocmd("FocusGained", {
+        group = vim.api.nvim_create_augroup("VulpesCopilotQuota", { clear = true }),
+        callback = refresh_quota,
+      })
+
       local function copilot_status()
         -- copilot-language-server attached to this buffer? (native LSP, 0.12)
         if #vim.lsp.get_clients({ name = "copilot", bufnr = 0 }) == 0 then
           return "" -- Hidden when not active
         end
-
-        -- AI ready - simple text since nerdfonts not working
+        if quota and quota >= 0 and quota < 1 then return "AI out" end
+        if quota and quota >= 0 and quota < 200 then return "AI " .. math.floor(quota) end
         return "AI"
       end
 

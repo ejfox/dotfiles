@@ -10,6 +10,10 @@ return {
     opts = {
       completion = {
         menu = {
+          -- EJ 2026-12-03: "gray text only". Copilot ghost text is the default;
+          -- the menu appears only on <C-Space> (was on screen with ghost text 21%
+          -- of typing pauses, two competing suggestions).
+          auto_show = false,
           border = "none",
           max_height = 20,
           winhighlight = "Normal:BlinkCmpMenu,CursorLine:BlinkCmpMenuSelection,FloatBorder:BlinkCmpMenuBorder",

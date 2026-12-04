@@ -28,7 +28,9 @@ return {
     "f-person/auto-dark-mode.nvim",
     config = function()
       require("auto-dark-mode").setup({
-        update_interval = 1000,  -- Check every second
+        -- Each check spawns `defaults read`, in every open nvim. 1s was 3,600
+        -- spawns/hour per instance for a flip that happens ~twice a day.
+        update_interval = 5000,
         set_dark_mode = function()
           vim.o.background = "dark"
           vim.cmd("colorscheme vulpes-reddishnovember-dark")
