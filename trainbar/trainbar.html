@@ -122,6 +122,22 @@
   <div id="map"><div id="sweep"></div><svg id="svg"></svg></div>
 
 <script>
+// The layout is designed for a 300px-tall strip. Any other window height
+// (the bar is drag-resizable) scales the whole thing instead of clipping it.
+const DESIGN_H = 300;
+function fit() {
+  const k = innerHeight / DESIGN_H;
+  const b = document.body.style;
+  b.width = (innerWidth / k) + "px";
+  b.height = DESIGN_H + "px";
+  b.transformOrigin = "0 0";
+  b.transform = "scale(" + k + ")";
+}
+addEventListener("resize", () => {
+  fit();
+  if (typeof data !== "undefined" && data && data.line) { buildMap(); renderTrains(); }
+});
+fit();
 const STALE_S = 180;            // data older than this is shown as stale, not trusted
 let data = null, shown = {};    // shown: last text per element id, so only changes re-type
 
@@ -259,7 +275,7 @@ const RAIL_Y = 40;
 
 function buildMap() {
   const svg = $("svg");
-  W = svg.getBoundingClientRect().width;
+  W = svg.clientWidth;
   const line = data.line;
   maxKm = line[line.length - 1].km || 1;
   let h = '<defs>' +
@@ -383,7 +399,7 @@ function renderHeader() {
 // Hammerspoon pushes fresh JSON here (trainbar.lua), every 45 s.
 window.trainbar = function (d) {
   data = d;
-  if (!mapBuilt || $("svg").getBoundingClientRect().width !== W) buildMap();
+  if (!mapBuilt || $("svg").clientWidth !== W) buildMap();
   renderTrains();
   renderDeps();
   renderBackup();
