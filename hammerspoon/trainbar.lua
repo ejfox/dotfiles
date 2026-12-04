@@ -5,7 +5,7 @@
 --   page   ~/.dotfiles/trainbar/trainbar.html  (data pushed in via window.trainbar())
 --   config ~/.config/trainbar.json             {"from": "<stop_id>", "backup": "<stop_id>", "leave_min": 15}
 --   menu   the train menu bar item: hide/show, height presets, quit
---   size   drag the bar's bottom edge; the height is saved as "height" in the config
+--   size   drag the bar's bottom edge (an in-page grip); saved as "height" in the config
 --   off    touch ~/.config/trainbar-disabled, then reload (or trainbarToggle())
 --
 -- Window snaps leave the strip free: init.lua's snapRectFor and bin/show call
@@ -102,7 +102,8 @@ local function setHeight(h)
   saveTimer = hs.timer.doAfter(1, saveHeight) -- once the drag settles
 end
 
--- Edge drags: take the new height, but keep the bar pinned to the top, full width.
+-- Frame changes from anything else (window managers, macOS): keep the height,
+-- but pin the bar back to the top, full width.
 local function onWindowEvent(action, _, frame)
   if action ~= "frameChange" or not frame then return end
   local s = dell()
@@ -126,8 +127,14 @@ end
 function M.start()
   M.stop()
   local s = dell()
-  view = hs.webview.new(frameFor(s or hs.screen.mainScreen()), { javaScriptEnabled = true })
-    :windowStyle({ "borderless", "resizable" })   -- not a "standard" window: loggers/autoplace skip it
+  -- The page's bottom-edge grip posts {height = n} while dragging; borderless
+  -- windows have no native resize edge. (Page -> Lua only, no JS callbacks.)
+  local uc = hs.webview.usercontent.new("trainbar"):setCallback(function(msg)
+    local b = msg and msg.body
+    if type(b) == "table" and tonumber(b.height) then setHeight(tonumber(b.height)) end
+  end)
+  view = hs.webview.new(frameFor(s or hs.screen.mainScreen()), { javaScriptEnabled = true }, uc)
+    :windowStyle({ "borderless" })   -- not a "standard" window: loggers/autoplace skip it
     :level(hs.drawing.windowLevels.floating)
     :behavior(hs.drawing.windowBehaviors.canJoinAllSpaces + hs.drawing.windowBehaviors.stationary)
     :allowTextEntry(false)
@@ -157,6 +164,7 @@ end
 function M.visible() return view ~= nil and view:isVisible() end
 function M.setHeight(h) setHeight(h) end -- `hs -c "trainbar.setHeight(200)"`
 function M.height() return HEIGHT end
+function M.webview() return view end -- debugging from `hs -c`
 
 -- global so `hs -c "trainbarToggle()"` works. Off survives reloads (OFF file).
 function trainbarToggle()

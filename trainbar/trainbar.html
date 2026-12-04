@@ -12,7 +12,7 @@
     --accent: #e60067; --bright: #ff277d; --teal: #6eedf7; --hair: #2a1520;
     --mono: "IBM Plex Mono", "SF Mono", Menlo, monospace;
   }
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
   html, body { width: 100%; height: 100%; background: var(--bg); color: var(--fg);
     font-family: var(--mono); overflow: hidden; cursor: default; user-select: none;
     -webkit-font-smoothing: antialiased; }
@@ -24,6 +24,12 @@
     background:
       repeating-linear-gradient(to bottom, rgba(0,0,0,0) 0 2px, rgba(0,0,0,.28) 2px 3px),
       radial-gradient(ellipse at 50% 40%, rgba(0,0,0,0) 55%, rgba(0,0,0,.65) 100%); }
+  /* resize grip: the bottom 12px. Brightens the hairline on hover. */
+  #grip { position: absolute; left: 0; right: 0; bottom: 0; height: 12px; z-index: 20; cursor: ns-resize; }
+  #grip::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 3px; opacity: 0;
+    background: linear-gradient(90deg, transparent, var(--bright) 20%, var(--bright) 80%, transparent);
+    transition: opacity .15s; }
+  #grip:hover::after, #grip.on::after { opacity: 1; }
   /* bottom hairline: where the bar ends and the windows begin */
   body::before { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
     background: linear-gradient(90deg, transparent, var(--accent) 20%, var(--accent) 80%, transparent);
@@ -120,6 +126,7 @@
   <section id="deps"></section>
   <aside id="backup"><div class="hd"></div></aside>
   <div id="map"><div id="sweep"></div><svg id="svg"></svg></div>
+  <div id="grip" title="drag to resize"></div>
 
 <script>
 // The layout is designed for a 300px-tall strip. Any other window height
@@ -138,6 +145,31 @@ addEventListener("resize", () => {
   if (typeof data !== "undefined" && data && data.line) { buildMap(); renderTrains(); }
 });
 fit();
+
+// Drag the bottom edge to resize. The page measures the drag and Hammerspoon
+// sets the window height (webkit.messageHandlers.trainbar -> trainbar.lua).
+// Borderless windows have no native resize edge, hence this.
+(function () {
+  const post = m => { try { webkit.messageHandlers.trainbar.postMessage(m); } catch (e) {} };
+  let start = null, pending = null;
+  addEventListener("mousedown", e => {
+    if (e.target.id !== "grip") return;
+    e.preventDefault();
+    start = { y: e.screenY, h: innerHeight };
+    e.target.classList.add("on");
+  });
+  addEventListener("mousemove", e => {
+    if (!start) return;
+    const h = Math.round(start.h + (e.screenY - start.y));
+    if (pending === null) requestAnimationFrame(() => { post({ height: pending }); pending = null; });
+    pending = h;
+  });
+  addEventListener("mouseup", () => {
+    if (!start) return;
+    start = null;
+    document.getElementById("grip").classList.remove("on");
+  });
+})();
 const STALE_S = 180;            // data older than this is shown as stale, not trusted
 let data = null, shown = {};    // shown: last text per element id, so only changes re-type
 
