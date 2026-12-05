@@ -537,7 +537,6 @@ About 130 scripts on PATH, plus 30 scene scripts in `bin/pixel-scenes/`. Run any
 | `claude-waiting` | Claude Code hook: flags the tmux pane when Claude is waiting on you |
 | `claude-log-ship` | Ship Claude Code fleet event logs to VPS Loki |
 | `second-opinion` | Send a diff to the PC, where Codex reviews it read-only and prints findings |
-| `brief-pictures` | Morning picture DM: today's charts + one art tile (once a day) |
 | `fleet-watch` | tmux 3×3 grid watching subagent panes |
 | `chrome-grid` | One Chrome window per URL, auto-tiled |
 
@@ -763,7 +762,6 @@ Eight launchd jobs are tracked in `LaunchAgents/` and symlinked into `~/Library/
 | Job | Runs | Schedule |
 |-----|------|----------|
 | `com.ejfox.cipher-daily` | `bin/cipher-daily` | 7:00 AM daily |
-| `com.ejfox.brief-pictures` | `bin/brief-pictures` | 8:02 AM daily |
 | `com.ejfox.pixel-canvas` | `bin/pixel random` | every 5 min (+ at load) |
 | `com.ejfox.pixel-email` | `bin/pixel-email-refresh` | hourly (+ at load) |
 | `com.ejfox.motd-precache` | `.startup.sh` | every 30 min (warms the MOTD) |

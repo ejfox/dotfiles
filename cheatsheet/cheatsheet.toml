@@ -930,8 +930,6 @@ open = true
 body = [
   { k = "things-bridge", d = "push Things → VPS, pull brief facts back (auto every 30m)" },
   { k = "things-export | jq", d = "see exactly what leaves the Mac" },
-  { k = "brief-pictures --dry", d = "preview the 08:02 Discord picture DM" },
-  { o = "pictures: today's charts + one art tile, full size in ~/Pictures/Brief/<date>/" },
   { o = "log: ~/.local/share/things-bridge/bridge.log · after a tmux upgrade, re-grant tmux Full Disk Access" },
 ]
 
