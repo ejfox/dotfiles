@@ -479,8 +479,13 @@ def card_main():
     if dt.date.today().weekday() == 4:
         mb = made_block()
         if mb: msg += "\n" + mb
+    # DISCORD block (2026-12-04, EJ: "artie never sent me a discord summary"): the brief's verbatim
+    # asks + bugs + closing thank-you/Steam line. Until now the card carried none of it.
+    dc = re.search(r"^DISCORD\b.*?(?=\n\n|\nANOMALYWATCH |\Z)", text, re.S | re.M)
+    if dc: msg += "\n\n" + dc.group(0).strip()
     aw = re.search(r"^ANOMALYWATCH .*?(?=\n\n|\n[A-Z○]|\Z)", text, re.S | re.M)
-    if aw: msg += "\n" + aw.group(0).strip()[:900]
+    room = 1900 - len(msg)   # /api/dm trims past Discord's 2000 (signature included): keep it whole
+    if aw and room > 80: msg += "\n\n" + aw.group(0).strip()[:min(900, room - 2)]
     open(f"{OUT}/message.txt", "w").write(msg)
     open(f"{OUT}/river.tsv", "w").write("")   # no separate river DMs on the card path
     if DRY:
