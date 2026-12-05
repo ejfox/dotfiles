@@ -70,6 +70,27 @@ rssh() {
   ssh -o ConnectTimeout=8 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 "$REMOTE_USER@$(host)" "$@"
 }
 
+# powerlog <sleep|wake> [note]: record who asked, BEFORE the PC goes dark. The PC can't ship its own
+# sleep event in time (2026-12-04: a `computah sleep` read as a crash for an hour), so this line goes
+# straight to VPS Loki ({job="computah_mac", app="power"}) plus ~/Library/Logs/computah-power.log.
+# The PC side (power-log task) writes the matching slept/woke line on resume. Best effort: never
+# delays more than ~6 s, never fails the caller.
+powerlog() {
+  local action=$1 note=${2:-} parent via=shell line
+  parent=$(ps -o command= -p "$PPID" 2>/dev/null | cut -c1-80)
+  [ -n "${CLAUDECODE:-}" ] && via=claude-code
+  line=$(/usr/bin/python3 -c 'import json,sys,time; print(json.dumps({"ts":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"app":"power","event":sys.argv[1]+"_requested","from":sys.argv[2],"via":sys.argv[3],"parent":sys.argv[4],"note":sys.argv[5]}))' \
+    "$action" "$(hostname -s)" "$via" "$parent" "$note" 2>/dev/null) || return 0
+  printf '%s\n' "$line" >> "$HOME/Library/Logs/computah-power.log" 2>/dev/null
+  # hard 6 s deadline on the whole upload (ConnectTimeout alone doesn't cover a stalled session)
+  printf '%s' "$line" | /usr/bin/python3 -c 'import json,sys,time; l=sys.stdin.read(); print(json.dumps({"streams":[{"stream":{"host":"computah","job":"computah_mac","app":"power"},"values":[[str(time.time_ns()),l]]}]}))' 2>/dev/null \
+    | ssh -o ConnectTimeout=4 -o BatchMode=yes vps 'curl -s -m 2 -H "Content-Type: application/json" --data-binary @- localhost:3100/loki/api/v1/push' >/dev/null 2>&1 &
+  local pid=$! i
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12; do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null
+  return 0
+}
+
 # jobline <kind> <input> <output> <secs> <ok 0|1> [note]: one ledger line in the PC's job log
 # (bin\job.ps1 -> logs\jobs.jsonl -> Loki; netrunner's JOBS line). Best effort, never fails the caller;
 # values are reduced to basenames and [A-Za-z0-9 ._()+=:/-] so nothing can break the remote quoting.
@@ -180,6 +201,7 @@ case "${1:-ssh}" in
     ;;
 
   wake)
+    powerlog wake
     wake
     ;;
 
@@ -498,8 +520,13 @@ PS
     ;;
 
   sleep)
-    rssh 'rundll32.exe powrprof.dll,SetSuspendState 0,1,0' || true
-    echo "sleep requested"
+    # --dry-run: log the request, don't sleep the PC (tests the logging)
+    if [ "${2:-}" = "--dry-run" ]; then powerlog sleep dry-run; echo "sleep logged (dry run, PC untouched)"; exit 0; fi
+    powerlog sleep
+    # ssh normally drops mid-call (exit 255) because the PC is already asleep; a quick failure means it never got there
+    t0=$(date +%s); rc=0
+    rssh 'rundll32.exe powrprof.dll,SetSuspendState 0,1,0' 2>/dev/null || rc=$?
+    echo "sleep requested (ssh exit $rc after $(( $(date +%s) - t0 )) s)"
     ;;
 
   status)
@@ -2289,6 +2316,7 @@ for l in e.get("log",[])[-5:]: print(" ", l)' 2>/dev/null || echo "wall feed unr
     #   computah codex add <prompt.md> [C:\\cwd]   queue a job (default cwd C:\dev\computah)
     #   computah codex log [slug]       tail the running job's log (or a finished one)
     #   computah codex pause|resume     off switch (codex\codex-queue.off); a running job finishes
+    #   computah codex go               yes to "game open but idle, start codex?" (codex\game-ok)
     sub="${2:-ls}"
     q='C:\dev\computah\codex'
     case "$sub" in
@@ -2320,7 +2348,10 @@ for l in e.get("log",[])[-5:]: print(" ", l)' 2>/dev/null || echo "wall feed unr
         ;;
       pause)  rssh "type nul > $q\\codex-queue.off" && echo "codex queue paused (a running job finishes)" ;;
       resume) rssh "del $q\\codex-queue.off 2>nul" ; echo "codex queue resumed" ;;
-      *) echo "usage: computah codex [ls|add <prompt.md> [cwd]|log [slug]|pause|resume]" >&2; exit 1 ;;
+      # Answer to the "game open but untouched" ask (codex-queue GameGate, 2026-12-05): jobs may start
+      # while this game session lasts. Cleared automatically when the game closes.
+      go) rssh "echo go %DATE% %TIME% > $q\\game-ok" && echo "codex may start while the game is open (until it closes)" ;;
+      *) echo "usage: computah codex [ls|add <prompt.md> [cwd]|log [slug]|pause|resume|go]" >&2; exit 1 ;;
     esac
     ;;
 
