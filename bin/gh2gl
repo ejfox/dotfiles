@@ -1,0 +1,110 @@
+#!/bin/bash
+# gh2gl: back up every GitHub repo you own to GitLab (branches + tags), creating missing projects.
+#
+#   gh2gl                 back up all owned, non-fork repos
+#   gh2gl --dry-run       list what it would create/push; touches nothing
+#   gh2gl --forks         include forks
+#   gh2gl <name>...       only these repos
+#   gh2gl --set-token     store a token from the clipboard (copy it on GitLab's token page)
+#
+# Token: $GITLAB_TOKEN (from ~/.env, rendered by env-sync from 1Password) or ~/.config/gh2gl/token
+# (chmod 600). Needs scopes api + write_repository. It never appears in argv or logs: curl reads the
+# header from a file descriptor, git reads it from GIT_CONFIG_* env.
+# New GitLab projects are created PRIVATE, whatever the GitHub visibility (it's a backup).
+# Pushes with --force (GitHub is the source of truth, incl. history scrubs) but never --prune
+# (a branch deleted on GitHub stays in the backup). Protected-branch rejections are reported, not fixed.
+# GitHub side uses your `gh` login. Git LFS objects are NOT copied.
+# Log: ~/.local/state/gh2gl.log
+set -uo pipefail
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+if [ "${1:-}" = "--set-token" ]; then
+  # clipboard relay: wait for a glpat- token on the clipboard, store it 600, clear the clipboard, verify. Never echoes it.
+  f="$HOME/.config/gh2gl/token"; mkdir -p "$(dirname "$f")"; chmod 700 "$(dirname "$f")"
+  before=$(pbpaste | shasum); echo "gh2gl: waiting for a GitLab token on the clipboard (click Copy on the token page)..."
+  for _ in $(seq 1 "${GH2GL_WAIT:-600}"); do
+    c=$(pbpaste)
+    if [ "$(shasum <<<"$c")" != "$before" ] && [[ "$c" =~ ^glpat-[A-Za-z0-9_.-]{20,}$ ]]; then
+      umask 077; printf '%s' "$c" > "$f"; chmod 600 "$f"; printf '' | pbcopy; c=""
+      u=$(curl -sS -H @<(printf 'PRIVATE-TOKEN: %s' "$(cat "$f")") https://gitlab.com/api/v4/user | jq -r '.username // "INVALID"')
+      echo "gh2gl: token stored in $f, clipboard cleared, GitLab says: @$u"; exit 0
+    fi
+    sleep 1
+  done
+  echo "gh2gl: no token seen in ${GH2GL_WAIT:-600} s" >&2; exit 1
+fi
+
+DRY=0; FORKS=0; ONLY=()
+for a in "$@"; do
+  case "$a" in
+    --dry-run) DRY=1 ;;
+    --forks) FORKS=1 ;;
+    -h|--help) sed -n "2,18p" "$0"; exit 0 ;;
+    *) ONLY+=("$a") ;;
+  esac
+done
+
+LOG="$HOME/.local/state/gh2gl.log"; mkdir -p "$(dirname "$LOG")"
+log() { echo "$(date '+%F %T') $*" | tee -a "$LOG"; }
+
+[ -f "$HOME/.env" ] && [ -z "${GITLAB_TOKEN:-}" ] && GITLAB_TOKEN=$(grep -E '^(export )?GITLAB_TOKEN=' "$HOME/.env" | tail -1 | sed -E 's/^(export )?GITLAB_TOKEN=//; s/^"//; s/"$//')
+[ -z "${GITLAB_TOKEN:-}" ] && [ -f "$HOME/.config/gh2gl/token" ] && GITLAB_TOKEN=$(tr -d '[:space:]' < "$HOME/.config/gh2gl/token")
+[ -z "${GITLAB_TOKEN:-}" ] && { echo "gh2gl: no GITLAB_TOKEN (env, ~/.env or ~/.config/gh2gl/token)" >&2; exit 2; }
+
+API=https://gitlab.com/api/v4
+gl() {  # gl METHOD PATH [json-body]  -> body on stdout, HTTP code on fd 3
+  local m=$1 p=$2 body=${3:-}
+  if [ -n "$body" ]; then
+    curl -sS -X "$m" -H @<(printf 'PRIVATE-TOKEN: %s\nContent-Type: application/json' "$GITLAB_TOKEN") -d "$body" -w '\n%{http_code}' "$API$p"
+  else
+    curl -sS -X "$m" -H @<(printf 'PRIVATE-TOKEN: %s' "$GITLAB_TOKEN") -w '\n%{http_code}' "$API$p"
+  fi
+}
+
+me=$(gl GET /user) ; code=${me##*$'\n'}; me=${me%$'\n'*}
+[ "$code" = 200 ] || { echo "gh2gl: GitLab token rejected (HTTP $code)" >&2; exit 2; }
+NS=$(jq -r .username <<<"$me")
+OWNER=$(gh api user -q .login) || { echo "gh2gl: gh not logged in" >&2; exit 2; }
+
+repos=$(gh repo list "$OWNER" --limit 2000 --json name,isFork,isEmpty,visibility,diskUsage) || exit 2
+if [ ${#ONLY[@]} -gt 0 ]; then
+  sel=$(printf '%s\n' "${ONLY[@]}" | jq -R . | jq -s .)
+  repos=$(jq --argjson s "$sel" '[.[] | select(.name as $n | $s | index($n))]' <<<"$repos")
+fi
+[ "$FORKS" = 1 ] || repos=$(jq '[.[] | select(.isFork | not)]' <<<"$repos")
+total=$(jq length <<<"$repos")
+log "start: $total GitHub repos ($OWNER) -> gitlab.com/$NS dry=$DRY"
+
+AUTH=$(printf 'oauth2:%s' "$GITLAB_TOKEN" | base64 | tr -d '\n')
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.https://gitlab.com/.extraHeader" GIT_CONFIG_VALUE_0="Authorization: Basic $AUTH"
+export GIT_TERMINAL_PROMPT=0
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/gh2gl.XXXXXX"); trap 'rm -rf "$WORK"' EXIT
+
+ok=0; created=0; failed=0; skipped=0; FAILS=()
+while IFS=$'\t' read -r name empty vis kb; do
+  enc=$(jq -rn --arg p "$NS/$name" '$p|@uri')
+  r=$(gl GET "/projects/$enc"); code=${r##*$'\n'}
+  if [ "$empty" = true ]; then log "skip  $name (empty on GitHub)"; skipped=$((skipped+1)); continue; fi
+  if [ "$code" = 404 ]; then
+    if [ "$DRY" = 1 ]; then log "would create + push  $name ($vis, ${kb}KB)"; continue; fi
+    r=$(gl POST /projects "$(jq -nc --arg n "$name" '{name:$n, path:$n, visibility:"private"}')"); code=${r##*$'\n'}
+    if [ "$code" != 201 ]; then log "FAIL  $name create HTTP $code: $(head -c 200 <<<"${r%$'\n'*}")"; failed=$((failed+1)); FAILS+=("$name"); continue; fi
+    created=$((created+1))
+  elif [ "$code" != 200 ]; then
+    log "FAIL  $name lookup HTTP $code"; failed=$((failed+1)); FAILS+=("$name"); continue
+  elif [ "$DRY" = 1 ]; then log "would push  $name ($vis, ${kb}KB)"; continue
+  fi
+  d="$WORK/$name.git"
+  if ! out=$(gh repo clone "$OWNER/$name" "$d" -- --bare --quiet 2>&1); then
+    log "FAIL  $name clone: $(tail -1 <<<"$out")"; failed=$((failed+1)); FAILS+=("$name"); rm -rf "$d"; continue
+  fi
+  if out=$(git -C "$d" push --force --quiet "https://gitlab.com/$NS/$name.git" 'refs/heads/*:refs/heads/*' 'refs/tags/*:refs/tags/*' 2>&1); then
+    log "ok    $name"; ok=$((ok+1))
+  else
+    log "FAIL  $name push: $(grep -E 'error|rejected|denied' <<<"$out" | head -2 | tr '\n' ' ')"; failed=$((failed+1)); FAILS+=("$name")
+  fi
+  rm -rf "$d"
+done < <(jq -r '.[] | [.name, (.isEmpty|tostring), .visibility, (.diskUsage|tostring)] | @tsv' <<<"$repos")
+
+log "done: ok=$ok created=$created failed=$failed skipped=$skipped of $total${FAILS:+ | failed: ${FAILS[*]}}"
+[ "$failed" = 0 ]
