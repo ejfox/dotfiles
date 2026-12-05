@@ -589,6 +589,23 @@ Zombie purge: Jul 13, 2026 - dead aliases/files removed, theme systems consolida
 
 **Upgraded via:** `brew upgrade neovim`
 
+## Trainbar (Dec 3, 2026)
+Metro-North strip across the top of the Dell. Full docs: `trainbar/README.md`.
+- Files: `trainbar/trainbar-data` (uv script, MTA GTFS + GTFS-RT, no key), `trainbar/trainbar.html`,
+  `hammerspoon/trainbar.lua` (loaded pcall-guarded from init.lua).
+- Personal settings (stations, walk time, height) live ONLY in `~/.config/trainbar.json`; the repo is public.
+- Window snaps (`snapRectFor`) and `bin/show` call `trainbar.inset(screen, f)` to keep the strip clear.
+- Controls: train menu bar icon (hide/show, heights, refresh, quit/start); the bottom 12px of the page is a
+  resize grip that posts `{height}` via `webkit.messageHandlers.trainbar` → `hs.webview.usercontent`.
+  Borderless windows have no native resize edge, and `"resizable"` style did nothing.
+- The page is laid out for 300px and `fit()` scales it to the window height; measure the map with
+  `clientWidth`, since the transform skews `getBoundingClientRect`.
+- Gotchas: Metro-North vehicle "GPS" is snapped to stations, so train position comes from the live stop
+  timetable. Track/status is MTA extension field 1005 on StopTimeUpdate. The static GTFS has no calendar.txt
+  (calendar_dates only). Avoid pulsing drop-shadows on dots (cost 8% CPU in WebKit); update at 1 Hz.
+- Reload only the bar: `hs -c '_G.trainbar.stop(); _G.trainbar = dofile(os.getenv("HOME").."/.dotfiles/hammerspoon/trainbar.lua")'`
+  (the hs call times out but the reload takes effect). Debug: `trainbar.webview()`, `trainbar.setHeight(n)`.
+
 ## Neovim 0.12 Modernization (Sep 26, 2026):
 **Status**: ✅ nvim 0.12.5 + LazyVim 15, commits "modernize step A/B/C"
 
@@ -605,6 +622,16 @@ plus `ai.sidekick` for Next Edit Suggestions (CLI/chat keys deliberately disable
 Custom accept-word/line ports live in `lua/plugins/ai.lua`. Sign in once with `:LspCopilotSignIn`.
 
 **Not adopted (yet)**: ui2 (experimental).
+
+**Copilot gate (Dec 3, 2026)**: `copilot_allowed()` in `lua/plugins/ai.lua` is the lspconfig `root_dir`
+for copilot, so refused buffers are never sent (no didOpen). It refuses secrets (.env, keys, ~/.ssh, ~/.aws…),
+oil/pickers (non-"" buftype), lockfiles, snacks `bigfile`, and files over 512 KB. An LspAttach backstop detaches
+late-revealed buffers. Copilot uploaded `.env` contents before this; extend the gate for new no-go paths.
+Keys: `<Right>` accepts a word, `<C-l>` the rest of the line. The statusline shows Free-plan quota.
+
+**ShaDa wedge (Dec 3, 2026)**: `check-plugins.sh` used to spawn ~27 `nvim --headless` per launch without
+`-i NONE`. Quitting killed them mid-write until all 26 `main.shada.tmp.[a-z]` slots were full, and history
+and marks stopped saving. It's now one `nvim -l` process. Never spawn nvim from config without `-i NONE`.
 
 **Step D experiment — `nvp`** (`~/.dotfiles/.config/nvim-pack`, launched via `bin/nvp` = `NVIM_APPNAME=nvim-pack nvim`):
 zero-LazyVim config on 0.12 natives — vim.pack + mini.nvim (MiniMax layout: init.lua + plugin/10..40_*.lua),

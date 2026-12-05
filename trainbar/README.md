@@ -50,6 +50,8 @@ The bar goes on the screen whose name contains `DELL`; change `dell()` in
 ## Controls
 
 - Train icon in the menu bar: hide/show, height presets, refresh, quit / start
-- Drag the bar's bottom edge to resize (120–600 px); the layout scales to fit
+- Drag the bar's bottom edge to resize (120–600 px; the edge glows pink on hover); the layout scales to fit.
+  Borderless windows have no native resize edge, so the page posts the drag to Hammerspoon
+  through `webkit.messageHandlers.trainbar`.
 - `hs -c "trainbarToggle()"` toggles it from a shell; quitting survives reloads
 - Window snaps that call `trainbar.inset(screen, frame)` leave the strip clear
