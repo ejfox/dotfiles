@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""office-lights onair | night | restore | status
+"""office-lights onair | night | restore | status | json | set "<light>" [on|off] [bri=N] [k=N]
 On-air look for the iPhone cam (matches obs/luts/ejfox-iphone-onair.cube, tuned 2026-10-26):
 key "Office Show Light" 5000K 50%, fill "Desk Lamp" 4500K 45% + "Desk Underlight" 4000K 30%.
 `onair` saves the Office's current state first (once; a pending save is never overwritten),
@@ -95,8 +95,36 @@ def main(cmd):
             print(f"{n:20} {'on ' if l['on']['on'] else 'off'} {l.get('dimming', {}).get('brightness', '-'):>6} "
                   f"{round(1e6 / m) if m else '-'}K")
         print("saved state pending" if os.path.exists(STATE) else "no saved state")
+    elif cmd == "json":
+        print(json.dumps({"saved": os.path.exists(STATE), "lights": [
+            {"name": n, "on": l["on"]["on"], "bri": l.get("dimming", {}).get("brightness"),
+             "k": round(1e6 / l["color_temperature"]["mirek"]) if l.get("color_temperature", {}).get("mirek") else None,
+             "hasK": "color_temperature" in l} for n, l in sorted(lights.items())]}))
     else:
         sys.exit(__doc__)
 
+def set_light(name, args):
+    """office-lights set "<Office light>" [on|off] [bri=0-100] [k=2200-6500]"""
+    lights = office()
+    if name not in lights:
+        sys.exit(f"office-lights: no Office light named {name!r}")
+    l, body = lights[name], {}
+    for a in args:
+        if a in ("on", "off"):
+            body["on"] = {"on": a == "on"}
+        elif a.startswith("bri="):
+            b = max(0.0, min(100.0, float(a[4:])))
+            body["dimming"] = {"brightness": b}
+            body["on"] = {"on": b > 0}
+        elif a.startswith("k=") and "color_temperature" in l:
+            k = max(2200, min(6500, int(float(a[2:]))))
+            body["color_temperature"] = {"mirek": round(1e6 / k)}
+    if body:
+        put(l, body)
+    print("set", name)
+
 if __name__ == "__main__":
-    main(sys.argv[1] if len(sys.argv) > 1 else "")
+    if len(sys.argv) > 2 and sys.argv[1] == "set":
+        set_light(sys.argv[2], sys.argv[3:])
+    else:
+        main(sys.argv[1] if len(sys.argv) > 1 else "")
