@@ -63,6 +63,10 @@ clipboard-paste-protection = false
 # custom-shader = /Users/ejfox/.config/ghostty/shaders/vignette-vulpes.glsl
 
 config-file = ?config.local
+# bin/appearance-watcher writes the concrete theme here (dark or light) and SIGUSR2s
+# Ghostty, so a fresh launch never depends on Ghostty sensing macOS appearance itself.
+# The light:/dark: line above is only the fallback when this file is absent.
+config-file = ?~/.config/ghostty/theme-current.conf
 # bin/stream-fonts writes font-size here only while OBS is live; absent file = no-op
 config-file = ?~/.config/ghostty/stream-fonts.conf
 

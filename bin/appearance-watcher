@@ -81,6 +81,22 @@ ensure_bat_cache() {
     bat --list-themes 2>/dev/null | grep -q vulpes || bat cache --build >/dev/null 2>&1
 }
 
+set_ghostty_theme() {
+    local mode="$1"
+    # Ghostty's own light:/dark: detection sometimes comes up light on a fresh
+    # launch while macOS is Dark (seen 2026-12-07, Ghostty 1.4.0). So we pin the
+    # concrete theme in an untracked include and tell Ghostty to reload.
+    local name="vulpes-reddishnovember-${mode}"
+    [[ -f "$HOME/.config/ghostty/themes/$name" ]] || return 0
+    printf 'theme = %s\n' "$name" > "$HOME/.config/ghostty/theme-current.conf"
+    reload_ghostty
+}
+
+reload_ghostty() {
+    # SIGUSR2 = reload config. No keystrokes, no focus change.
+    pkill -USR2 -x ghostty 2>/dev/null
+}
+
 sync_all() {
     local mode="$1"
     ensure_bat_cache
@@ -90,6 +106,7 @@ sync_all() {
     set_yazi_theme "$mode"
     set_fzf_theme "$mode"
     set_delta_theme "$mode"
+    set_ghostty_theme "$mode"
 }
 
 # --sync: re-apply current mode to all tools and exit (no daemon loop).
@@ -104,10 +121,20 @@ fi
 # Initial state — sync everything so current state matches current mode
 LAST_MODE=$(get_mode)
 sync_all "$LAST_MODE"
+LAST_GHOSTTY=$(pgrep -x ghostty | head -1)
 
 while true; do
     sleep 2
     CURRENT_MODE=$(get_mode)
+
+    # Ghostty (re)launched: reload it once it has settled, in case it came up
+    # in the wrong mode before reading theme-current.conf properly.
+    GHOSTTY=$(pgrep -x ghostty | head -1)
+    if [[ -n "$GHOSTTY" && "$GHOSTTY" != "$LAST_GHOSTTY" ]]; then
+        sleep 3
+        reload_ghostty
+    fi
+    LAST_GHOSTTY="$GHOSTTY"
 
     if [[ "$CURRENT_MODE" != "$LAST_MODE" ]]; then
         sync_all "$CURRENT_MODE"

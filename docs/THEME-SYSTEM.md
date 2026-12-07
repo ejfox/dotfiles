@@ -54,7 +54,7 @@ aliases to `theme-dark`/`theme-light`/`theme`.
 
 | Tool | Source file(s) | Active config |
 |---|---|---|
-| ghostty | `.config/ghostty/themes/vulpes-reddishnovember-{dark,light}` | (no flip — ghostty reads OS appearance natively via `theme = light:…,dark:…` config line) |
+| ghostty | `.config/ghostty/themes/vulpes-reddishnovember-{dark,light}` | watcher writes untracked `.config/ghostty/theme-current.conf` (`theme = …-{dark,light}`) + `pkill -USR2 -x ghostty`; also reloads Ghostty once on every relaunch. The native `light:…,dark:…` line is only the fallback: Ghostty 1.4 sometimes launched light while macOS was Dark (2026-12-07). |
 | lazygit | `.config/lazygit/vulpes-reddishnovember-{dark,light}.yml` | `.config/lazygit/config.yml` (gitignored — auto-rewritten) |
 | tmux | `vulpes-reddish2-{dark,light}-tmux.tmux.conf` (in dotfiles root) | `vulpes-reddish2-current-tmux.tmux.conf` symlink (gitignored); `.tmux.conf` sources it via a line that never changes |
 | yazi | `.config/yazi/vulpes-reddishnovember-{dark,light}.toml` | `.config/yazi/theme.toml` symlink (gitignored) |

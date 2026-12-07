@@ -151,6 +151,7 @@ vulpes-reddish2-current-tmux.tmux.conf
 
 # Per-machine Ghostty overrides (shaders on/off depending on GPU)
 .config/ghostty/config.local
+.config/ghostty/theme-current.conf
 
 # Karabiner local backups (machine-specific, never sync)
 .config/karabiner/automatic_backups/
