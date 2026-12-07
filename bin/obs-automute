@@ -120,9 +120,38 @@ ev.callback.register([on_current_program_scene_changed, on_scene_transition_star
                       on_scene_transition_ended, on_input_mute_state_changed, on_stream_state_changed,
                       on_exit_started])
 
+# AIRPLAY (2026-12-07): the phone mirrors into an AirServer window, and macOS window capture is
+# pinned to a window ID that changes on every AirPlay session (app capture of AirServer stays
+# 0x0). Re-pointing the source at the current mirror window is enough to bring it back. When no
+# phone is mirrored the source is empty and whatever sits under it in the mosaic shows through.
+AIRPLAY = "Phone · AirPlay"
+def airplay_window():
+    try:
+        import Quartz
+        for w in Quartz.CGWindowListCopyWindowInfo(Quartz.kCGWindowListOptionOnScreenOnly, Quartz.kCGNullWindowID):
+            # no title check: titles need Screen Recording permission, which Hammerspoon (our
+            # parent) may lack. AirServer's other windows are 24 px menu-bar items.
+            if w.get("kCGWindowOwnerName") == "AirServer" and w["kCGWindowBounds"]["Height"] > 200:
+                return int(w["kCGWindowNumber"])
+    except Exception:
+        pass
+    return None
+
+def retarget_airplay():
+    wid = airplay_window()
+    if not wid:
+        return
+    try:
+        if req.get_input_settings(AIRPLAY).input_settings.get("window") != wid:
+            req.set_input_settings(AIRPLAY, {"type": 1, "window": wid}, True)
+            print(f"{AIRPLAY} -> window {wid}", flush=True)
+    except Exception as e:  # source renamed/deleted: never take the rest down with it
+        print(f"obs-automute airplay: {e}", flush=True)
+
 while True:  # exit when OBS goes away
     time.sleep(5)
     try:
         req.get_version()
     except Exception:
         sys.exit(0)
+    retarget_airplay()
