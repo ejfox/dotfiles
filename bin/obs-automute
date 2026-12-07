@@ -1,5 +1,6 @@
 #!/usr/local/bin/python3
 """obs-automute — the SM7dB goes dead on Show · BRB and Show · Starting Soon.
+Also WAKE: the Dell capture and the cutout filter run only while a Desk · scene that needs them is on air.
 The mic is OBS's global Mic/Aux, so switching scenes alone never mutes it (hot mic on BRB).
 On entering a mute scene: remember whether the mic was already muted, then mute it.
 On leaving: unmute ONLY if this script did the muting (a pad-38 manual mute stays muted).
@@ -46,11 +47,34 @@ def apply(scene):
             req.set_input_mute(MIC, False)
             print(f"unmuted {MIC} leaving to {scene}", flush=True)
 
+# WAKE (2026-12-07): sources too costly to leave running cost frame time even when no scene on air
+# shows them (measured: Dell 5K capture ~9-11 ms/frame, background removal ~12 ms, budget 16.7).
+# They are parked by default and woken only while a scene that uses them is on air. Applied on
+# transition START so the Dell capture has the Move transition's 1.25 s to produce frames.
+DELL, DELL_UUID = "Dell Screen", "A78A5541-B066-71E1-E75B-F2664B73F000"
+CUTOUT, CUTOUT_FILTER = "Part · Camera Cutout", "Background Removal"
+woke = {}
+
+def wake(scene):
+    want = {"dell": scene.startswith("Desk ·"), "cutout": scene == "Desk · Cutout Wall"}
+    try:
+        if woke.get("dell") != want["dell"]:
+            req.set_input_settings(DELL, {"display_uuid": DELL_UUID if want["dell"] else "none"}, True)
+            woke["dell"] = want["dell"]
+            print(f"{'woke' if want['dell'] else 'parked'} {DELL} ({scene})", flush=True)
+        if woke.get("cutout") != want["cutout"]:
+            req.set_source_filter_enabled(CUTOUT, CUTOUT_FILTER, want["cutout"])
+            woke["cutout"] = want["cutout"]
+            print(f"{'woke' if want['cutout'] else 'parked'} {CUTOUT_FILTER} ({scene})", flush=True)
+    except Exception as e:  # sources renamed/deleted: say so, never take the mute rule down with it
+        print(f"obs-automute wake: {e}", flush=True)
+
 manual = False  # EJ's own mute, made outside the mute scenes: never undone by this script
 _start = req.get_current_program_scene().scene_name
 if _start not in MUTE_SCENES:
     manual = req.get_input_mute(MIC).input_muted
 apply(_start)
+wake(_start)
 if "--once" in sys.argv:
     sys.exit(0)
 
@@ -64,6 +88,7 @@ def recheck(why):
         if "-v" in sys.argv:
             print(f"event: {why} -> {scene}", flush=True)
         apply(scene)
+        wake(scene)
     except Exception as e:
         print(f"obs-automute: {e}", flush=True)
 def on_current_program_scene_changed(data): recheck("scene changed")
