@@ -193,7 +193,13 @@ for i, r in ipairs(rows) do  -- 1: windows show already owns, by id
     for _, w in ipairs(wins(r.app)) do if w:id() == r.id and not claimed[r.id] then claim(i, w) end end
   end
 end
-for i, r in ipairs(rows) do  -- 2: files by document path; titles only for URLs and old rows
+-- 2: files by document path; titles only for URLs and old rows. This run's requests
+-- pick first, so an old title-only row can't take the window a request is after.
+local order = {}
+for i, r in ipairs(rows) do if r.want ~= 'keep' then order[#order + 1] = i end end
+for i, r in ipairs(rows) do if r.want == 'keep' then order[#order + 1] = i end end
+for _, i in ipairs(order) do
+  local r = rows[i]
   if not hit[i] and r.id == 0 then
     local best
     if r.kind == 'file' then
@@ -287,14 +293,15 @@ else
   end
 end
 for i, r in ipairs(rows) do
-  local id, pre, title = 0, 0, '-'
+  local id, pre, title, path = 0, 0, '-', '-'
   if hit[i] then
     id = hit[i]:id()
+    if r.kind == 'legacy' then path = doc(hit[i]) or '-' end  -- old rows learn their file
     if before[id] then pre = 1 end
     title = hit[i]:title():gsub('[\t\r\n]', ' ')
     if title == '' then title = '-' end
   end
-  out[#out + 1] = table.concat({ 'W', r.key, res[i].st, id, res[i].scr, res[i].slot, res[i].frame, pre, title }, '\t')
+  out[#out + 1] = table.concat({ 'W', r.key, res[i].st, id, res[i].scr, res[i].slot, res[i].frame, pre, path, title }, '\t')
 end
 out[#out + 1] = 'END'
 return table.concat(out, '\n')
@@ -305,7 +312,7 @@ $LUA"
 
 BEFORE=""; DEAD=""
 lua_call() { # mode: scan | place | status
-  local i tag a b c d e f g h ended=0
+  local i tag a b c d e f g h p ended=0
   {
     printf '#mode\t%s\n#screen\t%s\n#before\t%s\n#dead\t%s\n' "$1" "$SCREEN" "${BEFORE:--}" "${DEAD:--}"
     for ((i = 0; i < N; i++)); do
@@ -314,14 +321,15 @@ lua_call() { # mode: scan | place | status
   } > "$REQ"
   hsrun "$LUA"
   SCREENS=""; LOCKED=0
-  while IFS=$TAB read -r tag a b c d e f g h; do
+  while IFS=$TAB read -r tag a b c d e f g p h; do
     case "$tag" in
       S) SCREENS="${SCREENS:+$SCREENS | }$a" ;;
       L) LOCKED=1 ;;
       T) TARGET="$a"; TARGET_PRESENT="$b" ;;
       B) BEFORE="$a" ;;
       W) E_st[a]=$b; E_scr[a]=$d; E_slot[a]=$e; E_frame[a]=$f; E_pre[a]=$g; E_title[a]=$h
-         if [ "$c" -gt 0 ]; then E_id[a]=$c; fi ;;
+         if [ "$c" -gt 0 ]; then E_id[a]=$c; fi
+         if [ "${E_kind[a]}" = legacy ] && [ "$p" != - ]; then E_kind[a]=file; E_ref[a]=$p; E_path[a]=$p; fi ;;
       END) ended=1 ;;
     esac
   done <<< "$HS_OUT"
@@ -353,8 +361,6 @@ fi
 
 hs_ready
 load_state
-LEGACY_N=$(wc -l < "$STATE" | tr -d ' ')
-URLS=()
 
 for f in "$@"; do
   case "$f" in
@@ -380,7 +386,8 @@ OSA
       [ -n "$front" ] && "$HS" -c "local a=hs.application.get('$front'); if a then a:activate() end" >/dev/null 2>&1
       [ -n "$title" ] || title="$f"
       printf '%s\t%s\n' "Google Chrome" "$title" >> "$STATE"
-      URLS+=("$f")
+      add 0 "Google Chrome" "$title" url 0 1 "$f"
+      E_want[N-1]=new
       ARGS_ABS="${ARGS_ABS:+$ARGS_ABS }$f"
       continue ;;
   esac
@@ -403,15 +410,6 @@ OSA
   request_file "$app" "$f"
 done
 
-# URL rows the loop above appended (app, page title), in argument order
-u=0
-while IFS=$TAB read -r a b; do
-  [ -n "$b" ] || continue
-  add 0 "$a" "$b" url 0 1 "${URLS[u]:--}"
-  E_want[N-1]=new
-  u=$((u + 1))
-done < <(tail -n +"$((LEGACY_N + 1))" "$STATE")
-
 # 1. scan: what is still open, which owned windows hold a stale render (close those)
 lua_call scan
 KEPT=0; PRUNED=0; NREQ=0
@@ -423,6 +421,8 @@ for ((i = 0; i < N; i++)); do
       E_id[i]=0; E_want[i]=new; E_note[i]=" reloaded"
     elif [ "${E_st[i]}" = found ] && [ "${E_owned[i]}" = 0 ] && [ "${E_kind[i]}" = file ]; then
       E_note[i]=" already-open(not reloaded)"
+    elif [ "${E_st[i]}" = missing ]; then
+      E_id[i]=0   # its old window was closed: match the fresh one by document path
     fi
   elif [ "${E_st[i]}" = found ]; then KEPT=$((KEPT + 1))
   else PRUNED=$((PRUNED + 1)); E_app[i]=""   # window is gone: forget it now, never wait on it
