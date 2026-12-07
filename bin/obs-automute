@@ -29,6 +29,13 @@ def connect(kind, tries=90):
 req = connect(obs.ReqClient)
 we_muted = False
 
+# obs-privacy (2026-12-07): pixelates 1Password/Mail/Messages/notification banners on the screen
+# captures. Same lifetime as OBS, so it rides along here; it exits by itself when OBS goes away.
+if "--once" not in sys.argv:   # obs-privacy holds a lock, so a second copy just exits
+    import subprocess
+    subprocess.Popen([os.path.expanduser("~/.dotfiles/bin/obs-privacy")], stdin=subprocess.DEVNULL,
+                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+
 def apply(scene):
     # Rule: a mute that exists while the program sits in a mute scene is ours, so leaving unmutes
     # it. A mute made OUTSIDE the mute scenes (pad 38 on Cam · Talk) is EJ's and survives the round
