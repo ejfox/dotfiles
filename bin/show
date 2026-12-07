@@ -55,7 +55,8 @@ HS="${SHOW_HS:-$HS}"
 DIR="${SHOW_DIR:-$HOME/.cache/show}"
 STATE="$DIR/windows.tsv"
 LOG="$DIR/show.log"
-REQ="$DIR/req.tsv"
+REQ="$DIR/req.$$.tsv"   # per process: --status and --dry-run run outside the lock
+trap 'rm -f "$REQ"' EXIT
 SCREEN="${SHOW_SCREEN:-DELL}"
 mkdir -p "$DIR"; touch "$STATE"
 TAB=$'\t'
@@ -256,10 +257,11 @@ local function idset(s) local t = {} for id in (s or ''):gmatch('%d+') do t[tonu
 local before, dead = idset(hdr.before), idset(hdr.dead)
 -- exact app-name match, every running app with that name (hs.application.get falls back
 -- to window titles; a second Chrome with its own --user-data-dir is a separate app)
--- allWindows() on an app with no window on screen blocks ~1.5 s, so ask CoreGraphics first
+-- allWindows() on an app with no windows blocks ~1.5 s, so ask CoreGraphics first
+-- (all windows, not just on-screen ones: a minimized window is still show's to close)
 local onscreen = nil
 do
-  local ok, l = pcall(hs.window.list)
+  local ok, l = pcall(hs.window.list, true)
   if ok and type(l) == 'table' then
     onscreen = {}
     for _, w in ipairs(l) do if w.kCGWindowLayer == 0 then onscreen[w.kCGWindowOwnerPID] = true end end
@@ -321,7 +323,7 @@ for _, i in ipairs(order) do
           if not best or w:id() > best:id() then best = w end
         end
       end
-      if not best then
+      if not best and r.kind == 'legacy' then  -- old rows only; a URL row must match exactly
         for _, w in ipairs(wins(r.app)) do
           if not claimed[w:id()] and w:title():find(r.ref, 1, true) then best = w end
         end
