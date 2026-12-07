@@ -16,6 +16,7 @@
 #   computah mount           mount the renders share in Finder
 #   computah screenshot [--up]  the real Windows desktop -> ~/screenshots/computah + clipboard (--up: Cloudinary too)
 #   computah obs [start|rec|stop|status]  OBS on the PC (off by default; Fortnite matches still auto-open it)
+#   computah obs-auto start|stop  PC OBS follows the Mac OBS (Hammerspoon hook; guarded, never records/streams)
 #   computah fpv             zero to stream-ready: wake the PC if needed and launch Uncrashed; game-guard
 #                            sees the sim and readies everything (PC OBS, overlays, Mac OBS scene). No go-live.
 #   computah rgb [wave|breathe|pulse|screen|hue|off]  PC case+DualSense RGB (hue = opt-in desk mirror)
@@ -177,6 +178,34 @@ case "${1:-ssh}" in
     # game guard. fn-recorder still opens it by itself when a Fortnite match starts.
     shift
     rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\obs-ctl.ps1 ${*:-status}"
+    ;;
+  obs-auto)
+    # The Mac OBS hook (hammerspoon/obs-lights.lua): `computah obs-auto start|stop`. Mac OBS opened -> PC OBS
+    # up with its Teleport output; Mac OBS closed -> PC OBS stopped. Silent no-op when the PC is asleep or
+    # off the network. PC side (obs-ctl.ps1 auto-start/auto-stop) refuses during a game, never stops an OBS
+    # it didn't start, never stops one writing a recording. Here: also never stops one that is streaming.
+    # Never starts a stream or recording, never wakes the PC.
+    mode="${2:-}"; [ "$mode" = start ] || [ "$mode" = stop ] || { echo "usage: computah obs-auto start|stop"; exit 2; }
+    if nc -z -G 2 "$LAN_IP" 22 2>/dev/null; then h="$LAN_IP"
+    elif nc -z -G 2 "$TS_IP" 22 2>/dev/null; then h="$TS_IP"
+    else echo "obs-auto $mode: computah unreachable (asleep?), skipped"; exit 0; fi
+    if [ "$mode" = stop ]; then
+      # live/recording check over the PC's obs-websocket; unreachable websocket = nothing to protect here
+      busy=$(python3 - "$h" <<'PY' 2>/dev/null
+import json, os, sys
+try:
+    import obsws_python as o
+    c = json.load(open(os.path.expanduser("~/.config/vclip/pc-ws.json")))
+    cl = o.ReqClient(host=sys.argv[1], port=c["server_port"], password=c["server_password"], timeout=4)
+    s, r = cl.get_stream_status(), cl.get_record_status()
+    print("streaming" if s.output_active else ("recording" if r.output_active else ""))
+except Exception:
+    print("")
+PY
+)
+      [ -n "$busy" ] && { echo "obs-auto stop: PC OBS is $busy, left running"; exit 0; }
+    fi
+    rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\obs-ctl.ps1 auto-$mode" | tr -d '\r'
     ;;
   stream-ready|stream-done)
     # One click for streaming through the iMac's OBS (pc/stream-ready.ps1, EJ 2026-10-21): stream mode

@@ -89,13 +89,28 @@ local function startDiscordFollow()
   M.discordFollow:start()
 end
 
+-- computah's OBS follows this one (EJ 2026-12-07): Mac OBS opens -> PC OBS starts with its Teleport output
+-- on :9100; Mac OBS quits -> PC OBS stops. `computah obs-auto` does the guarding (PC asleep = skipped,
+-- game running = refused, recording/streaming = never stopped, never starts a stream or recording).
+-- Async with a hard timeout so Hammerspoon never waits on the PC.
+local COMPUTAH = os.getenv("HOME") .. "/.dotfiles/bin/computah"
+local function pcObs(mode)
+  local task
+  task = hs.task.new("/bin/bash", function(code, out, err)
+    print("computah obs-auto " .. mode .. " [" .. tostring(code) .. "]: " .. ((out or ""):gsub("%s+$", "")) .. (err and err ~= "" and (" | " .. err) or ""))
+  end, { COMPUTAH, "obs-auto", mode })
+  task:setEnvironment({ PATH = "/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin", HOME = os.getenv("HOME") })
+  task:start()
+  hs.timer.doAfter(120, function() if task:isRunning() then task:terminate() end end)
+end
+
 M.watcher = hs.application.watcher.new(function(_, event, app)
   if not app or app:bundleID() ~= OBS then return end
   if event == hs.application.watcher.launched then
     M.followRestarts = 0
-    run("onair"); startAutomute(); startAudiowatch(); startDiscordFollow()
+    run("onair"); startAutomute(); startAudiowatch(); startDiscordFollow(); pcObs("start")
   elseif event == hs.application.watcher.terminated then
-    run("restore")
+    run("restore"); pcObs("stop")
     if M.automute and M.automute:isRunning() then M.automute:terminate() end
     if M.audiowatch and M.audiowatch:isRunning() then M.audiowatch:terminate() end
     if M.discordFollow and M.discordFollow:isRunning() then M.discordFollow:terminate() end
