@@ -1,0 +1,239 @@
+#!/usr/local/bin/python3
+"""stream-fonts: bigger terminal fonts while OBS is live, exactly restored after.
+
+  stream-fonts on       bump main Ghostty (Mac) and Windows Terminal (computah) by BUMP_PT
+  stream-fonts off      put both back
+  stream-fonts status   what we think is going on
+
+Triggered by bin/obs-automute on the OBS StreamStateChanged event (stream start/stop only,
+never launch, scene change or recording). You can also run it by hand to trial it.
+
+Rules (the point is that this must never get annoying):
+  - Idempotent: a second `on` is a no-op, so the bump never compounds.
+  - The previous size is remembered in ~/.cache/stream-fonts/state.json and restored.
+  - If EJ changes the size himself mid-stream, his change wins: `off` only undoes what
+    it can prove is still ours.
+  - Never touches focus, never sends keystrokes. The Mac is reloaded with a signal, the PC
+    by editing a file Windows Terminal hot-reloads.
+  - computah unreachable: silently skipped. The `studio` Ghostty is left alone.
+
+Mac: Ghostty has no font-size in EJ's config, so we write `font-size = N` into a tiny
+included file (the main config has `config-file = ?~/.config/ghostty/stream-fonts.conf`; the
+`?` makes it optional and config-file entries load after the main file, so they win). File
+absent = no-op. Then SIGUSR2 makes Ghostty reload its config (it logs "reloading
+configuration in response to SIGUSR2"). `off` deletes the file and reloads again.
+
+PC: Windows Terminal (Store build) keeps settings.json under LocalState and hot-reloads it on
+save. We edit only profiles.defaults.font.size, with a text edit so the rest of the file
+(formatting, comments) is untouched, and keep a backup of the original.
+
+Test overrides (so tests never touch live terminals):
+  STREAM_FONTS_GHOSTTY_INCLUDE   path of the include file
+  STREAM_FONTS_GHOSTTY_BASE_SIZE skip asking ghostty for the current size
+  STREAM_FONTS_GHOSTTY_PIDS      comma-separated pids to signal ("none" = signal nobody)
+  STREAM_FONTS_WT_SETTINGS       local settings.json copy instead of computah's
+  STREAM_FONTS_STATE             state file path
+"""
+import json, os, re, subprocess, sys
+
+BUMP_PT = 4  # points added to the terminal font while live (same on Mac and PC)
+
+HOME = os.path.expanduser("~")
+STATE = os.environ.get("STREAM_FONTS_STATE", f"{HOME}/.cache/stream-fonts/state.json")
+INCLUDE = os.environ.get("STREAM_FONTS_GHOSTTY_INCLUDE", f"{HOME}/.config/ghostty/stream-fonts.conf")
+GHOSTTY_BIN = "/Applications/Ghostty.app/Contents/MacOS/ghostty"
+PC = "computah"
+WT_REMOTE = "%LOCALAPPDATA%/Packages/Microsoft.WindowsTerminal_8wekyb3d8bbwe/LocalState/settings.json"
+SSH = ["ssh", "-o", "ConnectTimeout=4", "-o", "BatchMode=yes", PC]
+
+
+def load():
+    try:
+        return json.load(open(STATE))
+    except Exception:
+        return {}
+
+
+def save(st):
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    tmp = STATE + ".tmp"
+    json.dump(st, open(tmp, "w"), indent=2)
+    os.replace(tmp, STATE)
+
+
+def fmt(n):
+    return str(int(n)) if float(n) == int(n) else str(n)
+
+
+# ---------------------------------------------------------------- Mac / Ghostty
+
+def ghostty_pids():
+    """Main Ghostty only. The studio instance runs with --config-file=..., so it is excluded."""
+    env = os.environ.get("STREAM_FONTS_GHOSTTY_PIDS")
+    if env is not None:
+        return [int(p) for p in env.split(",") if p.strip().isdigit()]
+    out = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout
+    pids = []
+    for line in out.splitlines():
+        pid, _, cmd = line.strip().partition(" ")
+        if cmd.startswith(GHOSTTY_BIN) and "--config-file" not in cmd and "--config-default-files" not in cmd:
+            pids.append(int(pid))
+    return pids
+
+
+def ghostty_reload():
+    for pid in ghostty_pids():
+        try:
+            os.kill(pid, 12)  # SIGUSR2 = reload config (macOS signal 12)
+        except OSError:
+            pass
+
+
+def ghostty_current_size():
+    """Effective font-size right now. Only called while our include is absent, so it is EJ's own."""
+    forced = os.environ.get("STREAM_FONTS_GHOSTTY_BASE_SIZE")
+    if forced:
+        return float(forced)
+    out = subprocess.run([GHOSTTY_BIN, "+show-config"], capture_output=True, text=True, timeout=20).stdout
+    m = re.search(r"^font-size\s*=\s*([\d.]+)", out, re.M)
+    return float(m.group(1)) if m else None
+
+
+def mac_on(st):
+    if "ghostty" in st:
+        return "mac: already on"
+    base = ghostty_current_size()
+    if base is None:
+        return "mac: could not read font-size, skipped"
+    new = base + BUMP_PT
+    content = f"font-size = {fmt(new)}\n"
+    os.makedirs(os.path.dirname(INCLUDE), exist_ok=True)
+    open(INCLUDE, "w").write(content)
+    st["ghostty"] = {"base": base, "set": new, "content": content}
+    ghostty_reload()
+    return f"mac: {fmt(base)} -> {fmt(new)}"
+
+
+def mac_off(st):
+    g = st.get("ghostty")
+    if not g:
+        return "mac: not on"
+    try:
+        mine = open(INCLUDE).read() == g["content"]
+    except FileNotFoundError:
+        mine = False
+    if mine:  # still exactly what we wrote: remove it so his own config shows through again
+        os.remove(INCLUDE)
+        ghostty_reload()
+        msg = f"mac: back to {fmt(g['base'])}"
+    else:  # he edited or removed it: his change wins, leave it alone
+        msg = "mac: include changed by hand, left alone"
+    del st["ghostty"]
+    return msg
+
+
+# ---------------------------------------------------------------- PC / Windows Terminal
+
+# Match profiles.defaults -> font -> size without parsing the file, so formatting survives.
+WT_SIZE = re.compile(r'("defaults"\s*:\s*\{.*?"font"\s*:\s*\{[^}]*?"size"\s*:\s*)([\d.]+)', re.S)
+
+
+def wt_read():
+    """Returns (text, local_path, remote_path) or None if computah is unreachable."""
+    local = os.environ.get("STREAM_FONTS_WT_SETTINGS")
+    if local:
+        return open(local, newline="").read(), local, None
+    try:
+        la = subprocess.run(SSH + ["echo %LOCALAPPDATA%"], capture_output=True, text=True, timeout=10)
+        if la.returncode != 0 or "\\" not in la.stdout:
+            return None
+        remote = la.stdout.strip().replace("\\", "/") + WT_REMOTE[len("%LOCALAPPDATA%"):]
+        tmp = os.path.join(os.path.dirname(STATE), "wt-settings.pull")
+        os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        r = subprocess.run(["scp", "-q", "-o", "ConnectTimeout=4", "-o", "BatchMode=yes",
+                            f"{PC}:{remote}", tmp], capture_output=True, timeout=20)
+        if r.returncode != 0:
+            return None
+        return open(tmp, newline="").read(), tmp, remote
+    except Exception:
+        return None
+
+
+def wt_write(text, local, remote):
+    open(local, "w", newline="").write(text)  # newline="": keep Windows CRLF byte-for-byte
+    if remote:
+        r = subprocess.run(["scp", "-q", "-o", "ConnectTimeout=4", "-o", "BatchMode=yes",
+                            local, f"{PC}:{remote}"], capture_output=True, timeout=20)
+        return r.returncode == 0
+    return True
+
+
+def wt_set(text, size):
+    return WT_SIZE.sub(lambda m: m.group(1) + fmt(size), text, count=1)
+
+
+def pc_on(st):
+    if "pc" in st:
+        return "pc: already on"
+    got = wt_read()
+    if not got:
+        return None  # computah unreachable: silent skip
+    text, local, remote = got
+    m = WT_SIZE.search(text)
+    if not m:
+        return "pc: no default font size in settings.json, skipped"
+    base = float(m.group(2))
+    new = base + BUMP_PT
+    backup = os.path.join(os.path.dirname(STATE), "wt-settings.original.json")
+    open(backup, "w", newline="").write(text)
+    if not wt_write(wt_set(text, new), local, remote):
+        return "pc: write failed, skipped"
+    st["pc"] = {"base": base, "set": new, "backup": backup}
+    return f"pc: {fmt(base)} -> {fmt(new)}"
+
+
+def pc_off(st):
+    p = st.get("pc")
+    if not p:
+        return "pc: not on"
+    got = wt_read()
+    if not got:
+        return None  # unreachable: keep the state so a later `off` still restores it
+    text, local, remote = got
+    m = WT_SIZE.search(text)
+    if m and float(m.group(2)) == p["set"]:
+        wt_write(wt_set(text, p["base"]), local, remote)
+        msg = f"pc: back to {fmt(p['base'])}"
+    else:  # he changed it (or it is gone): his change wins
+        msg = "pc: size changed by hand, left alone"
+    del st["pc"]
+    return msg
+
+
+# ---------------------------------------------------------------- CLI
+
+def main():
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "status"
+    st = load()
+    if cmd == "on":
+        steps = [mac_on, pc_on]
+    elif cmd == "off":
+        steps = [mac_off, pc_off]
+    elif cmd == "status":
+        print(f"bump +{BUMP_PT}pt | mac: {st['ghostty'] if 'ghostty' in st else 'normal'} | "
+              f"pc: {st['pc'] if 'pc' in st else 'normal'}")
+        return
+    else:
+        sys.exit(__doc__)
+    for step in steps:
+        try:
+            msg = step(st)
+        except Exception as e:  # one target failing must never block the other
+            msg = f"{step.__name__}: {e}"
+        save(st)
+        if msg:
+            print(msg)
+
+
+if __name__ == "__main__":
+    main()

@@ -95,10 +95,20 @@ def on_input_mute_state_changed(data):
     if data.input_name == MIC and req.get_current_program_scene().scene_name not in MUTE_SCENES:
         manual = data.input_muted
         we_muted = False
+def on_stream_state_changed(data):
+    # Terminal fonts grow while LIVE. Only the final states (STARTED/STOPPED), never STARTING/
+    # STOPPING/RECONNECT, and only the stream output (this event is not fired for recording).
+    # Popen so a slow ssh to computah never blocks the event thread.
+    import subprocess
+    state = {"OBS_WEBSOCKET_OUTPUT_STARTED": "on", "OBS_WEBSOCKET_OUTPUT_STOPPED": "off"}.get(data.output_state)
+    if state:
+        subprocess.Popen([os.path.expanduser("~/.dotfiles/bin/stream-fonts"), state],
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 def on_exit_started(_):
     os._exit(0)
 ev.callback.register([on_current_program_scene_changed, on_scene_transition_started,
-                      on_scene_transition_ended, on_input_mute_state_changed, on_exit_started])
+                      on_scene_transition_ended, on_input_mute_state_changed, on_stream_state_changed,
+                      on_exit_started])
 
 while True:  # exit when OBS goes away
     time.sleep(5)

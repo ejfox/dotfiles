@@ -63,6 +63,8 @@ clipboard-paste-protection = false
 # custom-shader = /Users/ejfox/.config/ghostty/shaders/vignette-vulpes.glsl
 
 config-file = ?config.local
+# bin/stream-fonts writes font-size here only while OBS is live; absent file = no-op
+config-file = ?~/.config/ghostty/stream-fonts.conf
 
 # ─────────────────────────────────────────────────────────────────────────────
 # EXTRAS (stuff we tried, keeping for later)
