@@ -6,13 +6,355 @@
 # - Remembers every window it has shown; each call re-fits ALL of them that are still
 #   open into a grid. Portrait Dell: 1 = top half, 2 = top/bottom, 3-4 = 2x2, 5-6 = 2x3.
 #   More than 6 spill into a grid on the iMac's right half. EJ's rule: top/bottom halves
-#   on the portrait Dell, left/right halves on the iMac.
+#   on the portrait Dell, left/right halves on the iMac. No Dell: everything goes to the
+#   iMac's right half, and the output says so.
 # - Run `show` with no args to just re-fit what's open. Closed windows drop out on their own.
+# - VERIFIES: every requested window must exist and sit on the target screen, else one
+#   re-open, else a one-line error on stderr and exit 1. Success prints one line:
+#     show: 2/2 on DELL S2725QS (top, bottom)
+#   Exit: 0 ok, 1 something requested isn't showing, 3 Hammerspoon unreachable, 4 hs error.
+# - A file that changed on disk since show last opened it is closed and re-opened
+#   (QuickTime keeps playing the OLD render otherwise). Only show's own windows are closed.
+# - show --status   what is shown now and where, plus the last run
+#   show --log [N]  last N runs (default 10) from ~/.cache/show/show.log, one line per run:
+#     time, rc, duration, retries, target, display on/asleep/locked, screens, args, then one
+#     "[app] path => placed|not-placed|missing|nofile win=ID screen slot frame" per item.
+# - Windows are tracked by window id and document path, never by title substring, so two
+#   files called out.mp4 are fine and other sessions' windows are never touched.
+# - Tests: SHOW_DIR=<dir> isolates state and log, SHOW_SCREEN=<name> picks the target,
+#   SHOW_HS=<path> swaps the hs CLI.
 # Used by Claude during visual loops (see "Screen etiquette" in ~/.claude/CLAUDE.md).
 set -uo pipefail
 HS=/usr/local/bin/hs
-STATE="$HOME/.cache/show/windows.tsv"
-mkdir -p "$(dirname "$STATE")"; touch "$STATE"
+[ -x "$HS" ] || HS=/opt/homebrew/bin/hs
+HS="${SHOW_HS:-$HS}"
+DIR="${SHOW_DIR:-$HOME/.cache/show}"
+STATE="$DIR/windows.tsv"
+LOG="$DIR/show.log"
+REQ="$DIR/req.tsv"
+SCREEN="${SHOW_SCREEN:-DELL}"
+mkdir -p "$DIR"; touch "$STATE"
+TAB=$'\t'
+
+case "${1:-}" in
+  -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
+  --log) tail -n "${2:-10}" "$LOG" 2>/dev/null; exit 0 ;;
+esac
+MODE=run
+if [ "${1:-}" = "--status" ]; then MODE=status; shift; fi
+
+# One show at a time: sessions call this in parallel and share the state file.
+if [ "$MODE" = run ] && [ -z "${SHOW_LOCKED:-}" ] && [ -x /usr/bin/lockf ]; then
+  SHOW_LOCKED=1 exec /usr/bin/lockf -k -t 90 "$DIR/lock" "$0" "$@"
+fi
+
+now_ms() {
+  if [ -n "${EPOCHREALTIME:-}" ]; then
+    local t=${EPOCHREALTIME/[.,]/}
+    echo $((t / 1000))
+  else
+    echo $(($(date +%s) * 1000))
+  fi
+}
+T0=$(now_ms)
+ARGS_ABS=""
+RETRIES=0
+TARGET="?"
+SCREENS="?"
+LOCKED=0
+
+display_state() {
+  local p
+  p=$(ioreg -r -d 1 -n IODisplayWrangler 2>/dev/null | sed -n 's/.*"CurrentPowerState"=\([0-9]\).*/\1/p' | head -1)
+  if [ "$LOCKED" = 1 ]; then echo locked; return; fi
+  if [ -n "$p" ] && [ "$p" -lt 4 ]; then echo asleep; return; fi
+  echo on
+}
+
+# one log line per run; keep the last ~1000
+log_run() { # rc, items
+  local dur=$(( $(now_ms) - T0 ))
+  printf '%s\trc=%s\tdur=%d.%ds\tretries=%s\ttarget=%s\tdisplay=%s\tscreens=%s\targs=%s%s\n' \
+    "$(date +%Y-%m-%dT%H:%M:%S%z)" "$1" $((dur / 1000)) $((dur % 1000 / 100)) "$RETRIES" "$TARGET" \
+    "$(display_state)" "$SCREENS" "${ARGS_ABS:-(refit)}" "$2" >> "$LOG"
+  if [ "$(wc -l < "$LOG")" -gt 1200 ]; then
+    tail -n 1000 "$LOG" > "$LOG.tmp" && mv "$LOG.tmp" "$LOG"
+  fi
+}
+die() { # rc, message
+  echo "show: $2" >&2
+  if [ "$MODE" = run ]; then log_run "$1" "${TAB}error=$2"; fi
+  exit "$1"
+}
+
+# ---- Hammerspoon: every call bounded, stderr kept, never restarted from here ----
+TIMEOUT=()
+if command -v gtimeout >/dev/null 2>&1; then TIMEOUT=(gtimeout 12)
+elif command -v timeout >/dev/null 2>&1; then TIMEOUT=(timeout 12); fi
+HS_OUT=""; HS_RC=0
+hsrun() {
+  HS_OUT=$("${TIMEOUT[@]}" "$HS" -c "$1" 2>"$DIR/hs.err")
+  HS_RC=$?
+}
+hs_ping() { hsrun 'return "pong"'; [[ "$HS_OUT" == *pong* ]]; }
+hs_ready() {
+  [ -x "$HS" ] || die 3 "hs CLI not found at $HS; nothing opened"
+  hs_ping && return 0
+  if pgrep -xq Hammerspoon; then
+    sleep 2
+    hs_ping && return 0
+    die 3 "Hammerspoon is running but its IPC is not answering ($(head -1 "$DIR/hs.err" 2>/dev/null)); nothing opened. See hammerspoon-window-mode-fragile."
+  fi
+  echo "show: Hammerspoon was not running; starting it" >&2
+  open -g -a Hammerspoon
+  local i
+  for i in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+    sleep 1.5
+    hs_ping && return 0
+  done
+  die 3 "Hammerspoon did not come up after open -g -a Hammerspoon; nothing opened"
+}
+
+# ---- entries: everything show is tracking, plus what this run asked for ----
+# state row: winid, app, ref (file path | page title), kind (file|url|legacy), shown-epoch, path-or-url
+N=0
+add() { # id app ref kind time req path
+  E_id[N]=$1; E_app[N]=$2; E_ref[N]=$3; E_kind[N]=$4; E_time[N]=$5; E_req[N]=$6; E_path[N]=$7
+  E_owned[N]=0; if [ "$1" -gt 0 ]; then E_owned[N]=1; fi
+  E_want[N]=keep; E_st[N]=missing; E_scr[N]=-; E_slot[N]=-; E_frame[N]=-; E_pre[N]=0; E_title[N]=-; E_note[N]=""
+  N=$((N + 1))
+}
+load_state() {
+  local a b c d e f
+  while IFS=$TAB read -r a b c d e f; do
+    [ -n "$a" ] || continue
+    if [[ "$a" =~ ^[0-9]+$ ]] && [ -n "$f" ]; then add "$a" "$b" "$c" "$d" "$e" 0 "$f"
+    elif [ -n "$b" ]; then add 0 "$a" "$b" legacy 0 0 -   # pre-id rows: resolved once, by title
+    fi
+  done < "$STATE"
+}
+FAILS=0; NOFILE=""
+request_file() { # app abs
+  local i m
+  m=$(/usr/bin/stat -f %m "$2" 2>/dev/null || stat -c %Y "$2" 2>/dev/null || echo 0)
+  for ((i = 0; i < N; i++)); do
+    if [ "${E_kind[i]}" = file ] && [ "${E_app[i]}" = "$1" ] && [ "${E_ref[i]}" = "$2" ]; then
+      if [ "${E_req[i]}" = 1 ]; then return; fi
+      E_req[i]=1; E_want[i]=new
+      if [ "${E_id[i]}" -gt 0 ] && [ "$m" -gt "${E_time[i]}" ]; then E_want[i]=reload; fi
+      return
+    fi
+  done
+  add 0 "$1" "$2" file 0 1 "$2"
+  E_want[N-1]=new
+}
+
+read -r -d '' LUA <<'LUA'
+local rows, hdr = {}, {}
+for line in io.lines(REQ) do
+  local f = {}
+  for v in (line .. '\t'):gmatch('(.-)\t') do f[#f + 1] = v end
+  if f[1]:sub(1, 1) == '#' then hdr[f[1]:sub(2)] = f[2] or ''
+  else rows[#rows + 1] = { key = f[1], id = tonumber(f[2]) or 0, app = f[3], ref = f[4], kind = f[5], want = f[6] } end
+end
+local mode = hdr.mode
+local function idset(s) local t = {} for id in (s or ''):gmatch('%d+') do t[tonumber(id)] = true end return t end
+local before, dead = idset(hdr.before), idset(hdr.dead)
+-- exact app-name match, every running app with that name (hs.application.get falls back
+-- to window titles; a second Chrome with its own --user-data-dir is a separate app)
+local cache = {}
+local function wins(n)
+  if not cache[n] then
+    local r = {}
+    for _, a in ipairs(hs.application.runningApplications()) do
+      if a:name() == n then
+        for _, w in ipairs(a:allWindows()) do
+          local id = w:id()
+          if id and not dead[id] then r[#r + 1] = w end
+        end
+      end
+    end
+    cache[n] = r
+  end
+  return cache[n]
+end
+local function doc(w)
+  local ok, d = pcall(function() return hs.axuielement.windowElement(w):attributeValue('AXDocument') end)
+  if not ok or type(d) ~= 'string' then return nil end
+  d = d:gsub('^file://[^/]*', '')
+  d = d:gsub('%%(%x%x)', function(h) return string.char(tonumber(h, 16)) end)
+  return d
+end
+local function chrometitle(w) return (w:title():gsub(' %- Google Chrome.*$', '')) end
+local claimed, hit = {}, {}
+local function claim(i, w) hit[i] = w; claimed[w:id()] = true end
+for i, r in ipairs(rows) do  -- 1: windows show already owns, by id
+  if r.id > 0 then
+    for _, w in ipairs(wins(r.app)) do if w:id() == r.id and not claimed[r.id] then claim(i, w) end end
+  end
+end
+for i, r in ipairs(rows) do  -- 2: files by document path; titles only for URLs and old rows
+  if not hit[i] and r.id == 0 then
+    local best
+    if r.kind == 'file' then
+      for _, w in ipairs(wins(r.app)) do
+        if not claimed[w:id()] and doc(w) == r.ref then best = w end
+      end
+      if not best and r.want == 'new' then  -- apps with no AXDocument: a NEW window named like the file
+        local b = r.ref:match('([^/]+)/*$') or r.ref
+        for _, w in ipairs(wins(r.app)) do
+          if not claimed[w:id()] and not before[w:id()] and w:title():find(b, 1, true) and doc(w) == nil then best = w end
+        end
+      end
+    else
+      for _, w in ipairs(wins(r.app)) do
+        if not claimed[w:id()] and (w:title() == r.ref or chrometitle(w) == r.ref) then
+          if not best or w:id() > best:id() then best = w end
+        end
+      end
+      if not best then
+        for _, w in ipairs(wins(r.app)) do
+          if not claimed[w:id()] and w:title():find(r.ref, 1, true) then best = w end
+        end
+      end
+    end
+    if best then claim(i, best) end
+  end
+end
+
+local out = {}
+local function fmt(f) return string.format('%d,%d,%dx%d', math.floor(f.x), math.floor(f.y), math.floor(f.w), math.floor(f.h)) end
+for _, s in ipairs(hs.screen.allScreens()) do out[#out + 1] = 'S\t' .. s:name() .. '@' .. fmt(s:frame()) end
+if hs.caffeinate.sessionProperties().CGSSessionScreenIsLocked == true then out[#out + 1] = 'L\t1' end
+local scr = nil
+if hdr.screen ~= '' then scr = hs.screen.find(hdr.screen) end
+local main = hs.screen.primaryScreen():frame()
+local right = hs.geometry.rect(main.x + main.w / 2, main.y, main.w / 2, main.h)
+if scr then out[#out + 1] = 'T\t' .. scr:name() .. '\t1' else out[#out + 1] = 'T\tiMac right half\t0' end
+
+local res = {}
+for i, r in ipairs(rows) do res[i] = { st = 'missing', scr = '-', slot = '-', frame = '-' } end
+if mode == 'scan' then
+  local ids = {}
+  for i, r in ipairs(rows) do
+    for _, w in ipairs(wins(r.app)) do ids[#ids + 1] = w:id() end
+    if hit[i] then
+      res[i].st = 'found'
+      if r.want == 'reload' and r.id > 0 and hit[i]:id() == r.id then hit[i]:close(); res[i].st = 'closed' end
+    end
+  end
+  out[#out + 1] = 'B\t' .. table.concat(ids, ',')
+else
+  local onscreen, spill = {}, {}
+  for i, r in ipairs(rows) do
+    if hit[i] then
+      if scr and #onscreen >= 6 then spill[#spill + 1] = i else onscreen[#onscreen + 1] = i end
+    end
+  end
+  local vnames = { [2] = { 'top', 'bottom' }, [3] = { 'top', 'middle', 'bottom' } }
+  local function grid(f, s, list, prefix)
+    local n = #list
+    if n == 0 then return end
+    if s and type(_G.trainbar) == 'table' and _G.trainbar.inset then f = _G.trainbar.inset(s, f) end  -- keep the trainbar strip clear
+    local cols = 2
+    if n <= 2 then cols = 1 end
+    local rowsN = math.max(2, math.ceil(n / cols))
+    for k, i in ipairs(list) do
+      local c = (k - 1) % cols; local rr = math.floor((k - 1) / cols)
+      local cell = hs.geometry.rect(f.x + c * f.w / cols, f.y + rr * f.h / rowsN, f.w / cols, f.h / rowsN)
+      local slot = 'row' .. (rr + 1)
+      if vnames[rowsN] then slot = vnames[rowsN][rr + 1] end
+      if cols == 2 then slot = slot .. '-' .. ({ 'left', 'right' })[c + 1] end
+      local w = hit[i]
+      if mode == 'place' then w:setFrame(cell, 0) end
+      local g = w:frame()
+      local cx, cy = g.x + g.w / 2, g.y + g.h / 2
+      local inside = cx >= cell.x - cell.w * 0.25 and cx <= cell.x + cell.w * 1.25 and cy >= cell.y - cell.h * 0.25 and cy <= cell.y + cell.h * 1.25
+      local ws = w:screen()
+      if s and (not ws or ws:id() ~= s:id()) then inside = false end
+      res[i].st = 'misplaced'
+      if inside then res[i].st = 'ok' end
+      if ws then res[i].scr = ws:name() end
+      res[i].slot = prefix .. slot
+      res[i].frame = fmt(g)
+    end
+  end
+  if scr then
+    grid(scr:frame(), scr, onscreen, '')
+    grid(right, nil, spill, 'iMac-')
+  else
+    grid(right, nil, onscreen, '')
+  end
+end
+for i, r in ipairs(rows) do
+  local id, pre, title = 0, 0, '-'
+  if hit[i] then
+    id = hit[i]:id()
+    if before[id] then pre = 1 end
+    title = hit[i]:title():gsub('[\t\r\n]', ' ')
+    if title == '' then title = '-' end
+  end
+  out[#out + 1] = table.concat({ 'W', r.key, res[i].st, id, res[i].scr, res[i].slot, res[i].frame, pre, title }, '\t')
+end
+out[#out + 1] = 'END'
+return table.concat(out, '\n')
+LUA
+case "$DIR" in *']'*) die 4 "state dir may not contain ']': $DIR" ;; esac
+LUA="local REQ=[==[$REQ]==]
+$LUA"
+
+BEFORE=""; DEAD=""
+lua_call() { # mode: scan | place | status
+  local i tag a b c d e f g h ended=0
+  {
+    printf '#mode\t%s\n#screen\t%s\n#before\t%s\n#dead\t%s\n' "$1" "$SCREEN" "${BEFORE:--}" "${DEAD:--}"
+    for ((i = 0; i < N; i++)); do
+      printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$i" "${E_id[i]}" "${E_app[i]}" "${E_ref[i]}" "${E_kind[i]}" "${E_want[i]}"
+    done
+  } > "$REQ"
+  hsrun "$LUA"
+  SCREENS=""; LOCKED=0
+  while IFS=$TAB read -r tag a b c d e f g h; do
+    case "$tag" in
+      S) SCREENS="${SCREENS:+$SCREENS | }$a" ;;
+      L) LOCKED=1 ;;
+      T) TARGET="$a"; TARGET_PRESENT="$b" ;;
+      B) BEFORE="$a" ;;
+      W) E_st[a]=$b; E_scr[a]=$d; E_slot[a]=$e; E_frame[a]=$f; E_pre[a]=$g; E_title[a]=$h
+         if [ "$c" -gt 0 ]; then E_id[a]=$c; fi ;;
+      END) ended=1 ;;
+    esac
+  done <<< "$HS_OUT"
+  # a Lua error or a dead IPC port fails loudly, once; it is never polled 20 times
+  if [ "$ended" != 1 ]; then
+    die 4 "hs call failed in $1 (exit $HS_RC): $(head -1 "$DIR/hs.err" 2>/dev/null | cut -c1-200)"
+  fi
+}
+TARGET_PRESENT=1
+
+if [ "$MODE" = status ]; then
+  hs_ready
+  load_state
+  lua_call status
+  if [ "$N" = 0 ]; then echo "show: nothing shown"; fi
+  for ((i = 0; i < N; i++)); do
+    where="${E_path[i]}"
+    if [ "$where" = - ]; then where="${E_ref[i]}"; fi
+    if [ "${E_st[i]}" = missing ]; then
+      printf '%-13s %-22s %-20s %-18s %s\n' "gone" "-" "-" "${E_app[i]}" "$where"
+    else
+      printf '%-13s %-22s %-20s %-18s %s\n' "${E_slot[i]}" "${E_scr[i]}" "${E_frame[i]}" "${E_app[i]}" "$where"
+    fi
+  done
+  echo "target: $TARGET | display: $(display_state) | screens: $SCREENS"
+  echo "last run: $(tail -n 1 "$LOG" 2>/dev/null)"
+  exit 0
+fi
+
+hs_ready
+load_state
+LEGACY_N=$(wc -l < "$STATE" | tr -d ' ')
+URLS=()
 
 for f in "$@"; do
   case "$f" in
@@ -38,70 +380,139 @@ OSA
       [ -n "$front" ] && "$HS" -c "local a=hs.application.get('$front'); if a then a:activate() end" >/dev/null 2>&1
       [ -n "$title" ] || title="$f"
       printf '%s\t%s\n' "Google Chrome" "$title" >> "$STATE"
+      URLS+=("$f")
+      ARGS_ABS="${ARGS_ABS:+$ARGS_ABS }$f"
       continue ;;
   esac
-  [ -e "$f" ] || { echo "show: no such file: $f" >&2; continue; }
-  name=$(basename "$f")
+  case "$f" in *"$TAB"*|*$'\n'*) echo "show: tab/newline in a file name is not supported: $f" >&2; FAILS=$((FAILS + 1)); continue ;; esac
+  if [ ! -e "$f" ]; then
+    echo "show: no such file: $f (cwd $PWD)" >&2
+    FAILS=$((FAILS + 1)); NOFILE="$NOFILE${TAB}[-] $f => nofile"
+    ARGS_ABS="${ARGS_ABS:+$ARGS_ABS }$f"
+    continue
+  fi
+  # absolute, symlink-free directory: that is the path the app reports for its window
+  if [ -L "$f" ] && command -v realpath >/dev/null 2>&1; then f=$(realpath "$f"); fi
+  f="$(cd "$(dirname "$f")" && pwd -P)/$(basename "$f")"
+  ARGS_ABS="${ARGS_ABS:+$ARGS_ABS }$f"
   case "${f##*.}" in
     mp4|mov|m4v|MP4|MOV) app="QuickTime Player" ;;
     *) app=$(osascript -e "tell application \"System Events\" to get name of (default application of (info for (POSIX file \"$f\")))" 2>/dev/null | sed 's/\.app$//')
        [ -n "$app" ] || app="Preview" ;;
   esac
-  open -g -a "$app" "$f"
-  printf '%s\t%s\n' "$app" "$name" >> "$STATE"
+  request_file "$app" "$f"
 done
 
-# Lua table of {app, title} entries, deduped, in the order they were shown
-entries=$(awk -F'\t' '!seen[$0]++ {printf "{[==[%s]==],[==[%s]==]},", $1, $2}' "$STATE")
+# URL rows the loop above appended (app, page title), in argument order
+u=0
+while IFS=$TAB read -r a b; do
+  [ -n "$b" ] || continue
+  add 0 "$a" "$b" url 0 1 "${URLS[u]:--}"
+  E_want[N-1]=new
+  u=$((u + 1))
+done < <(tail -n +"$((LEGACY_N + 1))" "$STATE")
 
-for _ in $(seq 1 20); do
-  out=$("$HS" -c "
-    local want={${entries}}
-    local found, missing = {}, 0
-    -- exact app-name match: hs.application.get falls back to window titles, so
-    -- 'Preview' matched the 'preview-reel.mp4' QuickTime window and the script died
-    local function app(n) for _,a in ipairs(hs.application.runningApplications()) do
-      if a:name()==n then return a end end end
-    for _,e in ipairs(want) do
-      local a=app(e[1]); local hit=nil
-      if a then for _,w in ipairs(a:allWindows()) do
-        if w:title():find(e[2],1,true) then hit=w end end end
-      if hit then table.insert(found,{w=hit,e=e}) else missing=missing+1 end
-    end
-    local function grid(scr, list)
-      if #list==0 then return end
-      local f=scr:frame(); local n=#list
-      if type(scr)=='userdata' and type(_G.trainbar)=='table' then f=_G.trainbar.inset(scr,f) end  -- keep the trainbar strip clear
-      local cols = (n<=2) and 1 or 2
-      local rows = math.max(2, math.ceil(n/cols))
-      for i,x in ipairs(list) do
-        local c=(i-1)%cols; local r=math.floor((i-1)/cols)
-        x.w:setFrame(hs.geometry.rect(f.x+c*f.w/cols, f.y+r*f.h/rows, f.w/cols, f.h/rows))
-      end
-    end
-    local dell, imac, spill = {}, {}, {}
-    for i,x in ipairs(found) do if i<=6 then table.insert(dell,x) else table.insert(spill,x) end end
-    grid(hs.screen.find('DELL'), dell)
-    if #spill>0 then
-      local m=hs.screen.primaryScreen():frame()
-      local right={frame=function() return hs.geometry.rect(m.x+m.w/2, m.y, m.w/2, m.h) end}
-      grid(right, spill)
-    end
-    return missing..' '..#found
-  " 2>/dev/null | tail -1)
-  missing=${out%% *}
-  [ "${missing:-1}" = 0 ] && break
-  sleep 0.5
+# 1. scan: what is still open, which owned windows hold a stale render (close those)
+lua_call scan
+KEPT=0; PRUNED=0; NREQ=0
+for ((i = 0; i < N; i++)); do
+  if [ "${E_req[i]}" = 1 ]; then
+    NREQ=$((NREQ + 1))
+    if [ "${E_st[i]}" = closed ]; then
+      DEAD="${DEAD:+$DEAD,}${E_id[i]}"
+      E_id[i]=0; E_want[i]=new; E_note[i]=" reloaded"
+    elif [ "${E_st[i]}" = found ] && [ "${E_owned[i]}" = 0 ] && [ "${E_kind[i]}" = file ]; then
+      E_note[i]=" already-open(not reloaded)"
+    fi
+  elif [ "${E_st[i]}" = found ]; then KEPT=$((KEPT + 1))
+  else PRUNED=$((PRUNED + 1)); E_app[i]=""   # window is gone: forget it now, never wait on it
+  fi
+done
+# drop pruned rows
+M=0
+for ((i = 0; i < N; i++)); do
+  [ -n "${E_app[i]}" ] || continue
+  for v in id app ref kind time req path owned want st scr slot frame pre title note; do
+    eval "E_${v}[M]=\${E_${v}[i]}"
+  done
+  M=$((M + 1))
+done
+N=$M
+
+# 2. open what was asked for, in the background, by absolute path
+open_pending() {
+  local i
+  for ((i = 0; i < N; i++)); do
+    if [ "${E_req[i]}" = 1 ] && [ "${E_kind[i]}" = file ] && { [ "$1" = all ] || [ "${E_st[i]}" = missing ]; }; then
+      open -g -a "${E_app[i]}" "${E_path[i]}" 2>"$DIR/open.err" || echo "show: open failed for ${E_path[i]}: $(head -1 "$DIR/open.err")" >&2
+    fi
+  done
+}
+if [ -n "$DEAD" ]; then sleep 0.4; fi
+open_pending all
+
+# 3. place and verify; one combined hs call per poll, one re-open, ~10 s at most
+tries=0
+while :; do
+  if [ "$NREQ" -gt 0 ]; then sleep 0.5; fi
+  lua_call place
+  pending=0
+  for ((i = 0; i < N; i++)); do
+    if [ "${E_req[i]}" = 1 ] && [ "${E_st[i]}" != ok ]; then pending=$((pending + 1)); fi
+  done
+  [ "$pending" = 0 ] && break
+  tries=$((tries + 1))
+  if [ "$tries" = 8 ]; then RETRIES=1; open_pending missing; fi
+  [ "$tries" -ge 20 ] && break
 done
 
-# Forget windows that are gone, so the state file only lists what's on screen
-"$HS" -c "
-  local keep={}
-  local function app(n) for _,a in ipairs(hs.application.runningApplications()) do
-    if a:name()==n then return a end end end
-  for _,e in ipairs({${entries}}) do
-    local a=app(e[1])
-    if a then for _,w in ipairs(a:allWindows()) do
-      if w:title():find(e[2],1,true) then table.insert(keep, e[1]..'\t'..e[2]); break end end end
-  end
-  return table.concat(keep,'\n')" 2>/dev/null > "$STATE.tmp" && mv "$STATE.tmp" "$STATE"
+# 4. state, log, verdict
+NOW=$(date +%s)
+: > "$STATE.tmp"
+ITEMS="$NOFILE"; SLOTS=""; OK=0; SHOWN=0
+for ((i = 0; i < N; i++)); do
+  if [ "${E_st[i]}" != missing ] && [ "${E_id[i]}" -gt 0 ]; then
+    SHOWN=$((SHOWN + 1))
+    t=${E_time[i]}
+    if [ "${E_req[i]}" = 1 ] || [ "$t" = 0 ]; then t=$NOW; fi
+    kind=${E_kind[i]}; ref=${E_ref[i]}
+    if [ "$kind" = legacy ]; then kind=url; ref=${E_title[i]}; fi
+    if [ "$kind" = url ] && [ "${E_title[i]}" != - ]; then ref=${E_title[i]}; fi
+    printf '%s\t%s\t%s\t%s\t%s\t%s\n' "${E_id[i]}" "${E_app[i]}" "$ref" "$kind" "$t" "${E_path[i]}" >> "$STATE.tmp"
+  fi
+  [ "${E_req[i]}" = 1 ] || continue
+  what=${E_path[i]}
+  case "${E_st[i]}" in
+    ok) OK=$((OK + 1)); SLOTS="${SLOTS:+$SLOTS, }${E_slot[i]}"; outcome=placed ;;
+    misplaced) FAILS=$((FAILS + 1)); outcome=not-placed
+      echo "show: FAILED: $what opened in ${E_app[i]} but is not on $TARGET (it is on ${E_scr[i]} at ${E_frame[i]})" >&2 ;;
+    *) FAILS=$((FAILS + 1)); outcome=missing
+      echo "show: FAILED: no ${E_app[i]} window appeared for $what (re-opened once, waited ~10 s)" >&2 ;;
+  esac
+  ITEMS="$ITEMS${TAB}[${E_app[i]}] $what => $outcome${E_note[i]} win=${E_id[i]} ${E_scr[i]} ${E_slot[i]} ${E_frame[i]}"
+  if [[ "${E_note[i]}" == *already-open* ]]; then
+    echo "show: note: $what was already open in a window show did not open; if it was re-rendered, close that window and run show again" >&2
+  fi
+done
+mv "$STATE.tmp" "$STATE"
+ITEMS="${TAB}shown=$SHOWN pruned=$PRUNED$ITEMS"
+
+RC=0
+if [ "$FAILS" -gt 0 ]; then RC=1; fi
+WHERE="on $TARGET"
+if [ "$TARGET_PRESENT" != 1 ]; then WHERE="on the iMac right half, $SCREEN screen not connected"; fi
+DISP=$(display_state)
+if [ "$DISP" != on ]; then
+  echo "show: warning: displays are $DISP, so nobody can see this right now; re-run show when EJ is back" >&2
+fi
+log_run "$RC" "$ITEMS"
+if [ $((NREQ + FAILS)) = 0 ]; then
+  if [ "$SHOWN" = 0 ]; then echo "show: nothing to re-fit (no tracked windows are open)"
+  else echo "show: re-fit $SHOWN window(s) $WHERE"; fi
+else
+  extra=""
+  if [ "$SHOWN" -gt "$OK" ]; then extra="; $SHOWN windows in the grid"; fi
+  if [ -n "$SLOTS" ]; then SLOTS=" ($SLOTS)"; fi
+  echo "show: $OK/$((OK + FAILS)) $WHERE$SLOTS$extra"
+fi
+exit "$RC"
