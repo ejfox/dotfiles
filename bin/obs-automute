@@ -54,8 +54,18 @@ def apply(scene):
 DELL, DELL_UUID = "Dell Screen", "A78A5541-B066-71E1-E75B-F2664B73F000"
 woke = {}
 
+def vertical_scene():
+    # The Aitum vertical canvas can stay on a V Desk mosaic after main leaves Desk (unlinked main
+    # scenes don't move it), and that mosaic shows the Dell too.
+    try:
+        r = req.send("CallVendorRequest", {"vendorName": "aitum-vertical-canvas",
+                     "requestType": "current_scene", "requestData": {}}, raw=True)
+        return r["responseData"].get("scene", "")
+    except Exception:
+        return ""
+
 def wake(scene):
-    want = scene.startswith("Desk ·")
+    want = scene.startswith("Desk ·") or vertical_scene().startswith("V Desk")
     try:
         if woke.get("dell") != want:
             req.set_input_settings(DELL, {"display_uuid": DELL_UUID if want else "none"}, True)
