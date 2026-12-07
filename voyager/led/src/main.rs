@@ -5,9 +5,13 @@
 //!   voyager-led set 3=00e6f5 4=000000   set LEDs by index (rrggbb; black = transparent
 //!                                       on the overlay firmware)
 //!   voyager-led restore                 hand every LED back to the firmware
+//!   voyager-led listen                  pair, then print one JSON line per key/layer event:
+//!                                       {"t":"down","row":r,"col":c} {"t":"up",...} {"t":"layer","layer":n}
 
 use hidapi::{HidApi, HidDevice};
+use std::io::Write;
 use std::process::ExitCode;
+use std::time::{Duration, Instant};
 
 const ZSA_VENDOR: u16 = 0x3297;
 const VOYAGER_PRODUCT: u16 = 0x1977;
@@ -16,10 +20,17 @@ const RAW_USAGE: u16 = 0x61;
 const REPORT_SIZE: usize = 32;
 const LED_COUNT: u8 = 52;
 
+const CMD_PAIRING_INIT: u8 = 1;
 const CMD_RGB_CONTROL: u8 = 5;
 const CMD_SET_RGB_LED: u8 = 6;
 const CMD_GET_PROTOCOL_VERSION: u8 = 0xFE;
 const EVT_GET_PROTOCOL_VERSION: u8 = 0xFE;
+const EVT_LAYER: u8 = 5;
+const EVT_KEYDOWN: u8 = 6;
+const EVT_KEYUP: u8 = 7;
+/// While paired the firmware streams key and layer events; pairing again is harmless
+/// (it just re-sends the layer), so we do it now and then in case the board dropped us.
+const REPAIR_EVERY: Duration = Duration::from_secs(15);
 
 /// Index of one LED on the board, in Oryx key order.
 struct Led(u8);
@@ -42,6 +53,7 @@ enum Command {
     Ping,
     Set(Vec<Assignment>),
     Restore,
+    Listen,
 }
 
 fn parse_assignment(arg: &str) -> Result<Assignment, String> {
@@ -73,12 +85,15 @@ fn parse_assignment(arg: &str) -> Result<Assignment, String> {
 }
 
 fn parse_args(args: &[String]) -> Result<Command, String> {
-    let usage = "usage: voyager-led ping | set LED=rrggbb... | restore";
+    let usage = "usage: voyager-led ping | set LED=rrggbb... | restore | listen";
     let Some(verb) = args.first() else {
         return Err(usage.to_string());
     };
     if verb == "ping" {
         return Ok(Command::Ping);
+    }
+    if verb == "listen" {
+        return Ok(Command::Listen);
     }
     if verb == "restore" {
         return Ok(Command::Restore);
@@ -100,6 +115,10 @@ fn open_keyboard() -> Result<HidDevice, String> {
     let Ok(api) = HidApi::new() else {
         return Err("could not start HID".to_string());
     };
+    // macOS hidapi seizes the device by default, which would lock out every other voyager-led
+    // (listen holds it open for the whole stream). Share it.
+    #[cfg(target_os = "macos")]
+    api.set_open_exclusive(false);
     for info in api.device_list() {
         if info.vendor_id() != ZSA_VENDOR || info.product_id() != VOYAGER_PRODUCT {
             continue;
@@ -139,11 +158,43 @@ fn ping(device: &HidDevice) -> Result<(), String> {
     Err("the keyboard did not answer".to_string())
 }
 
+/// Pair with the keyboard and stream its events to stdout as JSON lines, until it goes away.
+/// Oryx key events carry the matrix position, col first then row. Opening the HID device is
+/// non-exclusive on macOS, so `set`/`restore` from other processes keep working meanwhile.
+fn listen(device: &HidDevice) -> Result<(), String> {
+    let mut out = std::io::stdout().lock();
+    let mut reply = [0u8; REPORT_SIZE];
+    send(device, &[CMD_PAIRING_INIT])?;
+    let mut paired_at = Instant::now();
+    loop {
+        let Ok(read) = device.read_timeout(&mut reply, 1000) else {
+            return Err("read from the keyboard failed".to_string());
+        };
+        if paired_at.elapsed() >= REPAIR_EVERY {
+            send(device, &[CMD_PAIRING_INIT])?;
+            paired_at = Instant::now();
+        }
+        if read < 3 {
+            continue;
+        }
+        let line = match reply[0] {
+            EVT_KEYDOWN => format!("{{\"t\":\"down\",\"row\":{},\"col\":{}}}", reply[2], reply[1]),
+            EVT_KEYUP => format!("{{\"t\":\"up\",\"row\":{},\"col\":{}}}", reply[2], reply[1]),
+            EVT_LAYER => format!("{{\"t\":\"layer\",\"layer\":{}}}", reply[1]),
+            _ => continue,
+        };
+        if writeln!(out, "{line}").and_then(|()| out.flush()).is_err() {
+            return Ok(());
+        }
+    }
+}
+
 fn run(command: Command) -> Result<(), String> {
     let device = open_keyboard()?;
     match command {
         Command::Ping => ping(&device),
         Command::Restore => send(&device, &[CMD_RGB_CONTROL, 0]),
+        Command::Listen => listen(&device),
         Command::Set(assignments) => {
             for assignment in assignments {
                 let Assignment { led, color } = assignment;
