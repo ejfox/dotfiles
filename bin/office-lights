@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """office-lights onair | night | restore | status | json | set "<light>" [on|off] [bri=N] [k=N]
+              | spotlight | spotlight-dry   (toggle: key 95% coldest white, rest of Office + Bedroom out)
 On-air look for the iPhone cam (matches obs/luts/ejfox-iphone-onair.cube, tuned 2026-10-26):
 key "Office Show Light" 5000K 50%, fill "Desk Lamp" 4500K 45% + "Desk Underlight" 4000K 30%.
 `onair` saves the Office's current state first (once; a pending save is never overwritten),
@@ -46,18 +47,67 @@ def req(method, path, body=None):
     with urllib.request.urlopen(r, context=CTX, timeout=8) as resp:
         return json.load(resp)
 
-def office():
+def office(allowed=ALLOWED):
     rooms = {ch["rid"]: room["metadata"]["name"].lower()
              for room in req("GET", "room")["data"] for ch in room["children"]}
     out = {}
     for l in req("GET", "light")["data"]:
         room = rooms.get(l["owner"]["rid"], "")
-        if "pamara" not in room and room in ALLOWED:
+        if "pamara" not in room and room not in NEVER and room in allowed:
             out[l["metadata"]["name"]] = l
     return out
 
 def put(light, body):
     req("PUT", f"light/{light['id']}", body)
+
+# Spotlight (EJ 2026-12-07, "for emphasis, lol"): key to 95% at its coldest white, every other
+# Office + Bedroom light out. A toggle: the second press puts every light back from SPOT.
+SPOT_ROOMS = {"office", "bedroom"}
+NEVER = {"front room"}               # the excluded room, refused here whatever ALLOWED says
+SPOT = os.path.expanduser("~/.cache/office-lights/spot.json")
+KEY_LIGHT = "Office Show Light"
+
+def snap(l):
+    return {"on": l["on"]["on"], "bri": l.get("dimming", {}).get("brightness"),
+            "mirek": l.get("color_temperature", {}).get("mirek")}
+
+def back_body(s, l, ms):
+    body = {"on": {"on": s["on"]}, "dynamics": {"duration": ms}}
+    if s["on"] and s.get("bri") is not None:
+        body["dimming"] = {"brightness": s["bri"]}
+    if s["on"] and s.get("mirek") and "color_temperature" in l:
+        body["color_temperature"] = {"mirek": s["mirek"]}
+    return body
+
+def spotlight(dry=False):
+    lights = office(SPOT_ROOMS)
+    plan = []
+    if os.path.exists(SPOT):                       # second press: everything back
+        for n, s in json.load(open(SPOT)).items():
+            if n in lights:
+                plan.append((n, back_body(s, lights[n], 800)))
+        state = "off"
+    else:
+        if KEY_LIGHT not in lights:
+            sys.exit(f"office-lights: {KEY_LIGHT!r} not found")
+        if not dry:
+            os.makedirs(os.path.dirname(SPOT), exist_ok=True)
+            json.dump({n: snap(l) for n, l in lights.items()}, open(SPOT, "w"), indent=1)
+        key = lights[KEY_LIGHT]
+        cold = key.get("color_temperature", {}).get("mirek_schema", {}).get("mirek_minimum", 153)
+        plan.append((KEY_LIGHT, {"on": {"on": True}, "dimming": {"brightness": 95},
+                                 "color_temperature": {"mirek": cold}, "dynamics": {"duration": 200}}))
+        plan += [(n, {"on": {"on": False}, "dynamics": {"duration": 200}})
+                 for n, l in lights.items() if n != KEY_LIGHT and l["on"]["on"]]
+        state = "on"
+    for n, body in plan:
+        if dry:
+            print(f"  {n:20} {json.dumps(body)}")
+        else:
+            put(lights[n], body)
+    if not dry and state == "off":
+        os.remove(SPOT)
+    print(f"spotlight {state}" + (" (dry run, nothing sent)" if dry else ""))
 
 def main(cmd):
     lights = office()
@@ -76,6 +126,9 @@ def main(cmd):
                 put(lights[n], body)
         print(cmd)
     elif cmd == "restore":
+        if os.path.exists(SPOT):          # OBS quit mid-spotlight: bring the Bedroom back too
+            spotlight()
+            lights = office()
         if not os.path.exists(STATE):
             print("nothing saved"); return
         for n, s in json.load(open(STATE)).items():
@@ -96,7 +149,7 @@ def main(cmd):
                   f"{round(1e6 / m) if m else '-'}K")
         print("saved state pending" if os.path.exists(STATE) else "no saved state")
     elif cmd == "json":
-        print(json.dumps({"saved": os.path.exists(STATE), "lights": [
+        print(json.dumps({"saved": os.path.exists(STATE), "spot": os.path.exists(SPOT), "lights": [
             {"name": n, "on": l["on"]["on"], "bri": l.get("dimming", {}).get("brightness"),
              "k": round(1e6 / l["color_temperature"]["mirek"]) if l.get("color_temperature", {}).get("mirek") else None,
              "hasK": "color_temperature" in l} for n, l in sorted(lights.items())]}))
@@ -126,5 +179,7 @@ def set_light(name, args):
 if __name__ == "__main__":
     if len(sys.argv) > 2 and sys.argv[1] == "set":
         set_light(sys.argv[2], sys.argv[3:])
+    elif len(sys.argv) > 1 and sys.argv[1] in ("spotlight", "spotlight-dry"):
+        spotlight(dry=sys.argv[1] == "spotlight-dry")
     else:
         main(sys.argv[1] if len(sys.argv) > 1 else "")
