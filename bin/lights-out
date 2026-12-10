@@ -2,7 +2,7 @@
 # lights-out -- every screen dark, every machine keeps running (EJ 2026-12-10, from bed).
 # iMac: both displays to sleep (pmset displaysleepnow; system sleep untouched, so jobs and
 # OBS keep going). computah: on-demand task `displays-off` (monitor off + RGB dark, PC stays up).
-# Phone: iOS Shortcut "Run Script over SSH" -> imacpro -> ~/.dotfiles/bin/lights-out
+# Phone: the button at http://imacpro.tail1704a7.ts.net:4170 (bin/lights-out-server, tailnet only)
 # Any mouse/keyboard touch lights a machine back up.
 out=""
 if ssh -n -o ConnectTimeout=5 -o BatchMode=yes computah 'schtasks /run /tn displays-off' >/dev/null 2>&1; then
