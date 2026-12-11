@@ -15,6 +15,11 @@ DIR = Path(os.environ.get("DELL_DIR", HOME / ".cache/dell"))
 HS = next((p for p in ("/usr/local/bin/hs", "/opt/homebrew/bin/hs") if os.path.exists(p)), "hs")
 SHOW = str(HOME / ".dotfiles/bin/show")
 HANDS_OFF = {"OBS", "OBS Studio", "1Password", "Deskflow", "Hammerspoon"}  # never moved
+# smallest useful size. An app that can't have this is left where it was, never squashed
+# (EJ, 2026-12-11: "try to avoid making discord itty bitty")
+MIN = {"Discord": (940, 900), "Slack": (940, 800), "Google Chrome": (900, 650), "Safari": (900, 650), "Obsidian": (700, 700),
+       "Messages": (660, 600), "Ghostty": (700, 500), "Finder": (500, 300)}
+MIN_OTHER = (640, 480)
 GAP, MAX_ITEMS = 6, 9
 DIR.mkdir(parents=True, exist_ok=True)
 
@@ -131,8 +136,11 @@ def layout(items, R):
             cw = (R["w"] - GAP * (len(row) - 1)) / len(row)
             fit = [cw / i["asp"] + bar(i) if i["asp"] else 0 for i in row]
             flex = any(not i["asp"] for i in row)
-            floor.append(300 if flex else 180)
-            want.append(max(max(fit), 340 + 260 * max(i["weight"] for i in row) if flex else 0))
+            mins = [MIN.get(i["app"], MIN_OTHER) for i in row if not i["asp"]]
+            if any(m[0] > cw for m in mins):
+                return None
+            floor.append(max(m[1] for m in mins) if flex else 180)
+            want.append(max(max(fit), floor[-1], 340 + 260 * max(i["weight"] for i in row) if flex else 0))
         if sum(floor) > H:
             return None
         tot = sum(want)
@@ -263,7 +271,9 @@ def place(a):
             frames = layout(items, s); break
         except Oops:
             if len(items) < 2 or items[-1]["weight"] > 1: raise
-            left.append(items.pop())
+            soft = [w for w in items if w["weight"] <= 1]
+            worst = max(soft, key=lambda w: 0 if w["asp"] else MIN.get(w["app"], MIN_OTHER)[0] * MIN.get(w["app"], MIN_OTHER)[1])
+            items.remove(worst); left.append(worst)
     by = {w["id"]: w for w in items}
     if dry:
         return "Plan (nothing moved):\n" + "\n".join(f"{name(by[k])} -> {f[2]:.0f}x{f[3]:.0f} at {f[0]:.0f},{f[1]:.0f}" for k, f in frames.items())
