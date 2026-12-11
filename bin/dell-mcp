@@ -153,6 +153,8 @@ def layout(items, R):
         if i["asp"]:
             w = min(cw, max(1, h - bar(i)) * i["asp"]); ch = w / i["asp"]
             x, hh, good = x + (cw - w) / 2, ch + bar(i), w * ch
+            if i["weight"] > 1 and i["asp"] > 1 and w < 900:
+                good *= .1           # something EJ asked to watch should not be a postage stamp
         elif i["app"] in TALL:
             good = h * h * .6            # height is what matters for these
         else:
