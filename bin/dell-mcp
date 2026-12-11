@@ -17,9 +17,10 @@ SHOW = str(HOME / ".dotfiles/bin/show")
 HANDS_OFF = {"OBS", "OBS Studio", "1Password", "Deskflow", "Hammerspoon"}  # never moved
 # smallest useful size. An app that can't have this is left where it was, never squashed
 # (EJ, 2026-12-11: "try to avoid making discord itty bitty")
-MIN = {"Discord": (940, 900), "Slack": (940, 800), "Google Chrome": (900, 650), "Safari": (900, 650), "Obsidian": (700, 700),
+MIN = {"Discord": (800, 1200), "Slack": (940, 800), "Google Chrome": (900, 650), "Safari": (900, 650), "Obsidian": (700, 700),
        "Messages": (660, 600), "Ghostty": (700, 500), "Finder": (500, 300)}
 MIN_OTHER = (640, 480)
+TALL = {"Discord": 800}  # height matters far more than width: column width, as narrow as it allows
 GAP, MAX_ITEMS = 6, 9
 DIR.mkdir(parents=True, exist_ok=True)
 
@@ -123,55 +124,101 @@ def splits(n):
     return [[]] if n == 0 else [[k] + r for k in (1, 2, 3) if k <= n for r in splits(n - k)]
 
 def layout(items, R):
-    """Rows of one to three windows down the portrait screen. items: dicts with weight and asp."""
-    n, best = len(items), None
+    """Rows of one to three windows down the portrait screen. One TALL app (Discord) gets a narrow
+    full-height column instead, with other windows stacked beside it. items: dicts with weight and asp."""
+    best = None
     bar = lambda i: {"QuickTime Player": 0, "Preview": 52}.get(i["app"], 28)
-    def cost_of(order, cuts):
-        rows, k = [], 0
-        for c in cuts:
-            rows.append(order[k:k + c]); k += c
-        H = R["h"] - GAP * (len(rows) - 1)
-        want, floor = [], []
-        for row in rows:
-            cw = (R["w"] - GAP * (len(row) - 1)) / len(row)
-            fit = [cw / i["asp"] + bar(i) if i["asp"] else 0 for i in row]
-            flex = any(not i["asp"] for i in row)
-            mins = [MIN.get(i["app"], MIN_OTHER) for i in row if not i["asp"]]
-            if any(m[0] > cw for m in mins):
-                return None
-            floor.append(max(m[1] for m in mins) if flex else 180)
-            want.append(max(max(fit), floor[-1], 340 + 260 * max(i["weight"] for i in row) if flex else 0))
-        if sum(floor) > H:
-            return None
+    least = lambda i: MIN.get(i["app"], MIN_OTHER)
+    tall = next((i for i in items if i["app"] in TALL), None)
+
+    def share(want, floor, flex, H):     # heights: squeeze toward the floors, or let app windows soak up spare
         tot = sum(want)
-        if tot > H:                      # squeeze everything above its floor by the same share
+        if tot > H:
             k = max(0, (H - sum(floor)) / max(1, tot - sum(floor)))
-            want = [f + (w - f) * k for w, f in zip(want, floor)]
-        elif any(not i["asp"] for r in rows for i in r):   # app windows soak up spare height
-            fl = [sum(i["weight"] for i in r if not i["asp"]) for r in rows]
-            want = [w + (H - tot) * f / sum(fl) for w, f in zip(want, fl)]
+            return [f + (w - f) * k for w, f in zip(want, floor)]
+        if sum(flex):
+            return [w + (H - tot) * f / sum(flex) for w, f in zip(want, flex)]
+        return want
+
+    def needs(row, cw):                  # (floor, wanted height, appetite) for windows side by side
+        apps = [i for i in row if not i["asp"]]
+        if any(least(i)[0] > cw for i in apps):
+            return None
+        fit = max([cw / i["asp"] + bar(i) for i in row if i["asp"]] or [0])
+        floor = max([least(i)[1] for i in apps] or [180])
+        return floor, max(fit, floor, 340 + 260 * max(i["weight"] for i in row) if apps else 0), sum(i["weight"] for i in apps)
+
+    def put(i, x, y, cw, h, frames):     # place one window in its cell, return its score
+        w, hh = cw, h
+        if i["asp"]:
+            w = min(cw, max(1, h - bar(i)) * i["asp"]); ch = w / i["asp"]
+            x, hh, good = x + (cw - w) / 2, ch + bar(i), w * ch
+        elif i["app"] in TALL:
+            good = h * h * .6            # height is what matters for these
+        else:
+            good = cw * h * (.8 if cw >= 600 else .45)
+        frames[i["id"]] = (x, y, w, hh)
+        drift = abs(i["x"] + i["w"] / 2 - x - w / 2) + abs(i["y"] + i["h"] / 2 - y - hh / 2)
+        return i["weight"] * good ** .5 - .06 * drift
+
+    def attempt(rows, stack, right):     # rows: lists of windows, or None for the tall column's row
+        spec, tw = [], TALL[tall["app"]] if tall else 0
+        side = R["w"] - tw - GAP
+        for row in rows:
+            if row is None and not stack:
+                spec.append((least(tall)[1], 1300, 1))
+            elif row is None:
+                st = [needs([i], side) for i in stack]
+                if None in st:
+                    return None
+                gaps = GAP * (len(st) - 1)
+                spec.append((max(least(tall)[1], sum(n[0] for n in st) + gaps), max(1500, sum(n[1] for n in st) + gaps), 1))
+            else:
+                n = needs(row, (R["w"] - GAP * (len(row) - 1)) / len(row))
+                if not n:
+                    return None
+                spec.append(n)
+        H = R["h"] - GAP * (len(rows) - 1)
+        if sum(n[0] for n in spec) > H:
+            return None
         y, frames, score = R["y"], {}, 0
-        for row, h in zip(rows, want):
-            cw = (R["w"] - GAP * (len(row) - 1)) / len(row)
-            for j, i in enumerate(row):
-                x, w, hh = R["x"] + j * (cw + GAP), cw, h
-                if i["asp"]:
-                    ww = min(cw, max(1, h - bar(i)) * i["asp"]); ch = ww / i["asp"]
-                    x, w, hh = x + (cw - ww) / 2, ww, ch + bar(i)
-                    good = ww * ch
-                else:
-                    good = cw * h * .8 if cw >= 600 else cw * h * .45
-                frames[i["id"]] = (x, y, w, hh)
-                score += i["weight"] * good ** .5
-                score -= .06 * (abs(i["x"] + i["w"] / 2 - x - w / 2) + abs(i["y"] + i["h"] / 2 - y - hh / 2))
+        for row, h in zip(rows, share([n[1] for n in spec], [n[0] for n in spec], [n[2] for n in spec], H)):
+            if row is None and not stack:
+                score += put(tall, R["x"], y, R["w"], h, frames)
+            elif row is None:
+                tx, sx = (R["x"] + side + GAP, R["x"]) if right else (R["x"], R["x"] + tw + GAP)
+                score += put(tall, tx, y, tw, h, frames)
+                st = [needs([i], side) for i in stack]
+                sy = y
+                for i, sh in zip(stack, share([n[1] for n in st], [n[0] for n in st], [n[2] for n in st], h - GAP * (len(st) - 1))):
+                    score += put(i, sx, sy, side, sh, frames); sy += sh + GAP
+            else:
+                cw = (R["w"] - GAP * (len(row) - 1)) / len(row)
+                for j, i in enumerate(row):
+                    score += put(i, R["x"] + j * (cw + GAP), y, cw, h, frames)
             y += h + GAP
         return score, frames
-    old = sorted((i for i in items if i["weight"] <= 1), key=lambda i: (round(i["y"] / 60), i["x"]))
-    new = [i for i in items if i["weight"] > 1]
+
+    def chop(seq):
+        for cuts in splits(len(seq)):
+            rows, k = [], 0
+            for c in cuts:
+                rows.append(seq[k:k + c]); k += c
+            yield rows
+
+    rest = [i for i in items if i is not tall]
+    old = sorted((i for i in rest if i["weight"] <= 1), key=lambda i: (round(i["y"] / 60), i["x"]))
+    new = [i for i in rest if i["weight"] > 1]
     for at in range(len(old) + 1):
         order = old[:at] + new + old[at:]
-        for cuts in splits(n):
-            r = cost_of(order, cuts)
+        if not tall:
+            plans = ((rows, [], False) for rows in chop(order))
+        else:
+            plans = ((top + [None] + low, order[a:a + k], right)
+                     for k in range(min(5, len(order)) + 1) for a in range(len(order) - k + 1)
+                     for top in chop(order[:a]) for low in chop(order[a + k:]) for right in ((True, False) if k else (False,)))
+        for plan in plans:
+            r = attempt(*plan)
             if r and (best is None or r[0] > best[0]):
                 best = r
     if not best:
@@ -277,14 +324,18 @@ def place(a):
     by = {w["id"]: w for w in items}
     if dry:
         return "Plan (nothing moved):\n" + "\n".join(f"{name(by[k])} -> {f[2]:.0f}x{f[3]:.0f} at {f[0]:.0f},{f[1]:.0f}" for k, f in frames.items())
+    # saved before moving: if Hammerspoon stalls halfway, undo still works
+    z = [w["id"] for w in s0["wins"]]
+    plan = {str(k): {"from": before[k], "to": [round(v) for v in f]} for k, f in frames.items() if k in before}
+    old = history()
+    save(old + [{"tag": tag, "at": time.time(), "wins": dict(sorted(plan.items(), key=lambda kv: -z.index(int(kv[0]))))}])
     got = move(frames, s0["front"], list(frames))
     prior = {str(g["id"]): {"from": before[g["id"]], "to": [g["x"], g["y"], g["w"], g["h"]]} for g in got if g["id"] in before}
     for w in s["wins"]:                  # windows show itself shifted count too
         if w["id"] in before and str(w["id"]) not in prior and [w["x"], w["y"], w["w"], w["h"]] != before[w["id"]]:
             prior[str(w["id"])] = {"from": before[w["id"]], "to": [w["x"], w["y"], w["w"], w["h"]]}
-    z = [w["id"] for w in s0["wins"]]    # front to back, so undo can restack
     prior = dict(sorted(prior.items(), key=lambda kv: -z.index(int(kv[0]))))
-    save(history() + [{"tag": tag, "at": time.time(), "wins": prior}])
+    save(old + [{"tag": tag, "at": time.time(), "wins": prior}])
     off = [g for g in got if "DELL" not in g["screen"]]
     L = [f"{len(got) - len(off)}/{len(frames)} on the Dell:"]
     for g in sorted(got, key=lambda g: (g["y"], g["x"])):
