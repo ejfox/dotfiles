@@ -125,7 +125,11 @@ rdir="$REMOTE_ROOT\\$id"
 printf 'second-opinion: Codex reviewing %s (%s)...\n' "$(basename "$root")" "$what" >&2
 ssh -o BatchMode=yes "$HOST" 'powershell -NoProfile -Command -' <<EOF >"$work/run.log" 2>&1 || true
 \$d = "$rdir"
-Get-Content "\$d\\prompt.md" -Raw | & "$CODEX" exec -s read-only -C "\$d" --skip-git-repo-check --ephemeral --color never -o "\$d\\findings.md" - 2>&1 | Out-Null
+# the Codex app's bundled codex.exe, as the job queue uses (codex-queue.ps1 CodexExe): the standalone copy in
+# tools\codex is old and can't run the config's default model (gpt-6.3-astra since 2026-12-12)
+\$p = Get-AppxPackage -Name 'OpenAI.Codex' | Sort-Object Version -Descending | Select-Object -First 1
+\$x = if (\$p -and (Test-Path (Join-Path \$p.InstallLocation 'app\\resources\\codex.exe'))) { Join-Path \$p.InstallLocation 'app\\resources\\codex.exe' } else { "$CODEX" }
+Get-Content "\$d\\prompt.md" -Raw | & \$x exec -s read-only -C "\$d" --skip-git-repo-check --ephemeral --color never -o "\$d\\findings.md" - 2>&1 | Out-Null
 EOF
 
 if ! scp -q "$HOST:C:/dev/computah/second-opinion/$id/findings.md" "$work/findings.md" 2>/dev/null; then
