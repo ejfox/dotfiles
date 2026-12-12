@@ -35,6 +35,11 @@
 #   that one Chrome window, never the app, never anything else. It checks they are gone
 #   (exit 1 and a stderr line for any that are not), re-packs the rest and prints
 #     show: closed 3 (tag nofuture), 2 remain
+# - PROACTIVE: `show --when-idle[=SECS] files…` is for things EJ didn't just ask to see. It shows
+#   them only when (1) it's outside quiet hours (23:00-10:00), (2) they fit on the Dell without
+#   spilling to the iMac, and (3) EJ has stopped typing and mousing for SECS (default 20). It waits
+#   up to 10 min for (3). Otherwise it prints why on stderr and exits 5, nothing shown. Run it in
+#   the background, because it can block.
 # - show --status   what is shown now and where (with tags), plus the last run
 #   show --log [N]  last N runs (default 10) from ~/.cache/show/show.log, one line per run:
 #     time, rc, duration, retries, target, display on/asleep/locked, screens, layout (tree
@@ -63,7 +68,7 @@ TAB=$'\t'
 
 ORIG=("$@")
 MODE=run; LAYOUT=auto; DRY=0
-TAG=$(basename "$PWD"); SESSION=""; OLDER=""
+TAG=$(basename "$PWD"); SESSION=""; OLDER=""; IDLE=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -h|--help) sed -n '2,/^set -uo/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
@@ -76,6 +81,8 @@ while [ $# -gt 0 ]; do
     --close) MODE=close; shift ;;
     --session) SESSION="${2:-}"; shift; if [ $# -gt 0 ]; then shift; fi ;;
     --older) OLDER="${2:-}"; shift; if [ $# -gt 0 ]; then shift; fi ;;
+    --when-idle) IDLE=20; shift ;;
+    --when-idle=*) IDLE="${1#--when-idle=}"; shift ;;
     --*) echo "show: unknown option $1 (see show --help)" >&2; exit 2 ;;
     *) break ;;
   esac
@@ -89,6 +96,23 @@ TAG=${TAG//[$'\t\n ']/_}
 if [ -z "$TAG" ]; then TAG=untagged; fi
 if [ -n "$OLDER" ] && ! [[ "$OLDER" =~ ^[0-9]+$ ]]; then echo "show: --older takes whole minutes" >&2; exit 2; fi
 if [ "$MODE" != close ] && [ -n "$SESSION$OLDER" ]; then echo "show: --session and --older go with --close" >&2; exit 2; fi
+if [ -n "$IDLE" ] && ! [[ "$IDLE" =~ ^[0-9]+$ ]]; then echo "show: --when-idle takes whole seconds" >&2; exit 2; fi
+
+# Proactive show: quiet hours, room on the Dell, then wait for EJ to stop typing. Runs before
+# the lock so the wait never blocks other sessions' shows.
+idle_secs() { ioreg -c IOHIDSystem | awk '/HIDIdleTime/ {print int($NF/1e9); exit}'; }
+if [ -n "$IDLE" ] && [ "$MODE" = run ] && [ -z "${SHOW_LOCKED:-}" ]; then
+  hour=$((10#$(date +%H)))
+  if [ "$hour" -ge 23 ] || [ "$hour" -lt 10 ]; then echo "show: quiet hours (23:00-10:00), not shown" >&2; exit 5; fi
+  # Capture first: under pipefail, grep -q exiting early SIGPIPEs show and the test reads false.
+  plan=$("$0" --dry-run "$@" 2>/dev/null)
+  if [[ "$plan" == *iMac* ]]; then echo "show: no room on the Dell, not shown" >&2; exit 5; fi
+  waited=0
+  while [ "$(idle_secs)" -lt "$IDLE" ]; do
+    if [ "$waited" -ge 600 ]; then echo "show: EJ active for 10 min, not shown" >&2; exit 5; fi
+    sleep 5; waited=$((waited + 5))
+  done
+fi
 
 # One show at a time: sessions call this in parallel and share the state file.
 if { [ "$MODE" = run ] || [ "$MODE" = close ]; } && [ -z "${SHOW_LOCKED:-}" ] && [ -x /usr/bin/lockf ]; then
@@ -789,24 +813,27 @@ for f in "$@"; do
   fi
   case "$f" in
     http://*|https://*)
-      # New Chrome window via AppleScript; Chrome still grabs focus when it makes a
-      # window, so remember the frontmost app and hand focus straight back after.
-      front=$("$HS" -c "return hs.application.frontmostApplication():bundleID()" 2>/dev/null)
-      title=$(osascript - "$f" <<'OSA' 2>/dev/null
-on run argv
-  set u to item 1 of argv
-  tell application "Google Chrome"
-    set w to make new window
-    set URL of active tab of w to u
-    repeat 40 times
-      delay 0.25
-      if not (loading of active tab of w) then exit repeat
-    end repeat
-    return title of active tab of w
-  end tell
-end run
-OSA
-)
+      # New Chrome window via Chrome's own CLI, which hands the URL to the default-profile
+      # instance. AppleScript's `tell application "Google Chrome"` binds to whichever
+      # Chrome it likes when a second one is running (a demo/kiosk with its own
+      # --user-data-dir), and the window landed there, off the Dell (2026-12-03).
+      # Chrome grabs focus when it makes a window, so hand focus straight back after.
+      front=$("$HS" -c "return hs.application.frontmostApplication():bundleID()" 2>/dev/null | tail -1)
+      before=$("$HS" -c "local ids={} for _,a in ipairs(hs.application.runningApplications()) do
+        if a:name()=='Google Chrome' then for _,w in ipairs(a:allWindows()) do ids[#ids+1]=w:id() end end end
+        return table.concat(ids,',')" 2>/dev/null | tail -1)
+      nohup "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --new-window "$f" >/dev/null 2>&1 &
+      title=""
+      for _ in $(seq 1 40); do
+        sleep 0.25
+        title=$("$HS" -c "local seen={} for id in ('$before'):gmatch('%d+') do seen[tonumber(id)]=true end
+          for _,a in ipairs(hs.application.runningApplications()) do if a:name()=='Google Chrome' then
+            for _,w in ipairs(a:allWindows()) do if not seen[w:id()] then
+              local t=w:title():gsub(' %- Google Chrome.*\$','')
+              if t~='' and t~='New Tab' and t~='Untitled' then return t end end end end end
+          return ''" 2>/dev/null | tail -1)
+        [ -n "$title" ] && break
+      done
       [ -n "$front" ] && "$HS" -c "local a=hs.application.get('$front'); if a then a:activate() end" >/dev/null 2>&1
       [ -n "$title" ] || title="$f"
       printf '%s\t%s\n' "Google Chrome" "$title" >> "$STATE"
