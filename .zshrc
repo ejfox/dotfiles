@@ -13,10 +13,10 @@ function '??' {
 
 # Startup script (execute as subprocess to avoid job control noise)
 # Outside tmux: full MOTD (~0.6s warm, already ends with a random tip).
-# Inside tmux: skip the heavy banner (splits/panes shouldn't pay ~300ms), but
+# Inside tmux or Rex: skip the heavy banner (splits/panes shouldn't pay ~300ms), but
 # still print ONE instant (~5ms) random tip so every pane loads with a hint.
 # `stream-motd` alias still forces a fresh run anywhere.
-if [ -z "$TMUX" ]; then
+if [ -z "$TMUX" ] && [ -z "$REX_BLOCK" ]; then
   [ -f ~/.startup.sh ] && ~/.startup.sh
 else
   [ -f ~/.dotfiles/docs/tips.txt ] && \
