@@ -127,7 +127,8 @@ for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
     local p = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
     local name = p and p.foreground and p.foreground.name
     if name and passthrough[name] then return false end
-    rex.client.queue("pane.focus", { direction = dir })
+    -- Key handlers can't use rex.client.queue (actions only); perform runs now.
+    rex.client.perform{ action = "pane.focus", args = { direction = dir } }
     return true
   end)
 end
