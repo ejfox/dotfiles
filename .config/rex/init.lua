@@ -116,3 +116,18 @@ rex.bind("ctrl+6", "pane.send_key", { key = "ctrl+shift+6" })
 rex.bind("ctrl+7", "pane.send_key", { key = "ctrl+shift+-" })
 rex.bind("ctrl+8", "pane.send_key", { key = "backspace" })
 rex.bind("ctrl+-", "pane.send_key", { key = "ctrl+shift+-" })
+
+-- ======================================================================
+-- vim-tmux-navigator: ctrl+h/j/k/l move between Rex panes, but pass the key
+-- through when the focused pane runs vim, nvim or fzf (same check as the plugin).
+-- ======================================================================
+local passthrough = { vim = true, nvim = true, view = true, vi = true, fzf = true }
+for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
+  rex.bind("ctrl+" .. key, function(ctx, ev)
+    local p = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
+    local name = p and p.foreground and p.foreground.name
+    if name and passthrough[name] then return false end
+    rex.client.queue("pane.focus", { direction = dir })
+    return true
+  end)
+end
