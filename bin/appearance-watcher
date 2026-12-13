@@ -9,10 +9,14 @@ LAZYGIT_LIGHT="$HOME/.config/lazygit/vulpes-reddishnovember-light.yml"
 LAST_MODE=""
 
 get_mode() {
+    # Default is dark. Light only when prefs are readable and say not-Dark;
+    # an unreadable domain (shutdown, logout) once wrote light at 04:48.
     if defaults read -g AppleInterfaceStyle 2>/dev/null | grep -q "Dark"; then
         echo "dark"
-    else
+    elif defaults read -g AppleLocale >/dev/null 2>&1; then
         echo "light"
+    else
+        echo "dark"
     fi
 }
 
