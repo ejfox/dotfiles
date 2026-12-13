@@ -61,3 +61,55 @@ rex.action{
   end,
 }
 bind("g", "lazygit_popup")
+
+-- ======================================================================
+-- Migrated from tmux (~/.tmux.conf), 2026-12-13
+-- Already bound identically above via bind(): alt+h, alt+l, shift+left,
+-- shift+right, and ctrl+a then ctrl+a, h/j/k/l, H/J/K/L, -, _, c, w.
+-- ======================================================================
+rex.bind("ctrl+a>shift+.", "pane.move", { direction = "down" })
+rex.bind("ctrl+a>shift+,", "pane.move", { direction = "up" })
+rex.bind("alt+0", "pane.balance")
+rex.bind("ctrl+a>alt+3", "pane.balance")
+rex.bind("ctrl+a>ctrl+c", "session.new")
+rex.bind("ctrl+a>shift+d", "pane.split", { direction = "down" })
+
+-- Repeat mode stands in for tmux's bind -r: ctrl+a r enters, enter/esc leaves.
+rex.mode("repeat", { exclusive = true })
+rex.bind("ctrl+a>r", "client.mode.enter", { name = "repeat" })
+rex.bind("repeat/enter", "client.mode.exit")
+rex.bind("repeat/escape", "client.mode.exit")
+rex.bind("repeat/h", "pane.focus", { direction = "left" })
+rex.bind("repeat/j", "pane.focus", { direction = "down" })
+rex.bind("repeat/k", "pane.focus", { direction = "up" })
+rex.bind("repeat/l", "pane.focus", { direction = "right" })
+rex.bind("repeat/shift+h", "pane.resize", { amount = 5, direction = "left" })
+rex.bind("repeat/shift+j", "pane.resize", { amount = 5, direction = "down" })
+rex.bind("repeat/shift+k", "pane.resize", { amount = 5, direction = "up" })
+rex.bind("repeat/shift+l", "pane.resize", { amount = 5, direction = "right" })
+
+-- ======================================================================
+-- Migrated from Ghostty (~/.config/ghostty/config), 2026-12-13
+-- cmd+k clears (EJ's choice); the session picker moves to ctrl+a f.
+-- ======================================================================
+rex.bind("cmd+k", "com.superlogical.terminal.clear")
+rex.bind("ctrl+a>f", "session.switch")
+rex.bind("shift+cmd+enter", "client.window.fullscreen.toggle")
+rex.bind("shift+cmd+r", "client.config.reload")
+
+-- ======================================================================
+-- Migrated from iTerm2 (com.googlecode.iterm2.plist), 2026-12-13
+-- GlobalKeyMap, plus the profile keymap (Default, IRC, Typing and Light are identical).
+-- ======================================================================
+rex.bind("shift+cmd+left", "client.tab.move", { direction = "backward" })
+rex.bind("shift+cmd+right", "client.tab.move", { direction = "forward" })
+rex.bind("cmd+right", "pane.focus_next")
+rex.bind("cmd+left", "pane.focus_previous")
+rex.bind("ctrl+2", "pane.send_key", { key = "ctrl+space" })
+rex.bind("ctrl+3", "pane.send_key", { key = "esc" })
+rex.bind("ctrl+4", "pane.send_key", { key = "ctrl+\\" })
+rex.bind("ctrl+5", "pane.send_key", { key = "ctrl+]" })
+rex.bind("ctrl+6", "pane.send_key", { key = "ctrl+shift+6" })
+rex.bind("ctrl+7", "pane.send_key", { key = "ctrl+shift+-" })
+rex.bind("ctrl+8", "pane.send_key", { key = "backspace" })
+rex.bind("ctrl+-", "pane.send_key", { key = "ctrl+shift+-" })
