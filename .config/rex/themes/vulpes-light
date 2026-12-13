@@ -1,0 +1,38 @@
+# Light Vulpes 2.0 — Risograph Editorial
+# Derived from: vulpes-theme-lab/themes/light-vulpes-v2/palette.toml
+# Reference: riso pink ink on uncoated cream stock + newsprint editorial hierarchy
+
+# Surface — pure white.
+# Mirrors the dark theme's #000000 OLED black (purest possible surface).
+# v2.5: the riso-cream-paper concept (#f4ede4) was over-clever and killed the
+# contrast punch. Returning to white. Warm tones live on raised surfaces
+# (selection, diff bgs) where they step UP from white as design accent,
+# not as the base. Verified: ink ramp, accents, teal comments, diff palette
+# all pass AA against #ffffff with more headroom than against cream.
+background           = #ffffff
+foreground           = #1a0f14
+cursor-color         = #d6004c
+selection-background = #ebe2d6
+selection-foreground = #1a0f14
+
+# ANSI palette — verified against #ffffff (base) + #ebe2d6 (selection) via HCL.
+# All 16 slots pass AA (≥4.5:1) on white; brights clear AA-large (≥3.5:1) on
+# selection. Slots 9/13 (#d6004c brand pink) held at 4.13 on selection by design.
+# normal
+palette = 0=#1a0f14
+palette = 1=#a8003c
+palette = 2=#3d6e3d
+palette = 3=#8a5530
+palette = 4=#3d5a7a
+palette = 5=#a8003c
+palette = 6=#3d6e6e
+palette = 7=#3d2a30
+# bright
+palette = 8=#6a5d60
+palette = 9=#d6004c
+palette = 10=#417e42
+palette = 11=#9d6636
+palette = 12=#4d6f8a
+palette = 13=#d6004c
+palette = 14=#477a7a
+palette = 15=#1a0f14

@@ -1,6 +1,9 @@
 -- Rex config: tmux muscle memory on native tabs/panes.
 -- Prefix is ctrl+a, same as ~/.tmux.conf. Reload with `rex config reload`.
 -- Docs: https://www.superlogical.com/rex/docs/customize/key-sequences
+-- Look lives in the app's settings, not here. Themes are themes/vulpes (from
+-- vulpes.nvim extras) and themes/vulpes-light; re-import on a new machine with
+-- `rex -C <client> do client.theme.import path=$HOME/.config/rex/themes/vulpes`.
 
 local P = "ctrl+a>"
 local function bind(keys, action, args) rex.bind(P .. keys, action, args) end
