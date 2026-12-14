@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Keeps bin/appearance-watcher running across reboots, so Ghostty, tmux,
+       delta and friends follow macOS dark/light from login on. Before this it
+       only started from .startup.sh and a reboot left the theme stale. -->
+  <key>Label</key>
+  <string>com.ejfox.appearance-watcher</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/bin/bash</string>
+    <string>/Users/ejfox/.dotfiles/bin/appearance-watcher</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key>
+    <string>/Users/ejfox/.dotfiles/bin:/Users/ejfox/bin:/Users/ejfox/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+  </dict>
+  <key>RunAtLoad</key>
+  <true/>
+  <key>KeepAlive</key>
+  <true/>
+  <key>ThrottleInterval</key>
+  <integer>30</integer>
+  <key>StandardOutPath</key>
+  <string>/tmp/appearance-watcher.log</string>
+  <key>StandardErrorPath</key>
+  <string>/tmp/appearance-watcher.err</string>
+</dict>
+</plist>

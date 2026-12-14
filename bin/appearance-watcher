@@ -69,12 +69,10 @@ set_delta_theme() {
     local mode="$1"
     local feature="light-vulpes"
     [[ "$mode" == "dark" ]] && feature="dark-vulpes"
-    # .gitconfig is symlinked into ~/.dotfiles; sed the real target.
-    local gc
-    gc=$(readlink -f "$HOME/.gitconfig" 2>/dev/null || echo "$HOME/.gitconfig")
-    [[ -f "$gc" ]] || return 0
-    # Swap the base [delta] feature line; the lazygit sub-feature layers on top.
-    sed -i '' -E "s/(features = )(light-vulpes|dark-vulpes)/\1${feature}/" "$gc"
+    # Untracked include, read by .gitconfig after its [delta] block, so flips
+    # never dirty the repo. The lazygit sub-feature layers on top.
+    mkdir -p "$HOME/.local/state/vulpes"
+    printf '[delta]\n\tfeatures = %s\n' "$feature" > "$HOME/.local/state/vulpes/delta.gitconfig"
 }
 
 ensure_bat_cache() {

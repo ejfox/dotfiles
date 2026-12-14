@@ -26,9 +26,13 @@
 [delta]
 	navigate = true
 	side-by-side = false
-	features = light-vulpes
+	# Default dark. bin/appearance-watcher writes the live light/dark pick to the
+	# untracked include below, so theme flips never touch this file.
+	features = dark-vulpes
 	# line-numbers moved into named features so they can be overridden per-feature.
-	# Followup: features = light-vulpes / dark-vulpes auto-switched by wrapper.
+
+[include]
+	path = ~/.local/state/vulpes/delta.gitconfig
 
 [delta "light-vulpes"]
 	# Light Vulpes 2.0 — Risograph Editorial
