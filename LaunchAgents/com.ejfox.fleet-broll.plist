@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>com.ejfox.fleet-broll</string>
+<key>ProgramArguments</key><array><string>/bin/bash</string><string>/Users/ejfox/.dotfiles/bin/fleet-broll</string><string>pull</string></array>
+<key>StartInterval</key><integer>1800</integer>
+<key>LowPriorityIO</key><true/><key>Nice</key><integer>19</integer>
+<key>EnvironmentVariables</key><dict><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+<key>StandardOutPath</key><string>/Users/ejfox/Library/Logs/fleet-broll.log</string>
+<key>StandardErrorPath</key><string>/Users/ejfox/Library/Logs/fleet-broll.log</string>
+</dict></plist>

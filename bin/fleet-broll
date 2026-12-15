@@ -1,0 +1,38 @@
+#!/bin/bash
+# fleet-broll: real B-roll of the PC desktop (the fleet wall, Codex at work) for the fleet explainer.
+# The PC side is the scheduled task `fleet-rec` (C:\dev\computah\farm\rec.py): one 90 s 4K take every 30 min,
+# 10:00-22:45, through 2026-12-20. It skips takes on GAME_ON/STREAM_ON, low disk or after 22:45.
+#   fleet-broll         pull finished takes home, verify, delete the PC copy, move frozen takes to static/
+#   fleet-broll status  takes so far, PC log tail
+#   fleet-broll stop    disable the PC task and this Mac's puller
+# Mac puller: LaunchAgent com.ejfox.fleet-broll (every 30 min). Takes land in ~/Movies/fleet-explainer/source/.
+set -uo pipefail
+D=~/Movies/fleet-explainer/source; R='C:\dev\computah\farm\broll'
+mkdir -p "$D/static"
+
+motion() {   # mean frame-to-frame difference at 2 fps; a frozen screen scores 0.000, real wall footage 0.3+
+  nice -n 19 ffmpeg -hide_banner -threads 2 -i "$1" -vf "fps=2,scale=480:-1,format=gray,tblend=all_mode=difference,signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-" \
+    -an -f null - 2>/dev/null | awk -F= '/YAVG/{s+=$2;n++} END{printf "%.3f", (n ? s/n : 0)}'
+}
+
+case "${1:-pull}" in
+  pull)
+    list=$(ssh -n -o ConnectTimeout=8 -o BatchMode=yes computah "dir /b $R\\fleet-*.mp4 2>nul & echo ok") \
+      || { echo "$(date +%F\ %T) computah unreachable"; exit 0; }
+    for f in $(echo "$list" | tr -d '\r' | grep '^fleet-' | grep -v part); do
+      scp -q "computah:C:/dev/computah/farm/broll/$f" "$D/$f.tmp" || continue
+      d=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$D/$f.tmp")
+      awk "BEGIN{exit !(${d:-0}>5)}" || { echo "$(date +%F\ %T) bad copy $f"; rm -f "$D/$f.tmp"; continue; }
+      ssh -n computah "del $R\\$f"
+      m=$(motion "$D/$f.tmp")
+      if awk "BEGIN{exit !($m<0.05)}"; then mv "$D/$f.tmp" "$D/static/$f"; echo "$(date +%F\ %T) static $f motion $m"
+      else mv "$D/$f.tmp" "$D/$f"; echo "$(date +%F\ %T) pulled $f ${d}s motion $m"; fi
+    done ;;
+  status)
+    echo "takes: $(ls "$D"/fleet-*.mp4 2>/dev/null | wc -l | tr -d ' ') good, $(ls "$D"/static/*.mp4 2>/dev/null | wc -l | tr -d ' ') static, $(du -sh "$D" | cut -f1)"
+    ssh -n computah "powershell -NoProfile -Command \"Get-Content $R\\rec.log -Tail 5\"" ;;
+  stop)
+    ssh -n computah "schtasks /change /tn fleet-rec /disable"
+    launchctl bootout gui/$(id -u)/com.ejfox.fleet-broll 2>/dev/null; echo "fleet-broll stopped (PC task disabled, Mac puller unloaded)" ;;
+  *) sed -n 2,9p "$0" ;;
+esac
