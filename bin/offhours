@@ -14,6 +14,7 @@ The pick comes from headless Claude reading the private vault note (EJ's memo pl
 and falls back to the memo's default. Runs daily at 17:00 via com.ejfox.offhours.
 """
 import datetime as dt
+import glob
 import json
 import os
 import subprocess
@@ -28,6 +29,9 @@ LUA = f'{HOME}/.dotfiles/hammerspoon/offhours.lua'
 CLAUDE = f'{HOME}/.claude/local/claude'
 HS = '/usr/local/bin/hs'
 
+VAULT = f'{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/ejfox'
+MASTODON = 'ejfox'
+MODEL = 'fable'
 BEHIND = ['Messages', 'Weather', 'Discord']
 GAME = ('Uncrashed', 1682970)  # the PC treat's game: (name, Steam app id)
 
@@ -66,8 +70,16 @@ Jobs listed under "queue" are waiting, not working: only "running" and the proce
 Say what is working and what runs next; never lead with "nothing is running" when any agent
 process is alive. Don't mention the queue's gate or off switch. Empty list only if truly idle.
 
+Use what his day looked like (below: screen time, health, his own recent posts and notes) to read
+his state. A long screen day or a short night means something that makes the next ten minutes
+nicer. If his posts or notes mention something he's excited to make, try, cook or learn off the
+computer, lean toward that. Never name or mention any person, and never quote his notes back.
+
 --- NOTE ---
 {note}
+
+--- HIS DAY ---
+{day}
 """
 
 
@@ -91,6 +103,49 @@ def recent_picks(n=7):
             return [json.loads(l)['headline'] for l in f.readlines()[-n:]]
     except Exception:
         return []
+
+
+def fetch_json(url):
+    # curl, because the system python3 under launchd has no CA bundle
+    try:
+        return json.loads(sh(['curl', '-s', '-m', '15', '-A', 'offhours', url], timeout=20))
+    except Exception as e:
+        print(f'fetch failed {url}: {e}', file=sys.stderr)
+        return None
+
+
+def about_today():
+    """What EJ's day looked like: screen time, health, recent posts, recent notes. Best effort."""
+    import html
+    import re
+    import time
+    parts = []
+    stats = fetch_json('https://ejfox.com/api/stats') or {}
+    rt = (stats.get('rescueTime') or {}).get('week') or {}
+    if rt:
+        s = rt.get('summary') or {}
+        acts = ', '.join(f"{a['name']} {a['time']['formatted']}" for a in (rt.get('activities') or [])[:8])
+        parts.append(f"SCREEN TIME THIS WEEK (RescueTime): total {s.get('total', {}).get('formatted')}, "
+                     f"distracting {s.get('distracting', {}).get('time', {}).get('formatted')}. Top: {acts}")
+    for k in ('today', 'health'):
+        if stats.get(k):
+            parts.append(f'{k.upper()} (ejfox.com stats): ' + json.dumps(stats[k])[:1200])
+    acct = fetch_json(f'https://mastodon.social/api/v1/accounts/lookup?acct={MASTODON}')
+    if acct:
+        posts = fetch_json(f"https://mastodon.social/api/v1/accounts/{acct['id']}/statuses?limit=15&exclude_reblogs=true") or []
+        lines = [p['created_at'][:16] + ' ' + html.unescape(re.sub('<[^>]+>', ' ', p['content'])).strip()[:280]
+                 for p in posts]
+        parts.append('HIS RECENT MASTODON POSTS:\n' + '\n'.join(lines))
+    weeks = sorted((f for f in glob.glob(f'{VAULT}/week-notes/**/*.md', recursive=True)
+                    if not f.endswith('-raw.md')), key=os.path.getmtime)
+    if weeks:
+        parts.append(f'HIS CURRENT WEEK NOTE ({os.path.basename(weeks[-1])}, end):\n' + open(weeks[-1]).read()[-3500:])
+    cutoff = time.time() - 2 * 86400
+    recent = [f for f in glob.glob(f'{VAULT}/**/*.md', recursive=True)
+              if os.path.getmtime(f) > cutoff and '/week-notes/' not in f and '/_archive/' not in f]
+    for f in sorted(recent, key=os.path.getmtime)[-8:]:
+        parts.append(f'RECENT NOTE {os.path.relpath(f, VAULT)}:\n' + open(f).read()[:600])
+    return '\n\n'.join(parts)
 
 
 def pick():
@@ -120,11 +175,15 @@ def pick():
     except OSError:
         note = '(vault note missing; use the default)'
     prompt = PROMPT.format(now=now.strftime('%A %Y-%m-%d %H:%M'), recent=recent_picks() or 'none',
-                           things=things or 'empty', queue=queue[0] if queue else 'unknown', note=note)
+                           things=things or 'empty', queue=queue[0] if queue else 'unknown', note=note,
+                           day=about_today() or '(unavailable)')
     out = None
     try:
-        r = subprocess.run([CLAUDE, '-p', prompt, '--model', 'sonnet', '--output-format', 'json',
-                            '--json-schema', json.dumps(SCHEMA), '--max-budget-usd', '0.30', '--no-session-persistence'],
+        r = subprocess.run([CLAUDE, '-p', prompt, '--model', MODEL, '--output-format', 'json',
+                            # a lean call: no Claude Code system prompt, tools or MCP (~$0.17 base vs $0.61)
+                            '--system-prompt', 'You guard EJ\'s desk in the evening. Answer only with the requested JSON.',
+                            '--tools', '', '--strict-mcp-config',
+                            '--json-schema', json.dumps(SCHEMA), '--max-budget-usd', '1.50', '--no-session-persistence'],
                            cwd=STATE, capture_output=True, text=True, timeout=240, stdin=subprocess.DEVNULL)
         env = json.loads(r.stdout)
         out = env.get('structured_output') or json.loads(env.get('result') or '{}')
