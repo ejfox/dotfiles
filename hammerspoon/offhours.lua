@@ -19,7 +19,11 @@ function M.off(final)
   delete()
   if _G.offhoursTimer then _G.offhoursTimer:stop() end
   _G.offhoursTimer = nil
-  if final then return "off for tonight" end
+  if final then
+    if _G.offhoursStop then _G.offhoursStop:stop() end
+    _G.offhoursStop = nil
+    return "off for tonight"
+  end
   local path = _G.offhoursPath
   _G.offhoursTimer = hs.timer.doAfter(BREAK, function()
     _G.offhoursTimer = nil
@@ -134,10 +138,23 @@ function M.arrange()
   return "arranged: " .. table.concat(placed, ", ")
 end
 
+-- Failsafes: ⌃⌥⌘O ends it for the night, and nothing survives past 23:00.
+local function failsafes()
+  if not _G.offhoursKey then
+    _G.offhoursKey = hs.hotkey.bind({ "ctrl", "alt", "cmd" }, "o", function() dofile(SELF).off(true) end)
+  end
+  if _G.offhoursStop then _G.offhoursStop:stop() end
+  local t = os.date("*t")
+  local secs = (LAST_HOUR - t.hour) * 3600 - t.min * 60 - t.sec
+  if secs < 60 then secs = 60 end
+  _G.offhoursStop = hs.timer.doAfter(secs, function() dofile(SELF).off(true) end)
+end
+
 function M.show(path)
   delete()
   if _G.offhoursTimer then _G.offhoursTimer:stop() end
   _G.offhoursTimer = nil
+  failsafes()
   _G.offhoursCov, _G.offhoursPath = {}, path
   local p = hs.json.read(path)
   if not p then return "no pick at " .. path end

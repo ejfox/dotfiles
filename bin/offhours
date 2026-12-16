@@ -5,6 +5,10 @@
   offhours show            re-show tonight's pick
   offhours pick            print the pick, show nothing
   offhours off             done for tonight: cover down, no re-cover
+  offhours off --hard      same, and if Hammerspoon hangs, kill and relaunch it
+Failsafes: ⌃⌥⌘O ends it for the night; the cover never outlives 23:00; the phone's
+lights-out page (tailnet :4170) has a "screens back" button; from the laptop,
+`ssh imacpro ~/.dotfiles/bin/offhours off --hard`.
   offhours computah on|off the opt-in PC treat (an invitation to play on the 4K)
 
 The iMac gets the one thing; the Dell gets Things Today, unread mail from people and what
@@ -265,7 +269,13 @@ def main():
     cmd = sys.argv[1] if len(sys.argv) > 1 else 'run'
     if cmd == 'off':
         # done for tonight: cover down, no 10-minute re-cover
-        print(sh([HS, '-c', f'return dofile("{LUA}").off(true)']))
+        out = sh([HS, '-c', f'return dofile("{LUA}").off(true)'], timeout=8)
+        if not out and '--hard' in sys.argv:
+            # failsafe: Hammerspoon isn't answering, so kill it (its canvases die with it) and relaunch
+            sh(['pkill', '-x', 'Hammerspoon'])
+            sh(['open', '-g', '-a', 'Hammerspoon'])
+            out = 'Hammerspoon restarted, cover gone'
+        print(out or 'hammerspoon did not answer (try: offhours off --hard)')
     elif cmd == 'show':
         show()
     elif cmd == 'pick':

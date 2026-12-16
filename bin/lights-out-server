@@ -2,7 +2,8 @@
 """lights-out-server -- one big button on EJ's phone that runs bin/lights-out.
 
 Binds to the tailnet address only, so nothing on the LAN or internet can reach it.
-GET / = the button, GET /check = can we reach the PC (changes nothing), POST /off = dark.
+GET / = the button, GET /check = can we reach the PC (changes nothing), POST /off = dark,
+POST /screens = take the offhours evening cover down (its failsafe).
 POST must come from our own page or a non-browser client (Origin check), so a random
 website open on a tailnet device can't turn the screens off. LaunchAgent com.ejfox.lights-out.
 """
@@ -20,7 +21,12 @@ PAGE = b"""<!doctype html><html lang=en><head><meta charset=utf-8>
 <style>html,body{margin:0;height:100%;background:#000}
 button{position:fixed;inset:0;width:100%;height:100%;border:0;background:#000;color:#777;
 font:500 22px -apple-system,system-ui,sans-serif;-webkit-tap-highlight-color:transparent}
-button:active{color:#ccc}</style></head><body><button id=b>lights out</button><script>
+button:active{color:#ccc}
+#s{inset:auto 0 0 0;height:72px;color:#444;font-size:15px;background:#000}</style></head><body><button id=b>lights out</button><button id=s>screens back</button><script>
+s.onclick=async e=>{e.stopPropagation();s.textContent='\\u2026';
+try{const r=await fetch('/screens',{method:'POST'});s.textContent=(await r.text()).trim()}
+catch(e){s.textContent="can't reach the iMac"}
+setTimeout(()=>{s.textContent='screens back'},6000)};
 b.onclick=async()=>{if(b.disabled)return;b.disabled=true;b.textContent='\\u2026';
 try{const r=await fetch('/off',{method:'POST'});b.textContent=(await r.text()).trim()}
 catch(e){b.textContent="can't reach the iMac"}
@@ -76,6 +82,10 @@ class H(BaseHTTPRequestHandler):
         origin = self.headers.get("Origin")
         if not self.ours() or (origin and origin.lower() not in ["http://" + h for h in HOSTS]):
             return self.send(403, "no")
+        if self.path == "/screens":
+            # offhours failsafe: take the evening cover down (restarting Hammerspoon if it hangs)
+            ok, out = run([os.path.expanduser("~/.dotfiles/bin/offhours"), "off", "--hard"])
+            return self.send(200 if ok else 500, out)
         if self.path != "/off":
             return self.send(404, "no")
         ok, out = run([CMD])
