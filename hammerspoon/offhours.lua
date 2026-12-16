@@ -1,14 +1,31 @@
 -- offhours: full-screen evening cover, drawn from ~/.local/state/offhours/tonight.json.
--- The iMac gets the one thing; the Dell gets Things Today and the robots. Double-click dismisses.
+-- The iMac gets the one thing; the Dell gets Things Today, mail from people and the robots,
+-- with Messages, Weather and Discord gridded behind it. A double-click lifts the cover for
+-- 10 minutes, then it comes back (until 23:00). `offhours off` ends it for the night.
 -- Loaded on demand by bin/offhours via `hs -c dofile(...)`; init.lua stays untouched.
 local M = {}
+local SELF = "/Users/ejfox/.dotfiles/hammerspoon/offhours.lua"
 local FONT, BOLD = ".AppleSystemUIFont", ".AppleSystemUIFontBold"
 local GREY, DIM, FAINT = { white = 0.85 }, { white = 0.45 }, { white = 0.22 }
+local BREAK, LAST_HOUR = 600, 23
 
-function M.off()
+local function delete()
   for _, c in ipairs(_G.offhoursCov or {}) do c:delete() end
   _G.offhoursCov = nil
-  return "off"
+end
+
+-- final=true: done for tonight. Otherwise the cover returns after BREAK seconds.
+function M.off(final)
+  delete()
+  if _G.offhoursTimer then _G.offhoursTimer:stop() end
+  _G.offhoursTimer = nil
+  if final then return "off for tonight" end
+  local path = _G.offhoursPath
+  _G.offhoursTimer = hs.timer.doAfter(BREAK, function()
+    _G.offhoursTimer = nil
+    if tonumber(os.date("%H")) < LAST_HOUR then dofile(SELF).show(path) end
+  end)
+  return "off for 10 minutes"
 end
 
 local function text(t, size, color, font, x, y, w, h)
@@ -44,12 +61,12 @@ local function imac(p)
       text("OFF THE COMPUTER", small, DIM, FONT, pad, y - small * 2.4, w - 2 * pad, small * 1.6),
       text(p.headline, big, { white = 1 }, BOLD, pad, y, w - 2 * pad, big * 1.3),
       text(table.concat(p.steps, "\n"), mid, GREY, FONT, pad, y + big * 1.55, w - 2 * pad, mid * 5),
-      text("double-click to dismiss", math.floor(small * 0.6), FAINT, FONT, pad, h - pad * 0.6, w, small),
+      text("double-click for 10 minutes", math.floor(small * 0.6), FAINT, FONT, pad, h - pad * 0.6, w, small),
     }
   end
 end
 
--- Dell (portrait): the list, the robots, the midori rule.
+-- Dell (portrait): the list, mail from people, the robots, the rules.
 local function dell(p)
   return function(w, h)
     local pad = math.floor(w * 0.08)
@@ -63,25 +80,65 @@ local function dell(p)
       if #lines == 0 then lines = { empty } end
       local t = table.concat(lines, "\n")
       local n = select(2, t:gsub("\n", "")) + 1
-      local h2 = body * 1.35 * n
-      els[#els + 1] = text(t, body, GREY, FONT, pad, y, w - 2 * pad, h2 + body * 4)
-      y = y + h2 + body * 2.5
+      local tall = body * 1.35 * n
+      -- long robot lines wrap; leave room for it
+      local perLine = math.floor((w - 2 * pad) / (body * 0.42))
+      for _, l in ipairs(lines) do tall = tall + body * 1.35 * math.floor(#l / perLine) end
+      els[#els + 1] = text(t, body, GREY, FONT, pad, y, w - 2 * pad, tall + body)
+      y = y + tall + body * 2
     end
     local things = {}
     for _, t in ipairs(p.things or {}) do things[#things + 1] = "○  " .. t end
-    els[#els + 1] = text(os.date("%A, %B ") .. tonumber(os.date("%d")), head, DIM, FONT, pad, y - head * 2.6, w - 2 * pad, head * 1.8)
+    local mail = {}
+    if type(p.mail) == "number" then
+      mail = { p.mail == 0 and "Nothing from people." or
+        (p.mail .. " unread from " .. (p.mail == 1 and "a person" or "people") .. ". Reply in Mail, then come back.") }
+    end
+    els[#els + 1] = text(os.date("%A, %B ") .. tonumber(os.date("%d")), head, DIM, FONT, pad, y - head * 2.6,
+      w - 2 * pad, head * 1.8)
     section("THINGS, TODAY", things, "Nothing. Good.")
+    if #mail > 0 then section("MAIL", mail, "") end
     section("THE ROBOTS HAVE IT", p.robots or {}, "Nothing running. Nothing to check.")
-    els[#els + 1] = text("Just one more thing? Write the next step in the midori,\ndraw an arrow, leave it for tomorrow.",
-      head * 1.2, DIM, FONT, pad, h - pad - head * 5, w - 2 * pad, head * 4)
-    els[#els + 1] = text("double-click to dismiss", math.floor(head * 0.7), FAINT, FONT, pad, h - pad * 0.6, w, head)
+    els[#els + 1] = text("Behind this: Messages, Weather, Discord. Reply to a person;\nthe cover comes back in 10 minutes."
+      .. "\nJust one more thing? Next step in the midori, arrow, tomorrow.",
+      head * 1.2, DIM, FONT, pad, h - pad - head * 6.5, w - 2 * pad, head * 5.5)
+    els[#els + 1] = text("double-click for 10 minutes", math.floor(head * 0.7), FAINT, FONT, pad, h - pad * 0.6, w, head)
     return els
   end
 end
 
+-- Messages on top, Weather in the middle, Discord below, on the Dell, behind the cover.
+function M.arrange()
+  local dellScreen
+  for _, s in ipairs(hs.screen.allScreens()) do
+    local f = s:frame()
+    if f.h > f.w then dellScreen = s end
+  end
+  if not dellScreen then return "no portrait screen" end
+  local f = dellScreen:frame()
+  local slots = {
+    -- Weather won't go shorter than about 640 px, so it gets 26%
+    Messages = { 0, 0.38 },
+    Weather = { 0.38, 0.26 },
+    Discord = { 0.64, 0.36 },
+  }
+  local placed = {}
+  for name, s in pairs(slots) do
+    local app = hs.application.get(name)
+    local win = app and app:mainWindow()
+    if win then
+      win:setFrame({ x = f.x, y = f.y + f.h * s[1], w = f.w, h = f.h * s[2] }, 0)
+      placed[#placed + 1] = name
+    end
+  end
+  return "arranged: " .. table.concat(placed, ", ")
+end
+
 function M.show(path)
-  M.off()
-  _G.offhoursCov = {}
+  delete()
+  if _G.offhoursTimer then _G.offhoursTimer:stop() end
+  _G.offhoursTimer = nil
+  _G.offhoursCov, _G.offhoursPath = {}, path
   local p = hs.json.read(path)
   if not p then return "no pick at " .. path end
   local shown = 0
@@ -90,6 +147,8 @@ function M.show(path)
     if f.h > f.w then cover(s, dell(p)) else cover(s, imac(p)) end
     shown = shown + 1
   end
+  -- apps opened with `open -g` take a few seconds to make their windows
+  hs.timer.doAfter(6, function() M.arrange() end)
   return shown .. " screens: " .. p.headline
 end
 

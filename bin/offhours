@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """offhours: cover both Mac screens at 5 pm with what to do off the computer.
 
-  offhours          pick tonight's thing and show it
-  offhours show     re-show tonight's pick
-  offhours pick     print the pick, show nothing
-  offhours off      take the cover down (double-click on a screen does too)
+  offhours                 pick tonight's thing and show it
+  offhours show            re-show tonight's pick
+  offhours pick            print the pick, show nothing
+  offhours off             done for tonight: cover down, no re-cover
+  offhours computah on|off the opt-in PC treat (an invitation to play on the 4K)
 
-The iMac gets the one thing; the Dell gets Things Today plus what the robots are doing.
+The iMac gets the one thing; the Dell gets Things Today, unread mail from people and what
+the robots are doing, with Messages, Weather and Discord gridded behind it. A double-click
+lifts the cover for 10 minutes, then it comes back (until 23:00).
 The pick comes from headless Claude reading the private vault note (EJ's memo plus Context)
 and falls back to the memo's default. Runs daily at 17:00 via com.ejfox.offhours.
 """
@@ -24,6 +27,9 @@ HISTORY = f'{STATE}/history.jsonl'
 LUA = f'{HOME}/.dotfiles/hammerspoon/offhours.lua'
 CLAUDE = f'{HOME}/.claude/local/claude'
 HS = '/usr/local/bin/hs'
+
+BEHIND = ['Messages', 'Weather', 'Discord']
+GAME = ('Uncrashed', 1682970)  # the PC treat's game: (name, Steam app id)
 
 FALLBACK = {
     'headline': 'Kettle on.',
@@ -106,12 +112,65 @@ def pick():
         print(f'pick failed, using default: {e}', file=sys.stderr)
     out = out or dict(FALLBACK)
     out['things'] = things
+    out['mail'] = mail_from_people()
     out['date'] = now.strftime('%Y-%m-%d')
     with open(TONIGHT, 'w') as f:
         json.dump(out, f, indent=1)
     with open(HISTORY, 'a') as f:
         f.write(json.dumps({'date': out['date'], 'headline': out['headline']}) + '\n')
     return out
+
+
+def mail_from_people():
+    """Unread mail from real people in the last 2 days, from Mail's own index (primary, not automated)."""
+    import sqlite3
+    db = f'{HOME}/Library/Mail/V10/MailData/Envelope Index'
+    try:
+        con = sqlite3.connect(f'file:{db}?mode=ro', uri=True, timeout=5)
+        n = con.execute(
+            "select count(*) from messages m join mailboxes b on b.ROWID=m.mailbox "
+            "left join message_global_data g on g.ROWID=m.global_message_id "
+            "where m.read=0 and m.deleted=0 and b.url like '%All%20Mail' "
+            "and m.date_received > strftime('%s','now','-2 days') "
+            "and g.model_category=0 and m.automated_conversation=0").fetchone()[0]
+        con.close()
+        return n
+    except Exception as e:
+        print(f'mail count unavailable: {e}', file=sys.stderr)
+        return None
+
+
+def open_behind():
+    # Messages, Weather and Discord go behind the Dell cover; -g keeps focus where it is.
+    for app in BEHIND:
+        sh(['open', '-g', '-a', app])
+
+
+def computah_treat(p):
+    """Opt-in (`offhours computah on`): an invitation to play on the PC's 4K. Never during a game or stream."""
+    if not os.path.exists(f'{STATE}/computah-on'):
+        return 'computah: off'
+    flags = sh(['ssh', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', 'computah',
+                r'if exist C:\dev\computah\farm\GAME_ON (echo GAME) & if exist C:\dev\computah\farm\STREAM_ON (echo STREAM)'])
+    if flags:
+        return f'computah: skipped ({flags.split()[0].lower()} on)'
+    # GPU jobs (renders, the editor, image/LLM servers) mean no game tonight
+    busy = bool(sh(['ssh', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', 'computah',
+                    'tasklist /nh | findstr /i "blender.exe UnrealEditor.exe sd-server.exe llama-server.exe"']))
+    game = GAME
+    if busy:
+        line, link = 'The robots have the GPU tonight.', ''
+    else:
+        line, link = f'Tonight: {game[0]}.', f'steam://rungameid/{game[1]}'
+    html = (f'<!doctype html><meta charset="utf-8"><title>offhours</title><style>html,body{{margin:0;height:100%;background:#000;'
+            f'color:#fff;font:600 7vw -apple-system,"Segoe UI",sans-serif}}a{{color:inherit;text-decoration:none;display:flex;'
+            f'height:100%;align-items:center;padding-left:8vw}}small{{display:block;font-weight:400;font-size:1.6vw;color:#555;'
+            f'margin-top:2vw}}</style><a href="{link or "#"}"><div>{line}'
+            f'<small>{"click to play" if link else "nothing to check, they will report in the morning"}</small></div></a>')
+    path = f'{STATE}/computah.html'
+    with open(path, 'w') as f:
+        f.write(html)
+    return 'computah: ' + (sh([f'{HOME}/.dotfiles/bin/computah', 'show', path], timeout=60) or 'no answer')
 
 
 def show():
@@ -124,15 +183,26 @@ def main():
     os.makedirs(STATE, exist_ok=True)
     cmd = sys.argv[1] if len(sys.argv) > 1 else 'run'
     if cmd == 'off':
-        print(sh([HS, '-c', f'return dofile("{LUA}").off()']))
+        # done for tonight: cover down, no 10-minute re-cover
+        print(sh([HS, '-c', f'return dofile("{LUA}").off(true)']))
     elif cmd == 'show':
         show()
     elif cmd == 'pick':
         print(json.dumps(pick(), indent=1))
+    elif cmd == 'computah':
+        flag = f'{STATE}/computah-on'
+        if sys.argv[2:] == ['on']:
+            open(flag, 'w').close()
+        elif sys.argv[2:] == ['off']:
+            if os.path.exists(flag):
+                os.remove(flag)
+        print('computah treat ' + ('on' if os.path.exists(flag) else 'off'))
     elif cmd == 'run':
         p = pick()
         print(p['headline'])
+        open_behind()
         show()
+        print(computah_treat(p))
     else:
         print(__doc__)
 
