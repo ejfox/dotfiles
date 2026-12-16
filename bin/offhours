@@ -60,7 +60,10 @@ Don't repeat any of these recent picks: {recent}.
 Things Today (for awareness only, never turn a computer task into tonight's pick): {things}.
 Robot queue right now (raw): {queue}
 For "robots", write at most 3 short plain lines saying what the robots are working on, so he
-doesn't need to check (e.g. "Astra is rebuilding the desk twin"). Empty list if nothing runs.
+doesn't need to check (e.g. "Astra is rebuilding the desk twin"). codex.exe processes are agents
+working even when the queue shows nothing running; several of them mean a team is at work.
+Say what is working and what runs next; never lead with "nothing is running" when any agent
+process is alive. Don't mention the queue's gate or off switch. Empty list only if truly idle.
 
 --- NOTE ---
 {note}
@@ -93,6 +96,15 @@ def pick():
     now = dt.datetime.now()
     things = things_today()
     queue = sh([f'{HOME}/.dotfiles/bin/computah', 'codex'], timeout=20).splitlines()[:1]
+    # Agent teams often run outside the queue, so count what is really working on the PC
+    procs = sh(['ssh', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', 'computah',
+                'tasklist /nh | findstr /i "codex.exe UnrealEditor.exe blender.exe sd-server.exe"'])
+    counts = {}
+    for l in procs.splitlines():
+        if l.strip():
+            counts[l.split()[0]] = counts.get(l.split()[0], 0) + 1
+    if queue:
+        queue[0] += ' | processes on the PC right now: ' + (', '.join(f'{k} x{v}' for k, v in counts.items()) or 'none')
     try:
         note = open(NOTE).read()
     except OSError:
@@ -165,12 +177,12 @@ def computah_treat(p):
     html = (f'<!doctype html><meta charset="utf-8"><title>offhours</title><style>html,body{{margin:0;height:100%;background:#000;'
             f'color:#fff;font:600 7vw -apple-system,"Segoe UI",sans-serif}}a{{color:inherit;text-decoration:none;display:flex;'
             f'height:100%;align-items:center;padding-left:8vw}}small{{display:block;font-weight:400;font-size:1.6vw;color:#555;'
-            f'margin-top:2vw}}</style><a href="{link or "#"}"><div>{line}'
+            f'margin-top:2vw}}</style><a target="_top" href="{link or "#"}"><div>{line}'
             f'<small>{"click to play" if link else "nothing to check, they will report in the morning"}</small></div></a>')
     path = f'{STATE}/computah.html'
     with open(path, 'w') as f:
         f.write(html)
-    return 'computah: ' + (sh([f'{HOME}/.dotfiles/bin/computah', 'show', path], timeout=60) or 'no answer')
+    return 'computah: ' + (sh([f'{HOME}/.dotfiles/bin/computah', 'show', '--full', path], timeout=90) or 'no answer')
 
 
 def show():

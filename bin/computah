@@ -2484,6 +2484,17 @@ PYEOF
       rssh "echo x> C:\\dev\\computah\\show\\clear.txt" >/dev/null 2>&1
     else
       shift
+      # --full: clear the screen, then the one item fills the whole 4K (offhours)
+      if [ "$1" = --full ]; then
+        shift
+        rssh "echo x> C:\\dev\\computah\\show\\clear.txt" >/dev/null 2>&1
+        ps0="$(mktemp)"; awk '{printf "%s\r\n", $0}' "$(dirname "${BASH_SOURCE[0]}")/../computah/show.ps1" > "$ps0"
+        scp -q "$ps0" "$REMOTE_USER@$h:$SHOW/run.ps1"; rm -f "$ps0"
+        rssh "schtasks /run /tn show-run >nul" >/dev/null 2>&1; sleep 4
+        rssh "if not exist C:\\dev\\computah\\show\\items mkdir C:\\dev\\computah\\show\\items & echo x> C:\\dev\\computah\\show\\full.txt" >/dev/null 2>&1
+      else
+        rssh "del C:\\dev\\computah\\show\\full.txt 2>nul" >/dev/null 2>&1
+      fi
       tmp=$(mktemp -d)
       esc() { python3 -c 'import html,sys; print(html.escape(sys.argv[1], quote=True))' "$1"; }
       for item in "$@"; do

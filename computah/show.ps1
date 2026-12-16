@@ -56,6 +56,7 @@ function Close-All {
 if (Test-Path "$root\clear.txt") {
   Close-All
   Remove-Item -Force "$root\clear.txt", $order
+  Remove-Item -Force "$root\full.txt" -ErrorAction SilentlyContinue
   Get-ChildItem $items -File | Remove-Item -Force
   "cleared" | Set-Content -Encoding ascii $log
   exit
@@ -124,6 +125,8 @@ if ($n -gt 0) {
   $wa = ([System.Windows.Forms.Screen]::PrimaryScreen).WorkingArea
   # PowerShell's switch runs EVERY matching clause, hence the breaks
   switch ($n) { {$_ -le 2} {$c=2;$r=1; break} {$_ -le 4} {$c=2;$r=2; break} {$_ -le 6} {$c=3;$r=2; break} default {$c=3;$r=[math]::Ceiling($n/3)} }
+  # `computah show --full` (full.txt): a lone item fills the whole screen (offhours' evening page)
+  if ($n -eq 1 -and (Test-Path "$root\full.txt")) { $c = 1; $r = 1 }
   $cw = [int]($wa.Width / $c); $rh = [int]($wa.Height / $r)
   # A fresh Edge --app window re-applies its own size a moment after it appears, which
   # undoes an early placement. So place, wait, read the real rect back, and repeat
