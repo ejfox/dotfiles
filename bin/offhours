@@ -104,8 +104,17 @@ def pick():
     for l in procs.splitlines():
         if l.strip():
             counts[l.split()[0]] = counts.get(l.split()[0], 0) + 1
-    if queue:
-        queue[0] += ' | processes on the PC right now: ' + (', '.join(f'{k} x{v}' for k, v in counts.items()) or 'none')
+    try:
+        q = json.loads(queue[0])
+    except Exception:
+        q = {}
+    facts = [
+        'QUEUE JOB WORKING NOW: ' + (q.get('running') or 'none'),
+        f'AGENT PROCESSES ON THE PC (a team working outside the queue): codex.exe x{counts.get("codex.exe", 0)}',
+        'OTHER GPU WORK: ' + (', '.join(f'{k} x{v}' for k, v in counts.items() if k != 'codex.exe') or 'none'),
+        'WAITING, NOT STARTED: ' + (', '.join(q.get('queue', [])) or 'none'),
+    ]
+    queue = [' / '.join(facts)]
     try:
         note = open(NOTE).read()
     except OSError:
