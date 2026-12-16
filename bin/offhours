@@ -1,0 +1,141 @@
+#!/usr/bin/env python3
+"""offhours: cover both Mac screens at 5 pm with what to do off the computer.
+
+  offhours          pick tonight's thing and show it
+  offhours show     re-show tonight's pick
+  offhours pick     print the pick, show nothing
+  offhours off      take the cover down (double-click on a screen does too)
+
+The iMac gets the one thing; the Dell gets Things Today plus what the robots are doing.
+The pick comes from headless Claude reading the private vault note (EJ's memo plus Context)
+and falls back to the memo's default. Runs daily at 17:00 via com.ejfox.offhours.
+"""
+import datetime as dt
+import json
+import os
+import subprocess
+import sys
+
+HOME = os.path.expanduser('~')
+NOTE = f'{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/agent-vault/projects/2026-12-16-offhours.md'
+STATE = f'{HOME}/.local/state/offhours'
+TONIGHT = f'{STATE}/tonight.json'
+HISTORY = f'{STATE}/history.jsonl'
+LUA = f'{HOME}/.dotfiles/hammerspoon/offhours.lua'
+CLAUDE = f'{HOME}/.claude/local/claude'
+HS = '/usr/local/bin/hs'
+
+FALLBACK = {
+    'headline': 'Kettle on.',
+    'steps': ['Fill the kettle and switch it on.', 'Go pick out a record while it heats.'],
+    'robots': [],
+}
+
+SCHEMA = {
+    'type': 'object',
+    'properties': {
+        'headline': {'type': 'string', 'description': 'Two to four words, imperative, ends with a period.'},
+        'steps': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1, 'maxItems': 3,
+                  'description': 'First moves with the hands, one short sentence each.'},
+        'robots': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 3,
+                   'description': 'Plain lines on what the robots are doing tonight, no job slugs.'},
+    },
+    'required': ['headline', 'steps', 'robots'],
+}
+
+PROMPT = """You are the robot guarding EJ's desk. It is {now}. He has called it for the night.
+Below is his memo (his own words) and a Context section other agents keep current.
+Pick ONE thing from the memo's menu for right now. Do not list options. Give a headline
+of two to four words and one to three first moves he can do with his hands, in his plain
+lowercase-friendly voice (sentence case is fine), no exclamation marks, no emoji.
+Respect the memo: daylight jobs only in daylight (it is dark by 4:45 pm in December in New York),
+nothing that needs the work computer or the phone, no chores as a toll before fun, no rat cabinets.
+Don't repeat any of these recent picks: {recent}.
+Things Today (for awareness only, never turn a computer task into tonight's pick): {things}.
+Robot queue right now (raw): {queue}
+For "robots", write at most 3 short plain lines saying what the robots are working on, so he
+doesn't need to check (e.g. "Astra is rebuilding the desk twin"). Empty list if nothing runs.
+
+--- NOTE ---
+{note}
+"""
+
+
+def sh(cmd, timeout=30):
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL)
+        return r.stdout.strip()
+    except Exception:
+        return ''
+
+
+def things_today():
+    out = sh(['osascript', '-e', 'set o to ""\ntell application "Things3" to repeat with t in to dos of list "Today"\n'
+              'set o to o & name of t & linefeed\nend repeat\nreturn o'])
+    return [l for l in out.splitlines() if l.strip()]
+
+
+def recent_picks(n=7):
+    try:
+        with open(HISTORY) as f:
+            return [json.loads(l)['headline'] for l in f.readlines()[-n:]]
+    except Exception:
+        return []
+
+
+def pick():
+    now = dt.datetime.now()
+    things = things_today()
+    queue = sh([f'{HOME}/.dotfiles/bin/computah', 'codex'], timeout=20).splitlines()[:1]
+    try:
+        note = open(NOTE).read()
+    except OSError:
+        note = '(vault note missing; use the default)'
+    prompt = PROMPT.format(now=now.strftime('%A %Y-%m-%d %H:%M'), recent=recent_picks() or 'none',
+                           things=things or 'empty', queue=queue[0] if queue else 'unknown', note=note)
+    out = None
+    try:
+        r = subprocess.run([CLAUDE, '-p', prompt, '--model', 'sonnet', '--output-format', 'json',
+                            '--json-schema', json.dumps(SCHEMA), '--max-budget-usd', '0.30', '--no-session-persistence'],
+                           cwd=STATE, capture_output=True, text=True, timeout=240, stdin=subprocess.DEVNULL)
+        env = json.loads(r.stdout)
+        out = env.get('structured_output') or json.loads(env.get('result') or '{}')
+        if not out.get('headline') or not out.get('steps'):
+            out = None
+    except Exception as e:
+        print(f'pick failed, using default: {e}', file=sys.stderr)
+    out = out or dict(FALLBACK)
+    out['things'] = things
+    out['date'] = now.strftime('%Y-%m-%d')
+    with open(TONIGHT, 'w') as f:
+        json.dump(out, f, indent=1)
+    with open(HISTORY, 'a') as f:
+        f.write(json.dumps({'date': out['date'], 'headline': out['headline']}) + '\n')
+    return out
+
+
+def show():
+    lua = (f'local ok, r = pcall(function() return dofile("{LUA}").show("{TONIGHT}") end) '
+           'return ok and r or ("error: " .. tostring(r))')
+    print(sh([HS, '-c', lua]) or 'hammerspoon did not answer')
+
+
+def main():
+    os.makedirs(STATE, exist_ok=True)
+    cmd = sys.argv[1] if len(sys.argv) > 1 else 'run'
+    if cmd == 'off':
+        print(sh([HS, '-c', f'return dofile("{LUA}").off()']))
+    elif cmd == 'show':
+        show()
+    elif cmd == 'pick':
+        print(json.dumps(pick(), indent=1))
+    elif cmd == 'run':
+        p = pick()
+        print(p['headline'])
+        show()
+    else:
+        print(__doc__)
+
+
+if __name__ == '__main__':
+    main()
