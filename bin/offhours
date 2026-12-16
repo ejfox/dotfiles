@@ -62,6 +62,7 @@ Robot queue right now (raw): {queue}
 For "robots", write at most 3 short plain lines saying what the robots are working on, so he
 doesn't need to check (e.g. "Astra is rebuilding the desk twin"). codex.exe processes are agents
 working even when the queue shows nothing running; several of them mean a team is at work.
+Jobs listed under "queue" are waiting, not working: only "running" and the processes are at work.
 Say what is working and what runs next; never lead with "nothing is running" when any agent
 process is alive. Don't mention the queue's gate or off switch. Empty list only if truly idle.
 
