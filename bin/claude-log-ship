@@ -26,11 +26,12 @@ VPS="${CLAUDE_LOG_VPS:-vps}"
 HOSTLABEL="$(scutil --get LocalHostName 2>/dev/null || hostname -s)"
 mkdir -p "$STATE_DIR"
 
-# Storm guard (2026-12-15): this runs on every Stop in every session. When
-# Loki stopped answering (~12-08), each run left up to 7 ssh+curl sessions
-# hanging on the VPS forever (plus a D-state ps from the MOTD per login);
-# hundreds piled up and took the box down. So: one run at a time, hard
-# timeouts, stop at the first failure, and back off 10 min after one.
+# Storm guard (2026-12-15): this runs on every Stop in every session. Once
+# the VPS was already stalled (12-13, 12-15; trigger was VPS-side, not this),
+# each run left up to 7 ssh+curl sessions hanging there forever (plus a
+# D-state ps from the MOTD per login), which kept the box from recovering.
+# So: one run at a time, hard timeouts, stop at the first failure, and back
+# off 10 min after one.
 LOCK="$STATE_DIR/lock"
 FAILED_AT="$STATE_DIR/last-failure"
 TIMEOUT_BIN="$(command -v gtimeout || command -v timeout || echo /opt/homebrew/bin/timeout)"
