@@ -8,6 +8,7 @@ local SELF = "/Users/ejfox/.dotfiles/hammerspoon/offhours.lua"
 local FONT, BOLD = ".AppleSystemUIFont", ".AppleSystemUIFontBold"
 local GREY, DIM, FAINT = { white = 0.85 }, { white = 0.45 }, { white = 0.22 }
 local BREAK, LAST_HOUR = 600, 23
+local MAX_THINGS = 8 -- a longer Today list would run into the footer
 
 local function delete()
   for _, c in ipairs(_G.offhoursCov or {}) do c:delete() end
@@ -70,7 +71,7 @@ local function imac(p)
   end
 end
 
--- Dell (portrait): the list, mail from people, the robots, the rules.
+-- Dell (portrait): the list, mail from people, the robots, the midori rule.
 local function dell(p)
   return function(w, h)
     local pad = math.floor(w * 0.08)
@@ -91,21 +92,32 @@ local function dell(p)
       els[#els + 1] = text(t, body, GREY, FONT, pad, y, w - 2 * pad, tall + body)
       y = y + tall + body * 2
     end
-    local things = {}
-    for _, t in ipairs(p.things or {}) do things[#things + 1] = "○  " .. t end
-    local mail = {}
-    if type(p.mail) == "number" then
-      mail = { p.mail == 0 and "Nothing from people." or
-        (p.mail .. " unread from " .. (p.mail == 1 and "a person" or "people") .. ". Reply in Mail, then come back.") }
-    end
     els[#els + 1] = text(os.date("%A, %B ") .. tonumber(os.date("%d")), head, DIM, FONT, pad, y - head * 2.6,
       w - 2 * pad, head * 1.8)
-    section("THINGS, TODAY", things, "Nothing. Good.")
-    if #mail > 0 then section("MAIL", mail, "") end
-    section("THE ROBOTS HAVE IT", p.robots or {}, "Nothing running. Nothing to check.")
-    els[#els + 1] = text("Behind this: Messages, Weather, Discord. Reply to a person;\nthe cover comes back in 10 minutes."
+    -- A section whose data couldn't be read is left out; an empty one says so.
+    if type(p.things) == "table" then
+      local things = {}
+      for i, t in ipairs(p.things) do
+        if i > MAX_THINGS then
+          things[#things + 1] = "+ " .. (#p.things - MAX_THINGS) .. " more"
+          break
+        end
+        things[#things + 1] = "○  " .. t
+      end
+      section("THINGS, TODAY", things, "Nothing. Good.")
+    end
+    if type(p.mail) == "number" then
+      local mail = "Nothing from people."
+      if p.mail == 1 then mail = "1 unread from a person." end
+      if p.mail > 1 then mail = p.mail .. " unread from people." end
+      section("MAIL", { mail })
+    end
+    if type(p.robots) == "table" then
+      section("THE ROBOTS HAVE IT", p.robots, "Nothing running. Nothing to check.")
+    end
+    els[#els + 1] = text("Behind this: Messages, Weather, Discord."
       .. "\nJust one more thing? Next step in the midori, arrow, tomorrow.",
-      head * 1.2, DIM, FONT, pad, h - pad - head * 6.5, w - 2 * pad, head * 5.5)
+      head * 1.2, DIM, FONT, pad, h - pad - head * 4.6, w - 2 * pad, head * 3.8)
     els[#els + 1] = text("double-click for 10 minutes", math.floor(head * 0.7), FAINT, FONT, pad, h - pad * 0.6, w, head)
     return els
   end

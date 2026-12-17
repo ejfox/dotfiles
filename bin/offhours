@@ -6,10 +6,12 @@
   offhours pick            print the pick, show nothing
   offhours off             done for tonight: cover down, no re-cover
   offhours off --hard      same, and if Hammerspoon hangs, kill and relaunch it
+  offhours computah on|off the opt-in PC treat (an invitation to play on the 4K)
+  offhours lights on|off   opt-in: the room lights follow the pick
+  offhours lights          print what the lights would do tonight, send nothing
 Failsafes: ⌃⌥⌘O ends it for the night; the cover never outlives 23:00; the phone's
 lights-out page (tailnet :4170) has a "screens back" button; from the laptop,
 `ssh imacpro ~/.dotfiles/bin/offhours off --hard`.
-  offhours computah on|off the opt-in PC treat (an invitation to play on the 4K)
 
 The iMac gets the one thing; the Dell gets Things Today, unread mail from people and what
 the robots are doing, with Messages, Weather and Discord gridded behind it. A double-click
@@ -19,10 +21,16 @@ and falls back to the memo's default. Runs daily at 17:00 via com.ejfox.offhours
 """
 import datetime as dt
 import glob
+import html
 import json
 import os
+import re
+import sqlite3
+import ssl
 import subprocess
 import sys
+import time
+import urllib.request
 
 HOME = os.path.expanduser('~')
 NOTE = f'{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/agent-vault/projects/2026-12-16-offhours.md'
@@ -31,7 +39,9 @@ TONIGHT = f'{STATE}/tonight.json'
 HISTORY = f'{STATE}/history.jsonl'
 LUA = f'{HOME}/.dotfiles/hammerspoon/offhours.lua'
 CLAUDE = f'{HOME}/.claude/local/claude'
+COMPUTAH = f'{HOME}/.dotfiles/bin/computah'
 HS = '/usr/local/bin/hs'
+LABEL = 'com.ejfox.offhours'
 
 VAULT = f'{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/ejfox'
 MASTODON = 'ejfox'
@@ -39,10 +49,21 @@ MODEL = 'fable'
 BEHIND = ['Messages', 'Weather', 'Discord']
 GAME = ('Uncrashed', 1682970)  # the PC treat's game: (name, Steam app id)
 
+# Lights (opt-in). The pick names a room and that room gets its scene; the desk goes down.
+# These three rooms are the only ones ever touched. Each scene must exist IN that room on the
+# bridge (checked 2026-12-16: Kitchen has only Concentrate; Living room has Sundown, Rolling hills).
+ROOMS = {
+    'kitchen': ('Kitchen', 'Concentrate'),
+    'office': ('Office', 'OBS Neutral Bright'),  # the electronics bench needs real light
+    'living room': ('Living room', 'Sundown'),
+}
+DESK_DIM = 15  # percent, for the Office when the pick is somewhere else
+ON_AIR = f'{HOME}/.cache/office-lights/before.json'  # office-lights has a camera look up
+
 FALLBACK = {
     'headline': 'Kettle on.',
     'steps': ['Fill the kettle and switch it on.', 'Go pick out a record while it heats.'],
-    'robots': [],
+    'room': 'kitchen',
 }
 
 SCHEMA = {
@@ -50,36 +71,42 @@ SCHEMA = {
     'properties': {
         'headline': {'type': 'string', 'description': 'Two to four words, imperative, ends with a period.'},
         'steps': {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1, 'maxItems': 3,
-                  'description': 'First moves with the hands, one short sentence each.'},
+                  'description': 'First moves with the hands, in order, one short sentence each.'},
+        'room': {'type': 'string', 'enum': list(ROOMS) + ['none'],
+                 'description': 'Where the first move happens. office is the electronics bench. '
+                                'none for outdoors, the basement, or when the memo does not say where.'},
         'robots': {'type': 'array', 'items': {'type': 'string'}, 'maxItems': 3,
                    'description': 'Plain lines on what the robots are doing tonight, no job slugs.'},
     },
-    'required': ['headline', 'steps', 'robots'],
+    'required': ['headline', 'steps', 'room', 'robots'],
 }
 
-PROMPT = """You are the robot guarding EJ's desk. It is {now}. He has called it for the night.
-Below is his memo (his own words) and a Context section other agents keep current.
-Pick ONE thing from the memo's menu for right now. Do not list options. Give a headline
-of two to four words and one to three first moves he can do with his hands, in his plain
-lowercase-friendly voice (sentence case is fine), no exclamation marks, no emoji.
-Respect the memo: daylight jobs only in daylight (it is dark by 4:45 pm in December in New York),
-nothing that needs the work computer or the phone, no chores as a toll before fun, no rat cabinets.
-Don't repeat any of these recent picks: {recent}.
-Things Today (for awareness only, never turn a computer task into tonight's pick): {things}.
-Robot queue right now (raw): {queue}
-For "robots", write at most 3 short plain lines saying what the robots are working on, so he
-doesn't need to check (e.g. "Astra is rebuilding the desk twin"). codex.exe processes are agents
-working even when the queue shows nothing running; several of them mean a team is at work.
-Jobs listed under "queue" are waiting, not working: only "running" and the processes are at work.
-Say what is working and what runs next; never lead with "nothing is running" when any agent
-process is alive. Don't mention the queue's gate or off switch. Empty list only if truly idle.
+PROMPT = """It is {now}. EJ has called it for the night and his screens are about to be covered.
+Below are his memo (his own words) and Context lines other agents keep current.
+Pick ONE thing from the memo's menu for right now and give him the first move.
 
-Use what his day looked like (below: screen time, health, his own recent posts and notes) to read
-his state. A long screen day or a short night means something that makes the next ten minutes
-nicer. If his posts or notes mention something he's excited to make, try, cook or learn off the
-computer, lean toward that. Never name or mention any person, and never quote his notes back.
+The pick:
+- One thing. No options, no "or", no menu. The first step takes his hands and under a minute.
+- Context lines are newer than the memo and win over it.
+- Daylight jobs only in daylight (it is dark by 4:45 pm in December in New York).
+- Nothing that needs the work computer or the phone. No chores as a toll before fun. No rat cabinets.
+- Not one of the recent picks: {recent}.
+- His voice: plain, short, specific. Sentence case, no exclamation marks, no emoji.
+- Never name or mention a person, and never quote his notes back.
 
---- NOTE ---
+Read his state from his day (at the bottom). A heavy screen week or a short night means
+something that makes the next ten minutes nicer. If his posts or notes show something he is
+excited to make, try, cook or learn off the computer, lean toward that.
+Things Today, for awareness only (never turn a computer task into tonight's pick): {things}.
+
+The robots, so he has no reason to check. The facts: {robots}
+Write at most 3 short plain lines on what is working and what runs next (e.g. "Astra is
+rebuilding the desk twin"). codex.exe processes are agents at work even when no queue job is
+running; several mean a team. Waiting jobs are not working. Never lead with "nothing is running"
+while any agent process is alive. Don't mention the queue's gate or off switch. An empty list
+only if truly idle or the PC is unreachable.
+
+--- MEMO AND CONTEXT ---
 {note}
 
 --- HIS DAY ---
@@ -95,18 +122,42 @@ def sh(cmd, timeout=30):
         return ''
 
 
-def things_today():
-    out = sh(['osascript', '-e', 'set o to ""\ntell application "Things3" to repeat with t in to dos of list "Today"\n'
-              'set o to o & name of t & linefeed\nend repeat\nreturn o'])
-    return [l for l in out.splitlines() if l.strip()]
+def pc(cmd):
+    return sh(['ssh', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', 'computah', cmd])
 
 
-def recent_picks(n=7):
+def read(path):
     try:
-        with open(HISTORY) as f:
-            return [json.loads(l)['headline'] for l in f.readlines()[-n:]]
-    except Exception:
-        return []
+        with open(path, errors='replace') as f:
+            return f.read()
+    except OSError:
+        return ''
+
+
+def on_off(yes):
+    if yes:
+        return 'on'
+    return 'off'
+
+
+def things_today():
+    """Things Today, or None when Things can't be read (so the Dell doesn't claim an empty list)."""
+    out = sh(['osascript', '-e', 'set o to "ok" & linefeed\ntell application "Things3" to repeat with t in to dos of list "Today"\n'
+              'set o to o & name of t & linefeed\nend repeat\nreturn o'])
+    if not out.startswith('ok'):
+        print('things unavailable', file=sys.stderr)
+        return None
+    return [l for l in out.splitlines()[1:] if l.strip()]
+
+
+def history():
+    past = []
+    for l in read(HISTORY).splitlines():
+        try:
+            past.append(json.loads(l))
+        except ValueError:
+            pass
+    return past
 
 
 def fetch_json(url):
@@ -118,11 +169,16 @@ def fetch_json(url):
         return None
 
 
+def compact(x):
+    """Drop nulls and empties, so the model isn't handed a page of nothing."""
+    if not isinstance(x, dict):
+        return x
+    out = {k: compact(v) for k, v in x.items()}
+    return {k: v for k, v in out.items() if v not in (None, {}, [])}
+
+
 def about_today():
-    """What EJ's day looked like: screen time, health, recent posts, recent notes. Best effort."""
-    import html
-    import re
-    import time
+    """What EJ's day looked like: screen time, body, recent posts, recent notes. Best effort."""
     parts = []
     stats = fetch_json('https://ejfox.com/api/stats') or {}
     rt = (stats.get('rescueTime') or {}).get('week') or {}
@@ -131,9 +187,11 @@ def about_today():
         acts = ', '.join(f"{a['name']} {a['time']['formatted']}" for a in (rt.get('activities') or [])[:8])
         parts.append(f"SCREEN TIME THIS WEEK (RescueTime): total {s.get('total', {}).get('formatted')}, "
                      f"distracting {s.get('distracting', {}).get('time', {}).get('formatted')}. Top: {acts}")
-    for k in ('today', 'health'):
-        if stats.get(k):
-            parts.append(f'{k.upper()} (ejfox.com stats): ' + json.dumps(stats[k])[:1200])
+    week = stats.get('week') or {}
+    body = compact({'today': stats.get('today'), 'now': stats.get('now'), 'health': stats.get('health'),
+                    'week': {'body': week.get('body'), 'senses': week.get('senses')}})
+    if body:
+        parts.append('BODY AND NOW (ejfox.com stats): ' + json.dumps(body)[:1200])
     acct = fetch_json(f'https://mastodon.social/api/v1/accounts/lookup?acct={MASTODON}')
     if acct:
         posts = fetch_json(f"https://mastodon.social/api/v1/accounts/{acct['id']}/statuses?limit=15&exclude_reblogs=true") or []
@@ -143,44 +201,60 @@ def about_today():
     weeks = sorted((f for f in glob.glob(f'{VAULT}/week-notes/**/*.md', recursive=True)
                     if not f.endswith('-raw.md')), key=os.path.getmtime)
     if weeks:
-        parts.append(f'HIS CURRENT WEEK NOTE ({os.path.basename(weeks[-1])}, end):\n' + open(weeks[-1]).read()[-3500:])
+        parts.append(f'HIS CURRENT WEEK NOTE ({os.path.basename(weeks[-1])}, end):\n' + read(weeks[-1])[-3500:])
     cutoff = time.time() - 2 * 86400
     recent = [f for f in glob.glob(f'{VAULT}/**/*.md', recursive=True)
               if os.path.getmtime(f) > cutoff and '/week-notes/' not in f and '/_archive/' not in f]
     for f in sorted(recent, key=os.path.getmtime)[-8:]:
-        parts.append(f'RECENT NOTE {os.path.relpath(f, VAULT)}:\n' + open(f).read()[:600])
+        text = re.sub(r'\A---\n.*?\n---\n', '', read(f), flags=re.S).strip()  # frontmatter says nothing about his day
+        parts.append(f'RECENT NOTE {os.path.relpath(f, VAULT)}:\n' + text[:600])
     return '\n\n'.join(parts)
 
 
-def pick():
-    now = dt.datetime.now()
-    things = things_today()
-    queue = sh([f'{HOME}/.dotfiles/bin/computah', 'codex'], timeout=20).splitlines()[:1]
+def memo_and_context():
+    """The note's Memo and Context sections. The build log below them is for agents, not for the pick."""
+    note = read(NOTE)
+    start = note.find('## Memo')
+    if start < 0:
+        return note or '(vault note missing; use the default)'
+    end = note.find('\n## 20', start)
+    if end < 0:
+        end = len(note)
+    return note[start:end]
+
+
+def robot_facts():
+    """Plain facts about the PC for the model to phrase, or None when the PC doesn't answer."""
     # Agent teams often run outside the queue, so count what is really working on the PC
-    procs = sh(['ssh', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', 'computah',
-                'tasklist /nh | findstr /i "codex.exe UnrealEditor.exe blender.exe sd-server.exe"'])
+    procs = pc('echo up & tasklist /nh | findstr /i "codex.exe UnrealEditor.exe blender.exe sd-server.exe"')
+    if not procs.startswith('up'):
+        return None
     counts = {}
-    for l in procs.splitlines():
+    for l in procs.splitlines()[1:]:
         if l.strip():
             counts[l.split()[0]] = counts.get(l.split()[0], 0) + 1
     try:
-        q = json.loads(queue[0])
+        q = json.loads(sh([COMPUTAH, 'codex'], timeout=20).splitlines()[0])
     except Exception:
         q = {}
-    facts = [
+    return ' / '.join([
         'QUEUE JOB WORKING NOW: ' + (q.get('running') or 'none'),
         f'AGENT PROCESSES ON THE PC (a team working outside the queue): codex.exe x{counts.get("codex.exe", 0)}',
         'OTHER GPU WORK: ' + (', '.join(f'{k} x{v}' for k, v in counts.items() if k != 'codex.exe') or 'none'),
         'WAITING, NOT STARTED: ' + (', '.join(q.get('queue', [])) or 'none'),
-    ]
-    queue = [' / '.join(facts)]
-    try:
-        note = open(NOTE).read()
-    except OSError:
-        note = '(vault note missing; use the default)'
-    prompt = PROMPT.format(now=now.strftime('%A %Y-%m-%d %H:%M'), recent=recent_picks() or 'none',
-                           things=things or 'empty', queue=queue[0] if queue else 'unknown', note=note,
-                           day=about_today() or '(unavailable)')
+    ])
+
+
+def pick():
+    now = dt.datetime.now()
+    today = now.strftime('%Y-%m-%d')
+    things = things_today()
+    facts = robot_facts()
+    past = history()
+    prompt = PROMPT.format(now=now.strftime('%A %Y-%m-%d %H:%M'),
+                           recent=[h['headline'] for h in past[-7:]] or 'none',
+                           things=things or 'empty or unavailable', robots=facts or 'PC unreachable.',
+                           note=memo_and_context(), day=about_today() or '(unavailable)')
     out = None
     try:
         r = subprocess.run([CLAUDE, '-p', prompt, '--model', MODEL, '--output-format', 'json',
@@ -189,26 +263,37 @@ def pick():
                             '--tools', '', '--strict-mcp-config',
                             '--json-schema', json.dumps(SCHEMA), '--max-budget-usd', '1.50', '--no-session-persistence'],
                            cwd=STATE, capture_output=True, text=True, timeout=240, stdin=subprocess.DEVNULL)
-        env = json.loads(r.stdout)
-        out = env.get('structured_output') or json.loads(env.get('result') or '{}')
-        if not out.get('headline') or not out.get('steps'):
+        try:
+            env = json.loads(r.stdout)
+            out = env.get('structured_output') or json.loads(env.get('result') or '{}')
+        except ValueError:
+            pass
+        if not out or not out.get('headline') or not out.get('steps'):
             out = None
+            # the log is the only place a failed 17:00 pick can be diagnosed
+            print(f'pick failed (exit {r.returncode}), using default: {(r.stderr or r.stdout)[-400:]}', file=sys.stderr)
     except Exception as e:
         print(f'pick failed, using default: {e}', file=sys.stderr)
-    out = out or dict(FALLBACK)
+    if out:
+        # one history line per night, so a re-pick replaces tonight's instead of stacking up
+        past = [h for h in past if h['date'] != today] + [{'date': today, 'headline': out['headline']}]
+        with open(HISTORY, 'w') as f:
+            f.write(''.join(json.dumps(h) + '\n' for h in past))
+    else:
+        out = dict(FALLBACK)
+    if facts is None:
+        out['robots'] = None  # unknown, not idle: the Dell leaves the section out
     out['things'] = things
     out['mail'] = mail_from_people()
-    out['date'] = now.strftime('%Y-%m-%d')
+    out['date'] = today
     with open(TONIGHT, 'w') as f:
         json.dump(out, f, indent=1)
-    with open(HISTORY, 'a') as f:
-        f.write(json.dumps({'date': out['date'], 'headline': out['headline']}) + '\n')
     return out
 
 
 def mail_from_people():
-    """Unread mail from real people in the last 2 days, from Mail's own index (primary, not automated)."""
-    import sqlite3
+    """Unread mail from real people in the last 2 days, from Mail's own index (primary, not automated).
+    None when the index can't be read (no Full Disk Access under launchd); the Dell then drops the section."""
     db = f'{HOME}/Library/Mail/V10/MailData/Envelope Index'
     try:
         con = sqlite3.connect(f'file:{db}?mode=ro', uri=True, timeout=5)
@@ -231,42 +316,122 @@ def open_behind():
         sh(['open', '-g', '-a', app])
 
 
-def computah_treat(p):
+def computah_treat():
     """Opt-in (`offhours computah on`): an invitation to play on the PC's 4K. Never during a game or stream."""
     if not os.path.exists(f'{STATE}/computah-on'):
         return 'computah: off'
-    flags = sh(['ssh', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', 'computah',
-                r'if exist C:\dev\computah\farm\GAME_ON (echo GAME) & if exist C:\dev\computah\farm\STREAM_ON (echo STREAM)'])
+    flags = pc(r'if exist C:\dev\computah\farm\GAME_ON (echo GAME) & if exist C:\dev\computah\farm\STREAM_ON (echo STREAM)')
     if flags:
         return f'computah: skipped ({flags.split()[0].lower()} on)'
     # GPU jobs (renders, the editor, image/LLM servers) mean no game tonight
-    busy = bool(sh(['ssh', '-o', 'ConnectTimeout=5', '-o', 'BatchMode=yes', 'computah',
-                    'tasklist /nh | findstr /i "blender.exe UnrealEditor.exe sd-server.exe llama-server.exe"']))
-    game = GAME
-    if busy:
-        line, link = 'The robots have the GPU tonight.', ''
+    if pc('tasklist /nh | findstr /i "blender.exe UnrealEditor.exe sd-server.exe llama-server.exe"'):
+        line, link, small = 'The robots have the GPU tonight.', '#', 'nothing to check, they will report in the morning'
     else:
-        line, link = f'Tonight: {game[0]}.', f'steam://rungameid/{game[1]}'
-    html = (f'<!doctype html><meta charset="utf-8"><title>offhours</title><style>html,body{{margin:0;height:100%;background:#000;'
+        line, link, small = f'Tonight: {GAME[0]}.', f'steam://rungameid/{GAME[1]}', 'click to play'
+    page = (f'<!doctype html><meta charset="utf-8"><title>offhours</title><style>html,body{{margin:0;height:100%;background:#000;'
             f'color:#fff;font:600 7vw -apple-system,"Segoe UI",sans-serif}}a{{color:inherit;text-decoration:none;display:flex;'
             f'height:100%;align-items:center;padding-left:8vw}}small{{display:block;font-weight:400;font-size:1.6vw;color:#555;'
-            f'margin-top:2vw}}</style><a target="_top" href="{link or "#"}"><div>{line}'
-            f'<small>{"click to play" if link else "nothing to check, they will report in the morning"}</small></div></a>')
+            f'margin-top:2vw}}</style><a target="_top" href="{link}"><div>{line}<small>{small}</small></div></a>')
     path = f'{STATE}/computah.html'
     with open(path, 'w') as f:
-        f.write(html)
-    return 'computah: ' + (sh([f'{HOME}/.dotfiles/bin/computah', 'show', '--full', path], timeout=90) or 'no answer')
+        f.write(page)
+    return 'computah: ' + (sh([COMPUTAH, 'show', '--full', path], timeout=90) or 'no answer')
+
+
+def lights_plan(p):
+    """Tonight's light moves as (room, verb, value). Decides only; nothing is sent."""
+    if os.path.exists(ON_AIR):
+        return []  # he's on camera: leave every light alone
+    plan = []
+    if p.get('room') != 'office':
+        plan.append(('Office', 'dim', DESK_DIM))
+    if p.get('room') in ROOMS:
+        room, scene = ROOMS[p['room']]
+        plan.append((room, 'scene', scene))
+    return plan
+
+
+def set_lights(plan):
+    """Send a plan to the Hue bridge and return what was done. Rooms match by exact name and a scene
+    only inside its own room, so no other room can change; anything that doesn't match is skipped."""
+    env = {}
+    for line in read(f'{HOME}/.env').splitlines():
+        k, _, v = line.strip().removeprefix('export ').partition('=')
+        env[k.strip()] = v.strip().strip('"\'')
+    ctx = ssl._create_unverified_context()  # the bridge's LAN cert is self-signed
+
+    def bridge(method, path, body=None):
+        data = None
+        if body:
+            data = json.dumps(body).encode()
+        req = urllib.request.Request(f"https://{env['HUE_BRIDGE_IP']}/clip/v2/resource/{path}", data=data, method=method,
+                                     headers={'hue-application-key': env['HUE_APP_KEY'], 'Content-Type': 'application/json'})
+        with urllib.request.urlopen(req, context=ctx, timeout=6) as r:
+            return json.load(r).get('data') or []
+
+    rooms = {r['metadata']['name']: r for r in bridge('GET', 'room')}
+    scenes = bridge('GET', 'scene')
+    done = []
+    for name, verb, value in plan:
+        room = rooms.get(name)
+        if not room:
+            done.append(f'{name}: no such room')
+            continue
+        if verb == 'dim':
+            # brightness only, never "on": lights that are off stay off
+            targets = [f"grouped_light/{s['rid']}" for s in room['services'] if s['rtype'] == 'grouped_light']
+            body = {'dimming': {'brightness': value}}
+        else:
+            targets = [f"scene/{s['id']}" for s in scenes
+                       if s['metadata']['name'] == value and s.get('group', {}).get('rid') == room['id']]
+            body = {'recall': {'action': 'active'}}
+        if not targets:
+            done.append(f'{name} {verb} {value}: no match')
+            continue
+        bridge('PUT', targets[0], body)
+        done.append(f'{name} {verb} {value}')
+    return done
+
+
+def lights(p):
+    """Opt-in (`offhours lights on`): desk lights down, the pick's room to its scene. Once, when the cover goes up."""
+    if not os.path.exists(f'{STATE}/lights-on'):
+        return 'lights: off'
+    plan = lights_plan(p)
+    if not plan:
+        return 'lights: skipped (on air)'
+    try:
+        return 'lights: ' + (', '.join(set_lights(plan)) or 'nothing matched')
+    except Exception as e:
+        return f'lights: failed ({type(e).__name__})'
 
 
 def show():
+    """Put the cover up. True when Hammerspoon says it did."""
     lua = (f'local ok, r = pcall(function() return dofile("{LUA}").show("{TONIGHT}") end) '
            'return ok and r or ("error: " .. tostring(r))')
-    print(sh([HS, '-c', lua]) or 'hammerspoon did not answer')
+    out = sh([HS, '-c', lua], timeout=15)
+    if not out:
+        # no answer usually means Hammerspoon isn't running: start it in the background and try once more
+        sh(['open', '-g', '-a', 'Hammerspoon'])
+        time.sleep(8)
+        out = sh([HS, '-c', lua], timeout=15)
+    print(out or 'hammerspoon did not answer')
+    return 'screens:' in out
+
+
+def toggle(name, args):
+    flag = f'{STATE}/{name}-on'
+    if args == ['on']:
+        open(flag, 'w').close()
+    elif args == ['off'] and os.path.exists(flag):
+        os.remove(flag)
+    return on_off(os.path.exists(flag))
 
 
 def main():
     os.makedirs(STATE, exist_ok=True)
-    cmd = sys.argv[1] if len(sys.argv) > 1 else 'run'
+    cmd = (sys.argv[1:] or ['run'])[0]
     if cmd == 'off':
         # done for tonight: cover down, no 10-minute re-cover
         out = sh([HS, '-c', f'return dofile("{LUA}").off(true)'], timeout=8)
@@ -281,19 +446,26 @@ def main():
     elif cmd == 'pick':
         print(json.dumps(pick(), indent=1))
     elif cmd == 'computah':
-        flag = f'{STATE}/computah-on'
-        if sys.argv[2:] == ['on']:
-            open(flag, 'w').close()
-        elif sys.argv[2:] == ['off']:
-            if os.path.exists(flag):
-                os.remove(flag)
-        print('computah treat ' + ('on' if os.path.exists(flag) else 'off'))
+        print('computah treat ' + toggle('computah', sys.argv[2:]))
+    elif cmd == 'lights':
+        print('lights ' + toggle('lights', sys.argv[2:]))
+        try:
+            plan = lights_plan(json.loads(read(TONIGHT) or '{}'))
+        except ValueError:
+            plan = []
+        for room, verb, value in plan:
+            print(f'  tonight: {room} {verb} {value}')
     elif cmd == 'run':
+        # launchd runs a missed 17:00 job when the Mac wakes; never cover the screens the next morning
+        if os.environ.get('XPC_SERVICE_NAME') == LABEL and not 17 <= dt.datetime.now().hour < 23:
+            print('woke outside 17:00-23:00, skipping')
+            return
         p = pick()
-        print(p['headline'])
+        print(p['date'], p['headline'])
         open_behind()
-        show()
-        print(computah_treat(p))
+        if show():
+            print(lights(p))
+        print(computah_treat())
     else:
         print(__doc__)
 
