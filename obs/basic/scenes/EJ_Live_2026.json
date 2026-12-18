@@ -1,7 +1,7 @@
 {
     "name": "EJ_Live_2026",
     "AuxAudioDevice1": {
-        "prev_ver": 537001986,
+        "prev_ver": 553648131,
         "name": "SM7dB",
         "uuid": "b2544c97-f82b-486b-93d3-11d58304847d",
         "id": "coreaudio_input_capture",
@@ -23,16 +23,19 @@
         "hotkeys": {
             "libobs.mute": [],
             "libobs.unmute": [],
+            "libobs.monitor-on": [],
+            "libobs.monitor-off": [],
             "libobs.push-to-mute": [],
             "libobs.push-to-talk": []
         },
         "deinterlace_mode": 0,
         "deinterlace_field_order": 0,
         "monitoring_type": 0,
+        "monitoring_enabled": false,
         "private_settings": {},
         "filters": [
             {
-                "prev_ver": 537001986,
+                "prev_ver": 553648131,
                 "name": "1 · Denoise",
                 "uuid": "1295be4e-3b1f-4456-8e98-27e869193420",
                 "id": "noise_suppress_filter",
@@ -55,10 +58,11 @@
                 "deinterlace_mode": 0,
                 "deinterlace_field_order": 0,
                 "monitoring_type": 0,
+                "monitoring_enabled": false,
                 "private_settings": {}
             },
             {
-                "prev_ver": 537001986,
+                "prev_ver": 553648131,
                 "name": "2 · Expander",
                 "uuid": "812c444b-f78b-47de-8e75-b2d2bdad4bf6",
                 "id": "expander_filter",
@@ -88,10 +92,11 @@
                 "deinterlace_mode": 0,
                 "deinterlace_field_order": 0,
                 "monitoring_type": 0,
+                "monitoring_enabled": false,
                 "private_settings": {}
             },
             {
-                "prev_ver": 537001986,
+                "prev_ver": 553648131,
                 "name": "3 · Gain",
                 "uuid": "06ba4e1b-ad26-4297-b30f-78eb4bd12918",
                 "id": "gain_filter",
@@ -114,10 +119,11 @@
                 "deinterlace_mode": 0,
                 "deinterlace_field_order": 0,
                 "monitoring_type": 0,
+                "monitoring_enabled": false,
                 "private_settings": {}
             },
             {
-                "prev_ver": 537001986,
+                "prev_ver": 553648131,
                 "name": "4 · EQ",
                 "uuid": "09f032a5-67d5-47dd-aa24-f1d32df97e35",
                 "id": "basic_eq_filter",
@@ -142,10 +148,11 @@
                 "deinterlace_mode": 0,
                 "deinterlace_field_order": 0,
                 "monitoring_type": 0,
+                "monitoring_enabled": false,
                 "private_settings": {}
             },
             {
-                "prev_ver": 537001986,
+                "prev_ver": 553648131,
                 "name": "5 · Compressor",
                 "uuid": "2f39fcd7-6ac1-4ea6-a69d-17e541fd21b6",
                 "id": "compressor_filter",
@@ -172,10 +179,11 @@
                 "deinterlace_mode": 0,
                 "deinterlace_field_order": 0,
                 "monitoring_type": 0,
+                "monitoring_enabled": false,
                 "private_settings": {}
             },
             {
-                "prev_ver": 537001986,
+                "prev_ver": 553648131,
                 "name": "6 · Limiter",
                 "uuid": "79c7a987-eb6b-48d7-abeb-558cb6957307",
                 "id": "limiter_filter",
@@ -199,10 +207,11 @@
                 "deinterlace_mode": 0,
                 "deinterlace_field_order": 0,
                 "monitoring_type": 0,
+                "monitoring_enabled": false,
                 "private_settings": {}
             },
             {
-                "prev_ver": 537001986,
+                "prev_ver": 553648131,
                 "name": "7 · Teleport → computah",
                 "uuid": "7cade957-54d7-45ae-a879-1299daf581ab",
                 "id": "teleport-audio-filter",
@@ -227,13 +236,14 @@
                 "deinterlace_mode": 0,
                 "deinterlace_field_order": 0,
                 "monitoring_type": 0,
+                "monitoring_enabled": false,
                 "private_settings": {}
             }
         ]
     },
     "sources": [
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "iPhone (USB)",
             "uuid": "e8916dd0-a337-4467-8d07-d781f6b011a7",
             "id": "ios-camera-source",
@@ -258,16 +268,19 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": []
             },
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {},
             "filters": [
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Color · On-Air LUT",
                     "uuid": "5f851717-e19c-4ce8-a76b-9f4c701ee07d",
                     "id": "clut_filter",
@@ -291,10 +304,11 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 },
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Globby Corners",
                     "uuid": "9bd12e72-9538-4114-873f-8b9011940524",
                     "id": "shader_filter",
@@ -318,10 +332,11 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 },
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Teleport → computah (cam)",
                     "uuid": "00d5a7fd-fc95-4932-acf2-e9283a2a1099",
                     "id": "teleport-video-filter",
@@ -347,10 +362,11 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 },
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Color · Neutral Skin",
                     "uuid": "3a5cf78f-944b-40a1-a59d-dc123e3c8bac",
                     "id": "color_filter",
@@ -375,12 +391,13 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 }
             ]
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Screen",
             "uuid": "d3011fc2-6969-4b48-8edf-b62c3bf9ca42",
             "id": "screen_capture",
@@ -406,16 +423,19 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": []
             },
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Starting Soon Text",
             "uuid": "760a8f66-6d47-4189-9b09-e83d6ebd3bec",
             "id": "text_ft2_source",
@@ -448,10 +468,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "BRB Text",
             "uuid": "3ba7c316-61e0-4456-a052-580b1718143e",
             "id": "text_ft2_source",
@@ -484,10 +505,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Overlay",
             "uuid": "327e12b4-a325-42f7-a706-217e5332523c",
             "id": "browser_source",
@@ -495,7 +517,7 @@
             "settings": {
                 "is_local_file": false,
                 "local_file": "/Users/ejfox/code/stream-overlays/overlay.html",
-                "url": "file:///Users/ejfox/code/stream-overlays/overlay.html?hide=top,bottom,objective",
+                "url": "http://localhost:7788/overlay.html?hide=top,bottom,objective",
                 "width": 1920,
                 "height": 1080,
                 "fps": 30,
@@ -520,6 +542,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -527,21 +551,22 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Chat",
             "uuid": "d0ecfa08-5ad7-4f17-9b5a-151d5a6a8c93",
             "id": "browser_source",
             "versioned_id": "browser_source",
             "settings": {
-                "is_local_file": true,
+                "is_local_file": false,
                 "local_file": "/Users/ejfox/code/stream-overlays/chat.html",
-                "url": "file:///Users/ejfox/code/stream-overlays/chat.html",
+                "url": "http://localhost:7788/chat.html",
                 "width": 400,
                 "height": 600,
-                "fps": 60,
+                "fps": 30,
                 "fps_custom": true,
                 "shutdown": false,
                 "restart_when_active": false,
@@ -563,6 +588,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -570,18 +597,19 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "CRT Look",
             "uuid": "b2223400-7e71-44d8-a493-40ef270b8d7e",
             "id": "browser_source",
             "versioned_id": "browser_source",
             "settings": {
-                "is_local_file": true,
+                "is_local_file": false,
                 "local_file": "/Users/ejfox/code/stream-overlays/crt-look.html",
-                "url": "file:///Users/ejfox/code/stream-overlays/crt-look.html",
+                "url": "http://localhost:7788/crt-look.html",
                 "width": 1920,
                 "height": 1080,
                 "fps": 30,
@@ -606,6 +634,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -613,18 +643,19 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "📐 Guide",
             "uuid": "debd6897-2c1c-4cf7-9214-b46e5fa7747f",
             "id": "browser_source",
             "versioned_id": "browser_source",
             "settings": {
-                "is_local_file": true,
+                "is_local_file": false,
                 "local_file": "/Users/ejfox/code/stream-overlays/guide.html",
-                "url": "file:///Users/ejfox/code/stream-overlays/guide.html",
+                "url": "http://localhost:7788/guide.html",
                 "width": 1920,
                 "height": 1080,
                 "fps": 30,
@@ -649,6 +680,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -656,10 +689,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "FaceTime Cam",
             "uuid": "eb79bd5f-abc9-4b8e-b89c-21eda1ba0dda",
             "id": "macos-avcapture",
@@ -683,16 +717,19 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": []
             },
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {},
             "filters": [
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Background Removal",
                     "uuid": "3aa7ccb3-c077-424c-b841-5a0996cfdd34",
                     "id": "background_removal",
@@ -726,12 +763,13 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 }
             ]
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Osmo Action B",
             "uuid": "77ea41b6-dd33-47d0-8212-1978d83082b6",
             "id": "macos-avcapture",
@@ -755,16 +793,19 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": []
             },
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "computah (Teleport)",
             "uuid": "04daaa7a-9ccc-4540-be54-a7a5caa8b636",
             "id": "teleport-source",
@@ -787,16 +828,19 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": []
             },
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Osmo Action A",
             "uuid": "f17cc988-7e78-42d3-842f-dac7bf24fa23",
             "id": "macos-avcapture",
@@ -819,23 +863,27 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": []
             },
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Chat (Vertical)",
             "uuid": "344e4dcc-b3b0-4093-b745-d0a5900981f9",
             "id": "browser_source",
             "versioned_id": "browser_source",
             "settings": {
-                "is_local_file": true,
+                "is_local_file": false,
                 "local_file": "/Users/ejfox/code/stream-overlays/chat-vertical.html",
+                "url": "http://localhost:7788/chat-vertical.html",
                 "width": 840,
                 "height": 420,
                 "fps": 30,
@@ -858,6 +906,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -865,17 +915,19 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Game (Vertical)",
             "uuid": "c85dfb8e-ddb1-4417-96ab-6c349fcd5c9b",
             "id": "browser_source",
             "versioned_id": "browser_source",
             "settings": {
-                "is_local_file": true,
+                "is_local_file": false,
                 "local_file": "/Users/ejfox/code/stream-overlays/game-vertical.html",
+                "url": "http://localhost:7788/game-vertical.html",
                 "width": 1080,
                 "height": 640,
                 "fps": 30,
@@ -897,6 +949,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -904,17 +958,19 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Starting Soon Type",
             "uuid": "7c2a63a2-663c-49b8-9361-21163fbac135",
             "id": "browser_source",
             "versioned_id": "browser_source",
             "settings": {
-                "is_local_file": true,
+                "is_local_file": false,
                 "local_file": "/Users/ejfox/code/stream-overlays/show-starting-soon.html",
+                "url": "http://localhost:7788/show-starting-soon.html",
                 "width": 1920,
                 "height": 1080,
                 "shutdown": true,
@@ -936,6 +992,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -943,17 +1001,19 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "BRB Type",
             "uuid": "76723981-214b-4189-987b-28de91e950aa",
             "id": "browser_source",
             "versioned_id": "browser_source",
             "settings": {
-                "is_local_file": true,
+                "is_local_file": false,
                 "local_file": "/Users/ejfox/code/stream-overlays/show-brb.html",
+                "url": "http://localhost:7788/show-brb.html",
                 "width": 1920,
                 "height": 1080,
                 "shutdown": true,
@@ -975,6 +1035,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -982,10 +1044,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Friends · Discord",
             "uuid": "b0333c9d-4f27-4e9a-88ea-ab60dd76f5ee",
             "id": "sck_audio_capture",
@@ -1008,26 +1071,29 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": []
             },
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Overlay · Top Bar",
             "uuid": "a869b938-c6c5-43d8-b5db-08e2f8195a8d",
             "id": "browser_source",
             "versioned_id": "browser_source",
             "settings": {
                 "is_local_file": false,
-                "url": "file:///Users/ejfox/code/stream-overlays/overlay.html?only=top",
+                "url": "http://localhost:7788/overlay.html?only=top",
                 "width": 1920,
                 "height": 1080,
-                "fps": 60,
+                "fps": 30,
                 "fps_custom": true,
                 "shutdown": true,
                 "restart_when_active": true,
@@ -1049,6 +1115,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -1056,17 +1124,18 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Overlay · Bottom Bar",
             "uuid": "4b420c59-3d4b-4d50-b2be-f36ba06e4d28",
             "id": "browser_source",
             "versioned_id": "browser_source",
             "settings": {
                 "is_local_file": false,
-                "url": "file:///Users/ejfox/code/stream-overlays/overlay.html?only=bottom",
+                "url": "http://localhost:7788/overlay.html?only=bottom",
                 "width": 1920,
                 "height": 1080,
                 "fps": 30,
@@ -1091,6 +1160,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -1098,17 +1169,18 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Overlay · Objective",
             "uuid": "a8593945-c71f-477e-b99a-d3de94a2131b",
             "id": "browser_source",
             "versioned_id": "browser_source",
             "settings": {
                 "is_local_file": false,
-                "url": "file:///Users/ejfox/code/stream-overlays/overlay.html?only=objective",
+                "url": "http://localhost:7788/overlay.html?only=objective",
                 "width": 1920,
                 "height": 1080,
                 "fps": 30,
@@ -1133,6 +1205,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -1140,10 +1214,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "iMac System Audio",
             "uuid": "6f024e40-94bf-48e8-8b15-fc451ce78b91",
             "id": "sck_audio_capture",
@@ -1165,16 +1240,19 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": []
             },
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {},
             "filters": [
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Gain +4",
                     "uuid": "97fb6bfd-1271-4b93-8c83-d3f3d63bb600",
                     "id": "gain_filter",
@@ -1197,10 +1275,11 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 },
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Broadcast Comp",
                     "uuid": "bdcd5e30-870c-4833-aed0-3b227414f556",
                     "id": "compressor_filter",
@@ -1228,10 +1307,11 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 },
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Duck Under Mic",
                     "uuid": "21077bd6-d791-43f9-a5b6-d114fd9596e6",
                     "id": "compressor_filter",
@@ -1259,10 +1339,11 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 },
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Limiter -1",
                     "uuid": "65c77761-28bd-4fe2-b531-cf7e9b53f185",
                     "id": "limiter_filter",
@@ -1286,12 +1367,13 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 }
             ]
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Guest · Discord Voices",
             "uuid": "6449445d-338d-4975-9c18-d8ee9fbfd18f",
             "id": "browser_source",
@@ -1317,6 +1399,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -1324,10 +1408,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Guests · On the Line",
             "uuid": "4bd1023f-8f60-4ca7-9ec9-03fe54cce828",
             "id": "browser_source",
@@ -1353,6 +1438,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -1360,16 +1447,17 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Dell Screen",
             "uuid": "a137b8ea-aa25-4f3e-b133-b20396b394d3",
             "id": "screen_capture",
             "versioned_id": "screen_capture",
             "settings": {
-                "display_uuid": "A78A5541-B066-71E1-E75B-F2664B73F000",
+                "display_uuid": "none",
                 "type": 0,
                 "show_cursor": true,
                 "hide_obs": true
@@ -1388,16 +1476,19 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": []
             },
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Desk Gutter",
             "uuid": "9ee1a1bd-8693-4293-b915-345d001944f1",
             "id": "color_source",
@@ -1422,10 +1513,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "computah Slate",
             "uuid": "7bf7b640-1d81-4906-a452-8338431f379d",
             "id": "color_source",
@@ -1450,10 +1542,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "computah Slate Text",
             "uuid": "f2446657-41da-4475-bdfa-ea5e55ca1a0e",
             "id": "text_ft2_source",
@@ -1484,10 +1577,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Tile Label · COMPUTAH",
             "uuid": "f9081e7b-57d1-4bed-beae-627384859b85",
             "id": "text_ft2_source",
@@ -1520,10 +1614,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Tile Label · IMAC",
             "uuid": "e30390d8-4356-4853-8e04-df77903382a4",
             "id": "text_ft2_source",
@@ -1556,10 +1651,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Tile Label · CAM · EJ",
             "uuid": "f2114a37-e5dd-413c-9d2e-2326fec53484",
             "id": "text_ft2_source",
@@ -1592,10 +1688,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Tile Label · DELL",
             "uuid": "14aeacfe-380d-47ce-a51d-e0e1b990c40e",
             "id": "text_ft2_source",
@@ -1628,10 +1725,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Desk Plate Photo",
             "uuid": "680519a0-a5c8-4049-8d58-08eab520ff67",
             "id": "image_source",
@@ -1654,10 +1752,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Phone Slate",
             "uuid": "acf5fcf5-7944-47ee-bce1-120cd85916f5",
             "id": "color_source",
@@ -1682,10 +1781,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Phone Slate Text",
             "uuid": "73f5b9ca-994c-45f3-931d-0280d445a6fb",
             "id": "text_ft2_source",
@@ -1717,10 +1817,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Tile Label · PHONE",
             "uuid": "a75d4e81-39c3-49e5-a7ca-93ea0d4f95de",
             "id": "text_ft2_source",
@@ -1752,10 +1853,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Phone · AirPlay",
             "uuid": "ef1d3abf-8987-4754-808a-90202b815d90",
             "id": "screen_capture",
@@ -1780,16 +1882,19 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": []
             },
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Keyviz · Stack",
             "uuid": "282e4939-c09f-4439-ad66-2256b0b4911e",
             "id": "browser_source",
@@ -1818,6 +1923,8 @@
             "hotkeys": {
                 "libobs.mute": [],
                 "libobs.unmute": [],
+                "libobs.monitor-on": [],
+                "libobs.monitor-off": [],
                 "libobs.push-to-mute": [],
                 "libobs.push-to-talk": [],
                 "ObsBrowser.Refresh": []
@@ -1825,10 +1932,11 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Show · Starting Soon",
             "uuid": "a467a753-b729-4816-9022-4174b4d87e09",
             "id": "scene",
@@ -2057,6 +2165,13 @@
                         },
                         "private_settings": {}
                     }
+                ],
+                "canvas": [
+                    {
+                        "width": 1080,
+                        "height": 1920,
+                        "scene": "V Idle"
+                    }
                 ]
             },
             "mixers": 0,
@@ -2090,6 +2205,7 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {
                 "transition": "Fade",
@@ -2097,7 +2213,7 @@
             }
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Show · BRB",
             "uuid": "398ca7a7-0fc5-4376-a448-8aec5a00e17e",
             "id": "scene",
@@ -2326,6 +2442,13 @@
                         },
                         "private_settings": {}
                     }
+                ],
+                "canvas": [
+                    {
+                        "width": 1080,
+                        "height": 1920,
+                        "scene": "V Idle"
+                    }
                 ]
             },
             "mixers": 0,
@@ -2359,6 +2482,7 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {
                 "transition": "Fade",
@@ -2366,7 +2490,7 @@
             }
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Cam · Talk",
             "uuid": "4a5139d6-0f16-4f02-aa7c-c1240bfe5ecc",
             "id": "scene",
@@ -2692,11 +2816,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Screen · Left",
             "uuid": "a167c262-6c69-44e8-bdcd-465aa12fcba0",
             "id": "scene",
@@ -3022,11 +3147,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Screen · Right",
             "uuid": "97499949-8b6c-4fd9-ae8a-009fdcc79907",
             "id": "scene",
@@ -3295,11 +3421,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Screen · Code",
             "uuid": "5dcfda40-9baa-4130-865c-edf533eccc40",
             "id": "scene",
@@ -3568,11 +3695,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Screen · Gopro",
             "uuid": "a5bc2276-f20e-4cc0-baa9-6dfabc36dd51",
             "id": "scene",
@@ -3835,11 +3963,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Phone · Screen",
             "uuid": "45d3728d-8dee-428e-b171-538127a9fecd",
             "id": "scene",
@@ -4068,6 +4197,13 @@
                         },
                         "private_settings": {}
                     }
+                ],
+                "canvas": [
+                    {
+                        "width": 1080,
+                        "height": 1920,
+                        "scene": "V Cam · Over Screen"
+                    }
                 ]
             },
             "mixers": 0,
@@ -4101,11 +4237,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Phone · Facetime",
             "uuid": "f9f28fc2-6548-44bf-ab26-63ba2294d76f",
             "id": "scene",
@@ -4374,11 +4511,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Part · Overlay Bus",
             "uuid": "f70109fe-aef4-4ba5-b4a5-4fd7bd31c462",
             "id": "scene",
@@ -4500,7 +4638,7 @@
                     {
                         "name": "Overlay · Objective",
                         "source_uuid": "a8593945-c71f-477e-b99a-d3de94a2131b",
-                        "visible": true,
+                        "visible": false,
                         "locked": false,
                         "rot": 0.0,
                         "scale_ref": {
@@ -4555,7 +4693,7 @@
                     {
                         "name": "Overlay · Top Bar",
                         "source_uuid": "a869b938-c6c5-43d8-b5db-08e2f8195a8d",
-                        "visible": false,
+                        "visible": true,
                         "locked": false,
                         "rot": 0.0,
                         "scale_ref": {
@@ -4919,11 +5057,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Part · Action Cam",
             "uuid": "41de301c-bc24-4c6e-9a05-47b4b9ae8195",
             "id": "scene",
@@ -5008,11 +5147,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Part · Camera",
             "uuid": "d66e1688-40d5-46e8-a385-1c22e02a9dbe",
             "id": "scene",
@@ -5097,557 +5237,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
-            "name": "Game · COD S&D",
-            "uuid": "4d9d1a5e-81aa-45d6-b889-82c343829f98",
-            "id": "scene",
-            "versioned_id": "scene",
-            "settings": {
-                "id_counter": 6,
-                "custom_size": false,
-                "items": [
-                    {
-                        "name": "computah (Teleport)",
-                        "source_uuid": "04daaa7a-9ccc-4540-be54-a7a5caa8b636",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1920.0,
-                            "y": 1080.0
-                        },
-                        "align": 5,
-                        "bounds_type": 2,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 4,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "pos_rel": {
-                            "x": -1.7777777910232544,
-                            "y": -1.0
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 1920.0,
-                            "y": 1080.0
-                        },
-                        "bounds_rel": {
-                            "x": 3.555555582046509,
-                            "y": 2.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "Part · Camera",
-                        "source_uuid": "d66e1688-40d5-46e8-a385-1c22e02a9dbe",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1920.0,
-                            "y": 1080.0
-                        },
-                        "align": 5,
-                        "bounds_type": 2,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 2,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 1443.0,
-                            "y": 778.0
-                        },
-                        "pos_rel": {
-                            "x": 0.894444465637207,
-                            "y": 0.440740704536438
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 384.0,
-                            "y": 231.0
-                        },
-                        "bounds_rel": {
-                            "x": 0.7111111283302307,
-                            "y": 0.4277777671813965
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "Part · Overlay Bus",
-                        "source_uuid": "f70109fe-aef4-4ba5-b4a5-4fd7bd31c462",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1920.0,
-                            "y": 1080.0
-                        },
-                        "align": 5,
-                        "bounds_type": 0,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 3,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "pos_rel": {
-                            "x": -1.7777777910232544,
-                            "y": -1.0
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "bounds_rel": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "Guests · On the Line",
-                        "source_uuid": "4bd1023f-8f60-4ca7-9ec9-03fe54cce828",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1920.0,
-                            "y": 1080.0
-                        },
-                        "align": 5,
-                        "bounds_type": 0,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 6,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "pos_rel": {
-                            "x": -1.7777777910232544,
-                            "y": -1.0
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "bounds_rel": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    }
-                ],
-                "canvas": [
-                    {
-                        "width": 1080,
-                        "height": 1920,
-                        "scene": "V Game · COD S&D"
-                    }
-                ]
-            },
-            "mixers": 0,
-            "sync": 0,
-            "flags": 0,
-            "volume": 1.0,
-            "balance": 0.5,
-            "enabled": true,
-            "muted": false,
-            "push-to-mute": false,
-            "push-to-mute-delay": 0,
-            "push-to-talk": false,
-            "push-to-talk-delay": 0,
-            "hotkeys": {
-                "OBSBasic.SelectScene": [
-                    {
-                        "control": true,
-                        "alt": true,
-                        "key": "OBS_KEY_6"
-                    }
-                ],
-                "libobs.show_scene_item.4": [],
-                "libobs.hide_scene_item.4": [],
-                "libobs.show_scene_item.2": [],
-                "libobs.hide_scene_item.2": [],
-                "libobs.show_scene_item.3": [],
-                "libobs.hide_scene_item.3": [],
-                "libobs.show_scene_item.6": [],
-                "libobs.hide_scene_item.6": []
-            },
-            "deinterlace_mode": 0,
-            "deinterlace_field_order": 0,
-            "monitoring_type": 0,
-            "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
-            "private_settings": {}
-        },
-        {
-            "prev_ver": 537001986,
-            "name": "Game · COD TDM",
-            "uuid": "ddcfcf67-b169-4f5d-bd2a-ca093f78c45f",
-            "id": "scene",
-            "versioned_id": "scene",
-            "settings": {
-                "id_counter": 5,
-                "custom_size": false,
-                "items": [
-                    {
-                        "name": "computah (Teleport)",
-                        "source_uuid": "04daaa7a-9ccc-4540-be54-a7a5caa8b636",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1920.0,
-                            "y": 1080.0
-                        },
-                        "align": 5,
-                        "bounds_type": 2,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 1,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "pos_rel": {
-                            "x": -1.7777777910232544,
-                            "y": -1.0
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 1920.0,
-                            "y": 1080.0
-                        },
-                        "bounds_rel": {
-                            "x": 3.555555582046509,
-                            "y": 2.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "Part · Camera",
-                        "source_uuid": "d66e1688-40d5-46e8-a385-1c22e02a9dbe",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1920.0,
-                            "y": 1080.0
-                        },
-                        "align": 5,
-                        "bounds_type": 2,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 2,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 1443.0,
-                            "y": 778.0
-                        },
-                        "pos_rel": {
-                            "x": 0.894444465637207,
-                            "y": 0.440740704536438
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 384.0,
-                            "y": 231.0
-                        },
-                        "bounds_rel": {
-                            "x": 0.7111111283302307,
-                            "y": 0.4277777671813965
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "Part · Overlay Bus",
-                        "source_uuid": "f70109fe-aef4-4ba5-b4a5-4fd7bd31c462",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1920.0,
-                            "y": 1080.0
-                        },
-                        "align": 5,
-                        "bounds_type": 0,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 3,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "pos_rel": {
-                            "x": -1.7777777910232544,
-                            "y": -1.0
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "bounds_rel": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "Guests · On the Line",
-                        "source_uuid": "4bd1023f-8f60-4ca7-9ec9-03fe54cce828",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1920.0,
-                            "y": 1080.0
-                        },
-                        "align": 5,
-                        "bounds_type": 0,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 5,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "pos_rel": {
-                            "x": -1.7777777910232544,
-                            "y": -1.0
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "bounds_rel": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    }
-                ],
-                "canvas": [
-                    {
-                        "width": 1080,
-                        "height": 1920,
-                        "scene": "V Game · COD TDM"
-                    }
-                ]
-            },
-            "mixers": 0,
-            "sync": 0,
-            "flags": 0,
-            "volume": 1.0,
-            "balance": 0.5,
-            "enabled": true,
-            "muted": false,
-            "push-to-mute": false,
-            "push-to-mute-delay": 0,
-            "push-to-talk": false,
-            "push-to-talk-delay": 0,
-            "hotkeys": {
-                "OBSBasic.SelectScene": [
-                    {
-                        "control": true,
-                        "alt": true,
-                        "key": "OBS_KEY_4"
-                    }
-                ],
-                "libobs.show_scene_item.1": [],
-                "libobs.hide_scene_item.1": [],
-                "libobs.show_scene_item.2": [],
-                "libobs.hide_scene_item.2": [],
-                "libobs.show_scene_item.3": [],
-                "libobs.hide_scene_item.3": [],
-                "libobs.show_scene_item.5": [],
-                "libobs.hide_scene_item.5": []
-            },
-            "deinterlace_mode": 0,
-            "deinterlace_field_order": 0,
-            "monitoring_type": 0,
-            "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
-            "private_settings": {}
-        },
-        {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Part · Blur Plate",
             "uuid": "45f55c49-06e6-4ee1-8d14-b6e56561fcf4",
             "id": "scene",
@@ -5734,11 +5329,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {},
             "filters": [
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Blur",
                     "uuid": "9b0f0f14-fbd7-4ed0-99cd-d09023d421ae",
                     "id": "shader_filter",
@@ -5765,12 +5361,13 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 }
             ]
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Game · computah",
             "uuid": "b0db19af-c665-4136-b73c-024e666112bb",
             "id": "scene",
@@ -5892,7 +5489,7 @@
                     {
                         "name": "Part · Overlay Bus",
                         "source_uuid": "f70109fe-aef4-4ba5-b4a5-4fd7bd31c462",
-                        "visible": false,
+                        "visible": true,
                         "locked": false,
                         "rot": 0.0,
                         "scale_ref": {
@@ -6033,11 +5630,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Cam · Talk Zoomed",
             "uuid": "53e9ed26-ac3f-44b8-93df-32ce7ce4ee45",
             "id": "scene",
@@ -6357,11 +5955,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Part · Guest",
             "uuid": "02462c9a-81d9-49c3-aa02-5ac07434abc9",
             "id": "scene",
@@ -6446,11 +6045,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Cam · Guest",
             "uuid": "363acd44-1d11-40b0-b07c-1605cee87383",
             "id": "scene",
@@ -6624,6 +6224,13 @@
                         },
                         "private_settings": {}
                     }
+                ],
+                "canvas": [
+                    {
+                        "width": 1080,
+                        "height": 1920,
+                        "scene": "V Cam · Full Face"
+                    }
                 ]
             },
             "mixers": 0,
@@ -6649,11 +6256,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Desk · Mission Control",
             "uuid": "4bc6e9da-dfbb-4ff3-a4c2-c26a9958ec13",
             "id": "scene",
@@ -7315,11 +6923,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Desk · Hero iMac",
             "uuid": "0e2515b6-89af-46b9-ba3d-6d31dff8d8ee",
             "id": "scene",
@@ -7981,11 +7590,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Desk · Hero Dell",
             "uuid": "125e37ae-3083-436d-b845-10ccc2bcaa72",
             "id": "scene",
@@ -8647,11 +8257,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Desk · Hero computah",
             "uuid": "c80ef1cf-0616-4c4d-95c5-1272ab152978",
             "id": "scene",
@@ -9313,11 +8924,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Part · Pin computah",
             "uuid": "4e0bc434-a343-454c-8b32-5c764ac58cbe",
             "id": "scene",
@@ -9402,11 +9014,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {},
             "filters": [
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Corner Pin",
                     "uuid": "d18fd99f-2e94-4d22-9392-26a8277162fc",
                     "id": "shader_filter",
@@ -9438,12 +9051,13 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 }
             ]
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Part · Pin iMac",
             "uuid": "cbe2ab89-0aec-4595-8e1c-0a653d9b2cb5",
             "id": "scene",
@@ -9528,11 +9142,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {},
             "filters": [
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Corner Pin",
                     "uuid": "4da5185a-5681-4396-beab-af62968ae2d4",
                     "id": "shader_filter",
@@ -9564,12 +9179,13 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 }
             ]
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Part · Pin Dell",
             "uuid": "5a2a7965-1908-457e-b7a0-91b2f15f77de",
             "id": "scene",
@@ -9654,11 +9270,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {},
             "filters": [
                 {
-                    "prev_ver": 537001986,
+                    "prev_ver": 553648131,
                     "name": "Corner Pin",
                     "uuid": "006cc0e2-517e-403f-bd1e-5dcc3a227816",
                     "id": "shader_filter",
@@ -9690,12 +9307,13 @@
                     "deinterlace_mode": 0,
                     "deinterlace_field_order": 0,
                     "monitoring_type": 0,
+                    "monitoring_enabled": false,
                     "private_settings": {}
                 }
             ]
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Desk · Photo Plate",
             "uuid": "821cf014-759f-4786-85fc-183433346a61",
             "id": "scene",
@@ -10072,11 +9690,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "Desk · Overload",
             "uuid": "8de783db-eedd-48cc-88f2-8b77c92e411b",
             "id": "scene",
@@ -11023,11 +10642,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6c69626f-6273-4c00-9d88-c5136d61696e",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Cam · Full Face",
             "uuid": "015cf1c9-9f9a-4b9e-9215-b032f0e8df8b",
             "id": "scene",
@@ -11148,7 +10768,7 @@
                     }
                 ],
                 "order": 5,
-                "canvas_active": false
+                "canvas_active": true
             },
             "mixers": 0,
             "sync": 0,
@@ -11171,11 +10791,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Cam · Reaction",
             "uuid": "26768dad-8fa5-4bdd-9386-e1d130108b41",
             "id": "scene",
@@ -11376,11 +10997,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Cam · Over Screen",
             "uuid": "038dc5eb-b2ef-4b1c-8a75-ce08960e10b4",
             "id": "scene",
@@ -11581,11 +11203,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Screen · Big",
             "uuid": "4aa506c2-c8c8-4df4-9eac-69398a660dd1",
             "id": "scene",
@@ -11786,11 +11409,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Screen · Code",
             "uuid": "9fc7b961-934f-481c-90d7-2645351d99b4",
             "id": "scene",
@@ -11991,11 +11615,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Screen · Gopro",
             "uuid": "d58c50a3-a747-4f0a-8090-ce57d0b748c1",
             "id": "scene",
@@ -12253,11 +11878,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Phone · Facetime",
             "uuid": "521f353c-c344-46f3-a8f0-2c0be6fb5b15",
             "id": "scene",
@@ -12458,11 +12084,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Part · Overlay Bus",
             "uuid": "6d9a6b61-011a-4b33-af2c-a0dc3a482da7",
             "id": "scene",
@@ -12663,535 +12290,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
-            "name": "V Game · COD S&D",
-            "uuid": "691f8f76-a52c-4dc7-9988-3d8cb7ce3127",
-            "id": "scene",
-            "versioned_id": "scene",
-            "settings": {
-                "order": 9,
-                "canvas_active": false,
-                "id_counter": 5,
-                "custom_size": false,
-                "items": [
-                    {
-                        "name": "computah (Teleport)",
-                        "source_uuid": "04daaa7a-9ccc-4540-be54-a7a5caa8b636",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1080.0,
-                            "y": 1920.0
-                        },
-                        "align": 5,
-                        "bounds_type": 0,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 5,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": -767.0,
-                            "y": 0.0
-                        },
-                        "pos_rel": {
-                            "x": -1.3614583015441895,
-                            "y": -1.0
-                        },
-                        "scale": {
-                            "x": 1.3177083730697632,
-                            "y": 1.3175926208496094
-                        },
-                        "scale_rel": {
-                            "x": 1.3177083730697632,
-                            "y": 1.3175926208496094
-                        },
-                        "bounds": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "bounds_rel": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "Part · Camera",
-                        "source_uuid": "d66e1688-40d5-46e8-a385-1c22e02a9dbe",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1080.0,
-                            "y": 1920.0
-                        },
-                        "align": 5,
-                        "bounds_type": 3,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 2,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 0.0,
-                            "y": 1248.0
-                        },
-                        "pos_rel": {
-                            "x": -0.5625,
-                            "y": 0.2999999523162842
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 1080.0,
-                            "y": 672.0
-                        },
-                        "bounds_rel": {
-                            "x": 1.125,
-                            "y": 0.699999988079071
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "computah (Teleport)",
-                        "source_uuid": "04daaa7a-9ccc-4540-be54-a7a5caa8b636",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1080.0,
-                            "y": 1920.0
-                        },
-                        "align": 5,
-                        "bounds_type": 0,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 1,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 209.0,
-                            "y": 985.0
-                        },
-                        "pos_rel": {
-                            "x": -0.3447916805744171,
-                            "y": 0.026041626930236816
-                        },
-                        "scale": {
-                            "x": 0.3463541567325592,
-                            "y": 0.3462963104248047
-                        },
-                        "scale_rel": {
-                            "x": 0.3463541567325592,
-                            "y": 0.3462963104248047
-                        },
-                        "bounds": {
-                            "x": 1080.0,
-                            "y": 1920.0
-                        },
-                        "bounds_rel": {
-                            "x": 1.125,
-                            "y": 2.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "V Part · Overlay Bus",
-                        "source_uuid": "6d9a6b61-011a-4b33-af2c-a0dc3a482da7",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1080.0,
-                            "y": 1920.0
-                        },
-                        "align": 5,
-                        "bounds_type": 0,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 4,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "pos_rel": {
-                            "x": -0.5625,
-                            "y": -1.0
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "bounds_rel": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    }
-                ]
-            },
-            "mixers": 0,
-            "sync": 0,
-            "flags": 0,
-            "volume": 1.0,
-            "balance": 0.5,
-            "enabled": true,
-            "muted": false,
-            "push-to-mute": false,
-            "push-to-mute-delay": 0,
-            "push-to-talk": false,
-            "push-to-talk-delay": 0,
-            "hotkeys": {
-                "libobs.show_scene_item.5": [],
-                "libobs.hide_scene_item.5": [],
-                "libobs.show_scene_item.2": [],
-                "libobs.hide_scene_item.2": [],
-                "libobs.show_scene_item.1": [],
-                "libobs.hide_scene_item.1": [],
-                "libobs.show_scene_item.4": [],
-                "libobs.hide_scene_item.4": [],
-                "OBSBasic.SelectScene": []
-            },
-            "deinterlace_mode": 0,
-            "deinterlace_field_order": 0,
-            "monitoring_type": 0,
-            "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
-            "private_settings": {}
-        },
-        {
-            "prev_ver": 537001986,
-            "name": "V Game · COD TDM",
-            "uuid": "f306c2d6-116f-406f-9f2e-607384600dba",
-            "id": "scene",
-            "versioned_id": "scene",
-            "settings": {
-                "order": 7,
-                "canvas_active": false,
-                "id_counter": 4,
-                "custom_size": false,
-                "items": [
-                    {
-                        "name": "computah (Teleport)",
-                        "source_uuid": "04daaa7a-9ccc-4540-be54-a7a5caa8b636",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1080.0,
-                            "y": 1920.0
-                        },
-                        "align": 5,
-                        "bounds_type": 0,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 1,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": -767.0,
-                            "y": 0.0
-                        },
-                        "pos_rel": {
-                            "x": -1.3614583015441895,
-                            "y": -1.0
-                        },
-                        "scale": {
-                            "x": 1.3177083730697632,
-                            "y": 1.3175926208496094
-                        },
-                        "scale_rel": {
-                            "x": 1.3177083730697632,
-                            "y": 1.3175926208496094
-                        },
-                        "bounds": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "bounds_rel": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "Part · Camera",
-                        "source_uuid": "d66e1688-40d5-46e8-a385-1c22e02a9dbe",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1080.0,
-                            "y": 1920.0
-                        },
-                        "align": 5,
-                        "bounds_type": 3,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 2,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 0.0,
-                            "y": 1248.0
-                        },
-                        "pos_rel": {
-                            "x": -0.5625,
-                            "y": 0.2999999523162842
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 1080.0,
-                            "y": 672.0
-                        },
-                        "bounds_rel": {
-                            "x": 1.125,
-                            "y": 0.699999988079071
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "computah (Teleport)",
-                        "source_uuid": "04daaa7a-9ccc-4540-be54-a7a5caa8b636",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1080.0,
-                            "y": 1920.0
-                        },
-                        "align": 5,
-                        "bounds_type": 0,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 3,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 209.0,
-                            "y": 985.0
-                        },
-                        "pos_rel": {
-                            "x": -0.3447916805744171,
-                            "y": 0.026041626930236816
-                        },
-                        "scale": {
-                            "x": 0.3463541567325592,
-                            "y": 0.3462963104248047
-                        },
-                        "scale_rel": {
-                            "x": 0.3463541567325592,
-                            "y": 0.3462963104248047
-                        },
-                        "bounds": {
-                            "x": 1080.0,
-                            "y": 1920.0
-                        },
-                        "bounds_rel": {
-                            "x": 1.125,
-                            "y": 2.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    },
-                    {
-                        "name": "V Part · Overlay Bus",
-                        "source_uuid": "6d9a6b61-011a-4b33-af2c-a0dc3a482da7",
-                        "visible": true,
-                        "locked": false,
-                        "rot": 0.0,
-                        "scale_ref": {
-                            "x": 1080.0,
-                            "y": 1920.0
-                        },
-                        "align": 5,
-                        "bounds_type": 0,
-                        "bounds_align": 0,
-                        "bounds_crop": false,
-                        "crop_left": 0,
-                        "crop_top": 0,
-                        "crop_right": 0,
-                        "crop_bottom": 0,
-                        "id": 4,
-                        "group_item_backup": false,
-                        "pos": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "pos_rel": {
-                            "x": -0.5625,
-                            "y": -1.0
-                        },
-                        "scale": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "scale_rel": {
-                            "x": 1.0,
-                            "y": 1.0
-                        },
-                        "bounds": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "bounds_rel": {
-                            "x": 0.0,
-                            "y": 0.0
-                        },
-                        "scale_filter": "disable",
-                        "blend_method": "default",
-                        "blend_type": "normal",
-                        "show_transition": {
-                            "duration": 0
-                        },
-                        "hide_transition": {
-                            "duration": 0
-                        },
-                        "private_settings": {}
-                    }
-                ]
-            },
-            "mixers": 0,
-            "sync": 0,
-            "flags": 0,
-            "volume": 1.0,
-            "balance": 0.5,
-            "enabled": true,
-            "muted": false,
-            "push-to-mute": false,
-            "push-to-mute-delay": 0,
-            "push-to-talk": false,
-            "push-to-talk-delay": 0,
-            "hotkeys": {
-                "libobs.show_scene_item.1": [],
-                "libobs.hide_scene_item.1": [],
-                "libobs.show_scene_item.2": [],
-                "libobs.hide_scene_item.2": [],
-                "libobs.show_scene_item.3": [],
-                "libobs.hide_scene_item.3": [],
-                "libobs.show_scene_item.4": [],
-                "libobs.hide_scene_item.4": [],
-                "OBSBasic.SelectScene": []
-            },
-            "deinterlace_mode": 0,
-            "deinterlace_field_order": 0,
-            "monitoring_type": 0,
-            "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
-            "private_settings": {}
-        },
-        {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Idle",
             "uuid": "e4709f82-a5f0-4b3d-9964-dd6adc2144d4",
             "id": "scene",
@@ -13220,11 +12324,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Game-FULL",
             "uuid": "df5fce8a-88d7-4ff0-835e-49c9745a8ac2",
             "id": "scene",
@@ -13420,11 +12525,11 @@
                         "group_item_backup": false,
                         "pos": {
                             "x": 0.0,
-                            "y": -20.0
+                            "y": 0.0
                         },
                         "pos_rel": {
                             "x": -0.5625,
-                            "y": -1.0208333730697632
+                            "y": -1.0
                         },
                         "scale": {
                             "x": 1.0,
@@ -13454,7 +12559,7 @@
                         "private_settings": {}
                     }
                 ],
-                "order": 10,
+                "order": 7,
                 "canvas_active": false
             },
             "mixers": 0,
@@ -13482,11 +12587,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Screen · Left",
             "uuid": "e1329290-5a43-48b9-bdeb-5801ae948048",
             "id": "scene",
@@ -13606,7 +12712,7 @@
                         "private_settings": {}
                     }
                 ],
-                "order": 13,
+                "order": 12,
                 "canvas_active": false
             },
             "mixers": 0,
@@ -13630,11 +12736,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Screen · Right",
             "uuid": "7e26bb2b-408c-4ad0-be38-9e91495005ed",
             "id": "scene",
@@ -13754,7 +12861,7 @@
                         "private_settings": {}
                     }
                 ],
-                "order": 12,
+                "order": 9,
                 "canvas_active": false
             },
             "mixers": 0,
@@ -13778,11 +12885,12 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         },
         {
-            "prev_ver": 537001986,
+            "prev_ver": 553648131,
             "name": "V Desk · Overload",
             "uuid": "eafa8e82-a949-46ca-bfda-74b873a6726f",
             "id": "scene",
@@ -14562,8 +13670,8 @@
                         "private_settings": {}
                     }
                 ],
-                "order": 14,
-                "canvas_active": true
+                "order": 10,
+                "canvas_active": false
             },
             "mixers": 0,
             "sync": 0,
@@ -14610,6 +13718,7 @@
             "deinterlace_mode": 0,
             "deinterlace_field_order": 0,
             "monitoring_type": 0,
+            "monitoring_enabled": false,
             "canvas_uuid": "6a14f63a-cd2b-4e73-b460-d03f181198f9",
             "private_settings": {}
         }
@@ -14662,12 +13771,6 @@
             "name": "Game · computah"
         },
         {
-            "name": "Game · COD TDM"
-        },
-        {
-            "name": "Game · COD S&D"
-        },
-        {
             "name": "Phone · Screen"
         },
         {
@@ -14701,8 +13804,8 @@
             "name": "Part · Pin computah"
         }
     ],
-    "current_scene": "Desk · Photo Plate",
-    "current_program_scene": "Desk · Photo Plate",
+    "current_scene": "Cam · Talk",
+    "current_program_scene": "Cam · Talk",
     "canvases": [
         {
             "info": {
