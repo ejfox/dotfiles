@@ -6,6 +6,7 @@ _G.computah_audio = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/ham
 _G.studio_lock = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/studio.lua"))  -- `studio` recording window keeps its size (guarded)
 _G.obs_lights = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/obs-lights.lua"))  -- OBS launch/quit -> Office on-air lights (guarded)
 _G.vclip = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/vclip.lua"))  -- floating CLIP button: vertical backtrack save (guarded)
+_G.scenedeck = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/scenedeck.lua"))  -- floating OBS scene switcher (guarded)
 _G.tp7_unpublish = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/tp7-unpublish.lua"))  -- ✕ remove links for jams on music.tools (guarded)
 _G.trainbar = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/trainbar.lua"))  -- Metro-North strip atop the Dell (guarded)
 _G.mxwheel = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/mxwheel.lua"))  -- MX Master thumb wheel flips tmux windows in Ghostty, stepped (guarded)
@@ -285,6 +286,11 @@ local SNAP_UNITS = {
   bottomLeft  = { x = 0,   y = 0.5, w = 0.5, h = 0.5 },
   topRight    = { x = 0.5, y = 0,   w = 0.5, h = 0.5 },
   bottomRight = { x = 0.5, y = 0.5, w = 0.5, h = 0.5 },
+  -- Portrait thirds (gated by desk-try winmode-thirds)
+  topThird        = { x = 0, y = 0,     w = 1, h = 1/3 },
+  topTwoThirds    = { x = 0, y = 0,     w = 1, h = 2/3 },
+  bottomThird     = { x = 0, y = 2/3,   w = 1, h = 1/3 },
+  bottomTwoThirds = { x = 0, y = 1/3,   w = 1, h = 2/3 },
 }
 
 -- ⇧Space: centered float at 1/φ of the screen; again = 1/φ² (golden all the way down)
@@ -301,6 +307,8 @@ local CYCLES = {
   topQuarters    = { "topLeft", "topRight" },
   bottomQuarters = { "bottomLeft", "bottomRight" },
   goldenCenter   = { "golden", "goldenSmall" },
+  topThirds      = { "topThird", "topTwoThirds" },
+  bottomThirds   = { "bottomThird", "bottomTwoThirds" },
 }
 
 local function snapRectFor(screen, u)
@@ -370,6 +378,59 @@ function windowSnapUndo()  -- global: reachable via `hs -c`; ⌥Space u
   if win and lastSnap and lastSnap.id == win:id() then
     win:setFrame(lastSnap.frame, 0)
     lastSnap = nil
+  end
+end
+
+local DESK_TRY_DIR = os.getenv("HOME") .. "/.config/desk-try"
+local function deskTryOn(slug)
+  return hs.fs.attributes(DESK_TRY_DIR .. "/" .. slug) ~= nil
+end
+
+local function windowThrowOtherScreen()
+  local win = snapTarget()
+  if not win then return end
+  local screen = win:screen()
+  local nxt = screen:next()
+  if not nxt or nxt:id() == screen:id() then return end
+  local f, sf = win:frame(), screen:frame()
+  local u = {
+    x = (f.x - sf.x) / sf.w,
+    y = (f.y - sf.y) / sf.h,
+    w = f.w / sf.w,
+    h = f.h / sf.h,
+  }
+  lastSnap = { id = win:id(), frame = f }
+  win:setFrame(snapRectFor(nxt, u), 0)
+  hs.timer.doAfter(0.3, function() pcall(logWindowSnapshot, "snap") end)
+end
+
+-- Rectangle Pro owns edge stashing (hover-reveal tabs); we only trigger it by URL
+local STASH_ACTIONS = { stashRight = "stash-right", toggleStashed = "toggle-stashed" }
+
+-- Stash toward the edge with no neighbouring screen. The Dell sits east of the
+-- iMac, so a plain stash-right from the iMac just parks the window on the Dell.
+-- Karabiner still sends "stashRight"; it means "stash to the outer edge".
+local function stashActionFor(dir)
+  if dir ~= "stashRight" then return STASH_ACTIONS[dir] end
+  local win = snapTarget()
+  local s = (win and win:screen()) or hs.screen.mainScreen()
+  if not s:toEast() then return "stash-right" end
+  if not s:toWest() then return "stash-left" end
+  return "stash-down"
+end
+
+function windowSnapTry(slug, dir)  -- global: called by Karabiner opt-in winmode keys
+  if not deskTryOn(slug) then
+    hs.alert.show("desk-try: " .. slug .. " is off", 1)
+    return
+  end
+  if STASH_ACTIONS[dir] then
+    hs.task.new("/usr/bin/open",
+      nil, { "-g", "rectangle-pro://execute-action?name=" .. stashActionFor(dir) }):start()
+  elseif dir == "otherScreen" then
+    windowThrowOtherScreen()
+  else
+    windowSnap(dir)
   end
 end
 
@@ -455,12 +516,35 @@ end
 -- half or more. Full-screen windows don't count as occupying anything: EJ
 -- often snaps Safari over a full-screen Ghostty. Unplugged screens are
 -- skipped. nil = all taken.
+-- Front-to-back occlusion check: a window buried behind an opaque frontmost
+-- window (e.g., Mail/Obsidian behind a full-screen Ghostty) does not occupy a slot.
 local function nextFreeSlot(win, sequence)
+  local frontByScreen = {}
   local others = {}
-  for _, w in ipairs(hs.window.visibleWindows()) do
+  for _, w in ipairs(hs.window.orderedWindows()) do
     if w:id() ~= win:id() and w:isStandard() then
       local f, s = w:frame(), w:screen()
-      if s and coverage(f, s:frame()) < 0.9 then table.insert(others, f) end
+      if s then
+        local sid = s:id()
+        local front = frontByScreen[sid]
+        if not front then
+          front = {}
+          frontByScreen[sid] = front
+        end
+        local occluded = false
+        for _, ff in ipairs(front) do
+          if coverage(ff, f) >= 0.9 then
+            occluded = true
+            break
+          end
+        end
+        if not occluded then
+          table.insert(front, f)
+          if coverage(f, s:frame()) < 0.9 then
+            table.insert(others, f)
+          end
+        end
+      end
     end
   end
   for _, slot in ipairs(sequence) do
@@ -475,6 +559,19 @@ local function nextFreeSlot(win, sequence)
     end
   end
 end
+
+-- Opt-in experiment (desk-try on autoplace-homes-v2): wins over learnedRules()
+-- for listed apps so nightly retrains do not muddy a 7-day A/B test.
+local AUTOPLACE_HOMES_V2 = {
+  ["Discord"]     = { disabled = true },
+  ["Fantastical"] = { sequence = {
+                      { screen = "DELL", slot = "bottom", label = "Dell bottom (v2)" },
+                    } },
+  ["Things"]      = { sequence = {
+                      { screen = "DELL", slot = "topLeft",  label = "Dell top-left quarter (v2)" },
+                      { screen = "DELL", slot = "topRight", label = "Dell top-right quarter (v2)" },
+                    } },
+}
 
 -- Nightly-learned rules (window-habits --train → this file) override the
 -- table above: {"apps": {"Discord": {"sequence": [...]}, "Mail": {"disabled": true}}}.
@@ -496,8 +593,13 @@ end
 function autoplacePreview(appName)
   local home = AUTOPLACE_HOMES[appName]
   local learned = learnedRules()[appName]
-  if learned and learned.disabled then return "disabled by trainer" end
-  if learned and learned.sequence then home = { sequence = learned.sequence } end
+  if deskTryOn("autoplace-homes-v2") and AUTOPLACE_HOMES_V2[appName] then
+    home = AUTOPLACE_HOMES_V2[appName]
+    if home.disabled then return "disabled by desk-try autoplace-homes-v2" end
+  else
+    if learned and learned.disabled then return "disabled by trainer" end
+    if learned and learned.sequence then home = { sequence = learned.sequence } end
+  end
   if not home or not home.sequence then return "n/a" end
   local ghost = { id = function() return -1 end }
   local slot = nextFreeSlot(ghost, home.sequence)
@@ -509,10 +611,17 @@ local function autoplace(win, appName)
   local home = AUTOPLACE_HOMES[appName]
   local learned = learnedRules()[appName]
   local tag = ""
-  if learned and learned.disabled then return end
-  if learned and learned.sequence then
-    home = { sequence = learned.sequence }
-    tag = " (learned)"
+  if deskTryOn("autoplace-homes-v2") and AUTOPLACE_HOMES_V2[appName] then
+    local v2 = AUTOPLACE_HOMES_V2[appName]
+    if v2.disabled then return end
+    home = v2
+    tag = " (v2)"
+  else
+    if learned and learned.disabled then return end
+    if learned and learned.sequence then
+      home = { sequence = learned.sequence }
+      tag = " (learned)"
+    end
   end
   if not home then return end
   if home.sequence then
@@ -554,6 +663,103 @@ autoplaceFilter:subscribe(hs.window.filter.windowCreated, function(win, appName)
       string.format(',"created":{"app":%q,"id":%d}', appName or "?", win:id() or 0))
   end)
 end)
+
+-- ── Desk layouts: ⌥Space 1-4 (desk-try winmode-layouts) or `desk-layout <name>` ──
+-- Added 2026-12-01, slots mined from 85k window samples (Retina + DELL).
+-- Only moves apps that are ALREADY running (never launches), one window per
+-- app (main window first), and skips slots whose screen is unplugged.
+-- `when` / `unless` name an app placed earlier in the same layout;
+-- `notRunning` names an app that must not be running at all.
+local LOG_TOP_THIRD        = { x = 0, y = 0,    w = 1, h = 0.34 }  -- exact log fractions,
+local LOG_BOTTOM_THIRD     = { x = 0, y = 0.66, w = 1, h = 0.34 }  -- not SNAP_UNITS' 1/3
+local LOG_BOTTOM_TWOTHIRDS = { x = 0, y = 0.32, w = 1, h = 0.68 }
+
+local DESK_LAYOUTS = {
+  coding = {
+    { app = "Safari",        screen = "Retina", unit = SNAP_UNITS.left },
+    { app = "Ghostty",       screen = "Retina", unit = SNAP_UNITS.right, when = "Safari" },
+    { app = "Ghostty",       screen = "Retina", unit = SNAP_UNITS.full,  unless = "Safari" },
+    { app = "Google Chrome", screen = "DELL",   unit = SNAP_UNITS.top },
+    { app = "Obsidian",      screen = "DELL",   unit = SNAP_UNITS.bottomTwoThirds },
+    { app = "Things",        screen = "DELL",   unit = SNAP_UNITS.topRight },
+  },
+  music = {
+    { app = "Obsidian",   screen = "Retina", unit = SNAP_UNITS.left },
+    { app = "Logic Pro",  screen = "Retina", unit = SNAP_UNITS.right },
+    { app = "Things",     screen = "DELL",   unit = SNAP_UNITS.topRight },
+    { app = "MiniMeters", screen = "DELL",   unit = LOG_BOTTOM_THIRD },
+  },
+  record = {
+    { app = "Final Cut Pro", screen = "Retina", unit = SNAP_UNITS.full },
+    { app = "Safari",        screen = "Retina", unit = SNAP_UNITS.left,  notRunning = "Final Cut Pro" },
+    { app = "Ghostty",       screen = "Retina", unit = SNAP_UNITS.right, notRunning = "Final Cut Pro" },
+    { app = "OBS Studio",    screen = "DELL",   unit = LOG_TOP_THIRD },
+    { app = "Obsidian",      screen = "DELL",   unit = LOG_BOTTOM_TWOTHIRDS },
+  },
+  comms = {
+    { app = "Ghostty",       screen = "Retina", unit = SNAP_UNITS.left },
+    { app = "Mail",          screen = "Retina", unit = SNAP_UNITS.right },
+    { app = "Google Chrome", screen = "DELL",   unit = SNAP_UNITS.top },
+    { app = "Fantastical",   screen = "DELL",   unit = SNAP_UNITS.bottom },
+    { app = "Things",        screen = "DELL",   unit = SNAP_UNITS.topRight },
+  },
+}
+
+-- Main (else first) standard, unminimized, non-dialog-sized window of a running app
+local function layoutWindow(appName)
+  local app = hs.application.get(appName)
+  if not app then return nil end
+  local minH = 300
+  if appName == "MiniMeters" then minH = 120 end  -- a meter strip is short by design
+  local function fits(w)
+    if not w or not w:isStandard() or w:isMinimized() then return false end
+    if w:isFullScreen() then return false end  -- setFrame can't move a native-fullscreen window
+    local f = w:frame()
+    return f.w >= 500 and f.h >= minH
+  end
+  local main = app:mainWindow()
+  if fits(main) then return main end
+  for _, w in ipairs(app:allWindows()) do
+    if fits(w) then return w end
+  end
+end
+
+function deskLayout(name)  -- global: `hs -c`, bin/desk-layout, deskLayoutTry
+  local layout = DESK_LAYOUTS[name]
+  if not layout then
+    hs.alert.show("◫ Layout: unknown '" .. tostring(name) .. "'", 1.5)
+    return "unknown layout: " .. tostring(name)
+  end
+  local placed, moved = {}, 0
+  for _, slot in ipairs(layout) do
+    local ok = true
+    if slot.when and not placed[slot.when] then ok = false end
+    if slot.unless and placed[slot.unless] then ok = false end
+    if slot.notRunning and hs.application.get(slot.notRunning) then ok = false end
+    local screen = autoplaceScreen(slot.screen)
+    local win
+    if ok and screen then win = layoutWindow(slot.app) end
+    if win then
+      local target = snapRectFor(screen, slot.unit)
+      if not snapSameRect(win:frame(), target) then win:setFrame(target, 0) end
+      placed[slot.app] = true
+      moved = moved + 1
+    end
+  end
+  local msg = "◫ Layout: " .. name .. " (" .. moved .. " windows)"
+  if moved == 0 then msg = "◫ Layout: " .. name .. " (no matching windows)" end
+  hs.alert.show(msg, 1.5)
+  hs.timer.doAfter(0.3, function() pcall(logWindowSnapshot, "layout") end)
+  return msg
+end
+
+function deskLayoutTry(name)  -- global: Karabiner ⌥Space 1-4
+  if not deskTryOn("winmode-layouts") then
+    hs.alert.show("desk-try: winmode-layouts is off", 1)
+    return
+  end
+  deskLayout(name)
+end
 
 -- ── OBS reveal: a finished recording pops up in Finder on the Dell ──────────
 -- Added 2026-10-04 (EJ asked). When OBS finishes writing a recording into
