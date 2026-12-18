@@ -24,4 +24,4 @@ target=$(printf '%s\n' "$list" | awk -v here="$here" '
 
 if [ "$1" = "-n" ]; then echo "$target"; exit 0; fi
 tmux switch-client -c "$client" -t "$target" \; select-pane -t "$target"
-osascript -e 'tell application "Ghostty" to activate' >/dev/null 2>&1
+open -b com.mitchellh.ghostty   # not osascript: Apple Events from Karabiner's shell can be silently denied
