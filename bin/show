@@ -260,6 +260,26 @@ request_path() { # a file argument: check it, make it absolute, pick the app
   if [ -L "$f" ] && command -v realpath >/dev/null 2>&1; then f=$(realpath "$f"); fi
   f="$(cd "$(dirname "$f")" && pwd -P)/$(basename "$f")"
   ARGS_ABS="${ARGS_ABS:+$ARGS_ABS }$f"
+  # Audio alone opens as a 120 px QuickTime strip. Show it as a 16:9 waveform video with the
+  # same sound instead (cached by path + mtime), so it packs like any other video.
+  case "${f##*.}" in
+    wav|WAV|mp3|MP3|m4a|M4A|aif|aiff|AIF|AIFF|flac|FLAC)
+      local card key
+      key=$(printf '%s %s' "$f" "$(stat -f %m "$f")" | shasum | cut -c1-12)
+      card="$HOME/.cache/show/audio/$(basename "${f%.*}")-$key.mp4"
+      if [ ! -s "$card" ]; then
+        mkdir -p "${card%/*}"
+        # one still waveform, looped at 1 fps under the sound: QuickTime's scrubber is the playhead
+        nice -n 15 ffmpeg -nostdin -v error -y -i "$f" -filter_complex \
+          "[0:a]aformat=channel_layouts=mono,showwavespic=s=1280x720:colors=white:scale=sqrt" -frames:v 1 "$card.png" \
+          && nice -n 15 ffmpeg -nostdin -v error -y -loop 1 -framerate 1 -i "$card.png" -i "$f" -map 0:v -map 1:a \
+          -c:v libx264 -tune stillimage -preset veryfast -pix_fmt yuv420p -threads 2 -c:a aac -b:a 256k \
+          -t "$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f")" "$card.part.mp4" \
+          && mv "$card.part.mp4" "$card" || { rm -f "$card.part.mp4"; card=""; }
+        rm -f "$card.png"
+      fi
+      [ -n "$card" ] && f=$card ;;
+  esac
   case "${f##*.}" in
     mp4|mov|m4v|MP4|MOV) app="QuickTime Player" ;;
     *) app=$(osascript -e "tell application \"System Events\" to get name of (default application of (info for (POSIX file \"$f\")))" 2>/dev/null | sed 's/\.app$//')
