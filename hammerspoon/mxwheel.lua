@@ -1,4 +1,4 @@
--- mxwheel: MX Master thumb wheel flips tmux windows while Ghostty is frontmost.
+-- mxwheel: MX Master thumb wheel flips tmux windows while Ghostty is frontmost; forward/thumb buttons below.
 -- Stepped: sideways scroll piles up until STEP points, fires ONE next/previous-window,
 -- then ignores the wheel for COOLDOWN seconds, so a long roll walks windows at a steady
 -- pace instead of spinning through them.
@@ -9,7 +9,7 @@ local M = {}
 
 M.STEP = 30          -- points of sideways scroll per step (bigger = more roll per window)
 M.COOLDOWN = 0.18    -- seconds the wheel is ignored after each step
-M.INVERT = false     -- flip if the direction feels backwards
+M.INVERT = true      -- flip if the direction feels backwards (EJ 2026-12-18: inverted)
 
 local P = hs.eventtap.event.properties
 local acc, quietUntil = 0, 0
@@ -59,5 +59,42 @@ M.wakeWatcher = hs.caffeinate.watcher.new(function(ev)
   end
 end):start()
 sync()
+
+-- ── Forward + thumb buttons ─────────────────────────────────────────────────
+-- Karabiner 17 takes these straight off the mouse over HID++ (device "logitech_hidpp" in
+-- karabiner.json): forward (control 86) → F17, thumb/gesture (195) → F16. Carbon hotkeys, no tap.
+--   forward: Enter in Ghostty; anywhere else, jump to the next waiting Claude pane (bin/agent-next)
+--   thumb:   jump to the next waiting Claude pane from anywhere
+-- A forward press within 1 s of a jump is ignored, so a double-tap can't approve something unread.
+-- Every press logs to /tmp/mx-buttons.log. M.DRY = true logs without acting (for testing).
+M.DRY = false
+local lastJump = 0
+local AGENT_NEXT = os.getenv("HOME") .. "/.dotfiles/bin/agent-next"
+
+local function act(tag, fn)
+  local f = io.open("/tmp/mx-buttons.log", "a")
+  if f then f:write(os.date("%H:%M:%S ") .. tag .. (M.DRY and " (dry)" or "") .. "\n"); f:close() end
+  if not M.DRY then fn() end
+end
+local function ghosttyFront()
+  local a = hs.application.frontmostApplication()
+  return a and a:bundleID() == "com.mitchellh.ghostty"
+end
+local function jump()
+  lastJump = hs.timer.secondsSinceEpoch()
+  act("agent-next", function() hs.task.new(AGENT_NEXT, nil, {}):start() end)
+end
+
+function M.forward()
+  if not ghosttyFront() then return jump() end
+  if hs.timer.secondsSinceEpoch() - lastJump < 1 then return act("fwd swallowed (just jumped)", function() end) end
+  act("fwd enter", function() hs.eventtap.keyStroke({}, "return", 0) end)
+end
+M.thumb = jump
+
+if M.fwdKey then M.fwdKey:delete() end
+if M.thumbKey then M.thumbKey:delete() end
+M.fwdKey = hs.hotkey.bind({}, "f17", M.forward)
+M.thumbKey = hs.hotkey.bind({}, "f16", M.thumb)
 
 return M

@@ -1002,7 +1002,7 @@
                         ]
                     },
                     {
-                        "description": "MX Master: hold back = Talon clutch (F18) \u00b7 forward = Enter in Ghostty, else jump to next waiting agent (1s guard) \u00b7 middle in Ghostty = next waiting agent",
+                        "description": "MX Master: hold back = Talon clutch (F18) \u00b7 middle in Ghostty = next waiting agent (forward/thumb: device logitech_hidpp \u2192 F17/F16 \u2192 hammerspoon/mxwheel.lua)",
                         "manipulators": [
                             {
                                 "type": "basic",
@@ -1031,116 +1031,6 @@
                                     },
                                     {
                                         "key_code": "f18"
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "basic",
-                                "from": {
-                                    "pointing_button": "button5",
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "conditions": [
-                                    {
-                                        "type": "device_if",
-                                        "identifiers": [
-                                            {
-                                                "vendor_id": 1133,
-                                                "product_id": 45108
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "type": "frontmost_application_if",
-                                        "bundle_identifiers": [
-                                            "^com\\.mitchellh\\.ghostty$"
-                                        ]
-                                    },
-                                    {
-                                        "type": "variable_if",
-                                        "name": "mx_jumped",
-                                        "value": 1
-                                    }
-                                ],
-                                "to": [
-                                    {
-                                        "key_code": "vk_none"
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "basic",
-                                "from": {
-                                    "pointing_button": "button5",
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "conditions": [
-                                    {
-                                        "type": "device_if",
-                                        "identifiers": [
-                                            {
-                                                "vendor_id": 1133,
-                                                "product_id": 45108
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "type": "frontmost_application_if",
-                                        "bundle_identifiers": [
-                                            "^com\\.mitchellh\\.ghostty$"
-                                        ]
-                                    }
-                                ],
-                                "to": [
-                                    {
-                                        "key_code": "return_or_enter"
-                                    }
-                                ]
-                            },
-                            {
-                                "type": "basic",
-                                "from": {
-                                    "pointing_button": "button5",
-                                    "modifiers": {
-                                        "optional": [
-                                            "any"
-                                        ]
-                                    }
-                                },
-                                "conditions": [
-                                    {
-                                        "type": "device_if",
-                                        "identifiers": [
-                                            {
-                                                "vendor_id": 1133,
-                                                "product_id": 45108
-                                            }
-                                        ]
-                                    },
-                                    {
-                                        "type": "frontmost_application_unless",
-                                        "bundle_identifiers": [
-                                            "^com\\.mitchellh\\.ghostty$"
-                                        ]
-                                    }
-                                ],
-                                "to": [
-                                    {
-                                        "set_variable": {
-                                            "name": "mx_jumped",
-                                            "value": 1
-                                        }
-                                    },
-                                    {
-                                        "shell_command": "/Users/ejfox/.dotfiles/bin/agent-next; (sleep 1; /Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli --set-variables '{\"mx_jumped\":0}') >/dev/null 2>&1 &"
                                     }
                                 ]
                             },
@@ -1196,7 +1086,29 @@
                         "vendor_id": 1133,
                         "product_id": 45108
                     },
-                    "ignore": false
+                    "ignore": false,
+                    "logitech_hidpp": {
+                        "buttons": [
+                            {
+                                "control_id": 86,
+                                "enabled": true,
+                                "to": [
+                                    {
+                                        "key_code": "f17"
+                                    }
+                                ]
+                            },
+                            {
+                                "control_id": 195,
+                                "enabled": true,
+                                "to": [
+                                    {
+                                        "key_code": "f16"
+                                    }
+                                ]
+                            }
+                        ]
+                    }
                 }
             ],
             "name": "Default profile",
