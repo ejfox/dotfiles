@@ -157,6 +157,7 @@ M.HTML = [[
   .c.on{background:#f2f2f2;color:#000;}
   .c.rec.on{background:#ff277d;}   /* pink = recording right now */
   .gap{width:8px;}
+  .g > b{font-weight:400;opacity:.8;}
   body.off #ctl{opacity:.3;}
   .t{all:unset;box-sizing:border-box;min-width:0;min-height:0;display:flex;flex-direction:column;gap:4%;
     padding:5% 6%;--bg:#000;background:var(--bg);color:var(--c);container-type:size;box-shadow:0 0 0 .5px rgba(255,255,255,.16);}
@@ -243,6 +244,11 @@ M.HTML = [[
     for (const it of items) button(ov, it.name, it.on, { item: it.id, on: !it.on }, true);
     const li = group("LIGHTS");
     for (const l of ["onair", "night", "restore", "spotlight"]) button(li, l, false, { light: l }, false);
+    // a reminder, not a control (EJ 2026-12-18)
+    const tip = group("CHAT");
+    const how = document.createElement("b");
+    how.textContent = "!goal … changes the title";
+    tip.appendChild(how);
     fit();
   }
   addEventListener("resize", fit);
