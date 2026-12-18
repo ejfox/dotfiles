@@ -269,11 +269,20 @@ request_path() { # a file argument: check it, make it absolute, pick the app
       card="$HOME/.cache/show/audio/$(basename "${f%.*}")-$key.mp4"
       if [ ! -s "$card" ]; then
         mkdir -p "${card%/*}"
-        # moving waveform (a still read as frozen video); drawn from an 11 kHz copy at 640x360/15 fps to stay cheap
+        # vulpes card (a still read as frozen video): log spectrum (pink) over the whole-file waveform
+        # (fg pink), 10 s hairlines, a teal playhead; played = full colour, unplayed = 30%; a live
+        # waveform strip below. ~4.5 s for 2 min: the PNG is decoded once (loop filter, not -loop 1),
+        # and Apple AAC (aac_at) is ~6x faster than ffmpeg's own.
+        local dur W=800
+        dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f")
         nice -n 15 ffmpeg -nostdin -v error -y -i "$f" -filter_complex \
-          "[0:a]asplit[a][b];[b]aformat=channel_layouts=mono,aresample=11025,showwaves=s=640x360:mode=cline:rate=15:colors=white:scale=sqrt,format=yuv420p[v]" \
-          -map '[v]' -map '[a]' -c:v libx264 -preset ultrafast -crf 30 -threads 1 -c:a aac -b:a 256k "$card.part.mp4" \
+          "[0:a]asplit[s][w];[s]showspectrumpic=s=${W}x250:legend=0:fscale=log:gain=2,format=gray,format=rgb24,lutrgb=r=val*230/255:g=0:b=val*103/255[sp];[w]aformat=channel_layouts=mono,showwavespic=s=${W}x125:colors=0xf2cfdf:scale=sqrt,format=rgb24[wv];[sp][wv]vstack,drawgrid=w=${W}*10/${dur}:h=0:t=1:c=0x333333,format=rgb24,split[b][d];[d]lutrgb=r=val*0.3:g=val*0.3:b=val*0.3,pad=iw*2:ih[dd];[b][dd]hstack" \
+          -frames:v 1 "$card.png" \
+          && nice -n 15 ffmpeg -nostdin -v error -y -i "$card.png" -i "$f" -filter_complex \
+          "[0:v]loop=loop=-1:size=1,setpts=N/10/TB,fps=10,split[p1][p2];[p1]crop=${W}:375:0:0[hi];[p2]crop=${W}:375:x='${W}+t/${dur}*${W}':y=0[lo];[1:a]asplit[a][x];[x]aformat=channel_layouts=mono,aresample=8000,volume=1.5,showwaves=s=${W}x75:mode=p2p:rate=10:colors=0xff277d:scale=lin:draw=full[lv];color=0x6eedf7:s=2x375:r=10[ph];[hi][lo]overlay=x='t/${dur}*${W}':y=0[m];[m][ph]overlay=x='t/${dur}*${W}':y=0:shortest=1[mp];[mp][lv]vstack,format=yuv420p[v]" \
+          -map '[v]' -map '[a]' -t "$dur" -c:v libx264 -preset ultrafast -tune stillimage -crf 30 -threads 2 -c:a aac_at -b:a 256k "$card.part.mp4" \
           && mv "$card.part.mp4" "$card" || { rm -f "$card.part.mp4"; card=""; }
+        rm -f "$card.png"
       fi
       [ -n "$card" ] && f=$card ;;
   esac
