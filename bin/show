@@ -269,14 +269,11 @@ request_path() { # a file argument: check it, make it absolute, pick the app
       card="$HOME/.cache/show/audio/$(basename "${f%.*}")-$key.mp4"
       if [ ! -s "$card" ]; then
         mkdir -p "${card%/*}"
-        # one still waveform, looped at 1 fps under the sound: QuickTime's scrubber is the playhead
+        # moving waveform (a still read as frozen video); drawn from an 11 kHz copy at 640x360/15 fps to stay cheap
         nice -n 15 ffmpeg -nostdin -v error -y -i "$f" -filter_complex \
-          "[0:a]aformat=channel_layouts=mono,showwavespic=s=1280x720:colors=white:scale=sqrt" -frames:v 1 "$card.png" \
-          && nice -n 15 ffmpeg -nostdin -v error -y -loop 1 -framerate 1 -i "$card.png" -i "$f" -map 0:v -map 1:a \
-          -c:v libx264 -tune stillimage -preset veryfast -pix_fmt yuv420p -threads 2 -c:a aac -b:a 256k \
-          -t "$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f")" "$card.part.mp4" \
+          "[0:a]asplit[a][b];[b]aformat=channel_layouts=mono,aresample=11025,showwaves=s=640x360:mode=cline:rate=15:colors=white:scale=sqrt,format=yuv420p[v]" \
+          -map '[v]' -map '[a]' -c:v libx264 -preset ultrafast -crf 30 -threads 1 -c:a aac -b:a 256k "$card.part.mp4" \
           && mv "$card.part.mp4" "$card" || { rm -f "$card.part.mp4"; card=""; }
-        rm -f "$card.png"
       fi
       [ -n "$card" ] && f=$card ;;
   esac
