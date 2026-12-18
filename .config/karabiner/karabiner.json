@@ -1140,7 +1140,7 @@
                                         }
                                     },
                                     {
-                                        "shell_command": "$HOME/.dotfiles/bin/agent-next; (sleep 1; /Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli --set-variables '{\"mx_jumped\":0}') >/dev/null 2>&1 &"
+                                        "shell_command": "/Users/ejfox/.dotfiles/bin/agent-next; (sleep 1; /Applications/Karabiner-Elements.app/Contents/Helpers/karabiner_cli --set-variables '{\"mx_jumped\":0}') >/dev/null 2>&1 &"
                                     }
                                 ]
                             },
@@ -1173,7 +1173,7 @@
                                 ],
                                 "to": [
                                     {
-                                        "shell_command": "$HOME/.dotfiles/bin/agent-next"
+                                        "shell_command": "/Users/ejfox/.dotfiles/bin/agent-next"
                                     }
                                 ]
                             }

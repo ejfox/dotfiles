@@ -5,6 +5,7 @@
 # Fired by the MX Master (Karabiner rule "MX Master: …"): forward button outside Ghostty,
 # middle click inside it. `agent-next -n` prints the target without moving.
 PATH=/usr/local/bin:/opt/homebrew/bin:$PATH
+echo "$(date +%T) agent-next $*" >> /tmp/agent-next.log   # proof a button press got here
 
 client=$(tmux list-clients -F '#{client_activity} #{client_name}' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2)
 [ -n "$client" ] || exit 0
