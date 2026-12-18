@@ -1,0 +1,15 @@
+#!/usr/bin/env swift
+// linkpreview URL: what iMessage will show for a link (Apple LinkPresentation): title + og:image size.
+import LinkPresentation
+import AppKit
+let p = LPMetadataProvider()
+p.startFetchingMetadata(for: URL(string: CommandLine.arguments[1])!) { md, err in
+    if let err = err { print("ERR", err); exit(1) }
+    print("title:", md?.title ?? "nil")
+    guard let ip = md?.imageProvider else { print("image: none"); exit(0) }
+    ip.loadObject(ofClass: NSImage.self) { img, _ in
+        if let i = img as? NSImage { print("image:", Int(i.size.width), "x", Int(i.size.height)) } else { print("image: failed") }
+        exit(0)
+    }
+}
+RunLoop.main.run(until: Date().addingTimeInterval(30)); print("timeout")

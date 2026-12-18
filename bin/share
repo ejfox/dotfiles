@@ -1,0 +1,229 @@
+#!/usr/bin/env -S uv run --quiet --script
+# /// script
+# dependencies = ["pillow", "numpy"]
+# ///
+"""share: put files on media.ejfox.com behind a page whose link preview is a picture of what's inside.
+
+  share [--title "Jennings carousel"] [--zip name.zip] FILE...
+
+Uploads to ejfox-media/share/<random>/ : the files (or one uncompressed zip of them with --zip),
+card.png (1200x630 og:image) and index.html. Prints the page URL; send that, not the file URL.
+The card is a chart of the contents: videos are time-aligned filmstrips with their loudness under
+them, on one shared time axis (length = duration); audio is the waveform alone; images are
+thumbnails; anything else is a bar whose length is its size. A .zip argument is charted by its members.
+Always a new random path: the media.ejfox.com edge caches, so overwriting a key keeps serving the old file.
+"""
+import html, json, math, os, secrets, subprocess, sys, tempfile, zipfile
+from pathlib import Path
+import numpy as np
+from PIL import Image, ImageDraw, ImageFont
+
+ACCOUNT = 'deffa184038440afc07f53b5e7583a97'   # the Cloudflare account that owns ejfox-media (wrangler sees two)
+BUCKET, BASE = 'ejfox-media', 'https://media.ejfox.com'
+W, H, M = 1200, 630, 48
+FONTS = Path.home() / 'Library/Fonts'
+HEAD = ImageFont.truetype(str(FONTS / 'ArchivoBlack-Regular.ttf'), 46)
+MONO = ImageFont.truetype(str(FONTS / 'IBMPlexMono-Medium.ttf'), 19)
+SMALL = ImageFont.truetype(str(FONTS / 'IBMPlexMono-Medium.ttf'), 15)
+FG, DIM, FAINT = (242, 242, 242), (150, 150, 150), (70, 70, 70)
+VID = {'.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi'}
+AUD = {'.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.aif', '.aiff'}
+IMG = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.tif', '.tiff'}
+
+
+def probe(p):
+    r = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height',
+                        '-of', 'json', str(p)], capture_output=True, text=True)
+    j = json.loads(r.stdout or '{}')
+    v = [s for s in j.get('streams', []) if s.get('codec_type') == 'video']
+    a = [s for s in j.get('streams', []) if s.get('codec_type') == 'audio']
+    return float(j.get('format', {}).get('duration') or 0), (v[0]['width'], v[0]['height']) if v else None, bool(a)
+
+
+def envelope(p, n):
+    """RMS level per bin, 0..1 (dBFS mapped from -50..-6, so mastered speech still has a shape), n bins across the file"""
+    b = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(p), '-map', '0:a:0', '-ac', '1', '-ar', '4000', '-f', 'f32le', '-'],
+                       capture_output=True).stdout
+    a = np.abs(np.frombuffer(b, np.float32))
+    if not len(a): return np.zeros(n)
+    rms = np.array([np.sqrt(np.mean(c ** 2)) if len(c) else 0 for c in np.array_split(a, n)])
+    return np.clip((20 * np.log10(rms + 1e-9) + 50) / 44, 0, 1)
+
+
+def frame(p, t, h):
+    r = subprocess.run(['ffmpeg', '-v', 'error', '-ss', f'{t:.2f}', '-i', str(p), '-frames:v', '1', '-vf', f'scale=-2:{h}',
+                        '-f', 'image2pipe', '-c:v', 'png', '-'], capture_output=True).stdout
+    from io import BytesIO
+    return Image.open(BytesIO(r)).convert('RGB') if r else None
+
+
+def human(n):
+    for u in ('B', 'KB', 'MB', 'GB'):
+        if n < 1000 or u == 'GB': return f'{n:.0f} {u}' if u in ('B', 'KB') else f'{n:.1f} {u}'
+        n /= 1000
+
+
+def clock(s):
+    s = round(s); return f'{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}' if s >= 3600 else f'{s // 60}:{s % 60:02d}'
+
+
+def card(items, title, out):
+    """items: [(label, path)]; draws the 1200x630 chart"""
+    im = Image.new('RGB', (W, H), 'black'); d = ImageDraw.Draw(im)
+    info = []
+    for label, p in items:
+        dur, vdim, has_a = probe(p) if p.suffix.lower() in VID | AUD else (0, None, False)
+        kind = 'video' if p.suffix.lower() in VID and vdim else 'audio' if p.suffix.lower() in AUD | VID and has_a else \
+               'image' if p.suffix.lower() in IMG else 'file'
+        info.append(dict(label=label, p=p, dur=dur, vdim=vdim, audio=has_a, kind=kind, size=p.stat().st_size))
+    total = sum(i['size'] for i in info); tdur = sum(i['dur'] for i in info)
+    d.text((M, M - 8), title, font=HEAD, fill=FG)
+    sub = f"{len(info)} file{'s' * (len(info) != 1)} · {human(total)}" + (f' · {clock(tdur)} total' if tdur else '')
+    d.text((M, M + 54), sub, font=MONO, fill=DIM)
+    top, bot = M + 104, H - M
+    timed = [i for i in info if i['kind'] in ('video', 'audio')]
+    stills = [i for i in info if i['kind'] == 'image']
+    rest = [i for i in info if i['kind'] == 'file']
+    rows = timed[:6]
+    if len(info) == 1 and info[0]['kind'] == 'video':   # one video: a contact sheet, timestamped, loudness under it
+        i = info[0]; ar = i['vdim'][0] / i['vdim'][1]; wave_h = 50; gh = bot - top - wave_h - 34; gw = W - 2 * M
+        best = None
+        for rws in range(1, 7):   # the grid with the largest frames that fits
+            fh = min((gh - 8 * (rws - 1)) / rws, 10000); cols = max(1, int((gw + 8) // (fh * ar + 8)))
+            if best is None or fh * (rws * cols >= 8) > best[0]: best = (fh * (rws * cols >= 8), rws, cols, fh)
+        _, rws, cols, fh = best; fh = int(fh); fw = int(fh * ar); n = rws * cols
+        x0 = M + (gw - (cols * (fw + 8) - 8)) // 2
+        for j in range(n):
+            t = (j + 0.5) / n * i['dur']; f = frame(i['p'], t, fh)
+            x, y = x0 + j % cols * (fw + 8), top + j // cols * (fh + 8)
+            if f: im.paste(f.resize((fw, fh)), (x, y))
+            lab = clock(t); tw = d.textlength(lab, font=SMALL)
+            d.rectangle((x, y + fh - 20, x + tw + 10, y + fh), fill='black'); d.text((x + 5, y + fh - 19), lab, font=SMALL, fill=FG)
+        cy = bot - 28 - wave_h / 2
+        env = envelope(i['p'], gw // 3) if i['audio'] else np.zeros(gw // 3)
+        for j, v in enumerate(env):
+            hh = max(0.5, v * wave_h / 2); d.rectangle((M + j * 3, cy - hh, M + j * 3 + 1, cy + hh), fill=FG if v > 0 else FAINT)
+        meta = f"{clock(i['dur'])} · {i['vdim'][0]}x{i['vdim'][1]}" + ('' if env.max() > 0 else ' · silent audio' if i['audio'] else ' · no audio')
+        d.text((M, bot - 20), meta, font=SMALL, fill=DIM)
+        im.save(out); return
+    # images and other files share one band at the bottom when timed media is present, else they get the body
+    band = 0 if not (stills or rest) else (110 if rows else bot - top)
+    if rows:
+        maxd = max(i['dur'] for i in rows) or 1
+        axis_h = 26; area = bot - top - band - axis_h - (14 if band else 0)
+        rh = area / len(rows); pw = W - 2 * M
+        for k, i in enumerate(rows):
+            y = top + k * rh; lab_h = 26
+            d.text((M, y), i['label'], font=MONO, fill=FG)
+            meta = f"{clock(i['dur'])}  {human(i['size'])}" + ('' if i['audio'] else '  no audio')
+            d.text((W - M - d.textlength(meta, font=MONO), y), meta, font=MONO, fill=DIM)
+            w = max(8, int(pw * i['dur'] / maxd)); body = rh - lab_h - 12
+            wave_h = body * (0.32 if i['kind'] == 'video' else 1.0); strip_h = int(body - wave_h - 4) if i['kind'] == 'video' else 0
+            yy = int(y + lab_h)
+            if strip_h > 8:   # filmstrip: each frame sits at the moment it shows
+                fw = max(1, round(strip_h * i['vdim'][0] / i['vdim'][1])); n = max(1, math.ceil(w / fw))
+                for j in range(n):
+                    f = frame(i['p'], min(i['dur'] - 0.05, (j + 0.5) * fw / w * i['dur']), strip_h)
+                    if f: im.paste(f.crop((0, 0, min(f.width, w - j * fw), f.height)), (M + j * fw, yy))
+            # loudness: mirrored peak envelope, one bar per 3 px; silence reads as a flat hairline
+            env = envelope(i['p'], max(1, w // 3)) if i['audio'] else np.zeros(max(1, w // 3))
+            cy = yy + strip_h + 4 + wave_h / 2
+            for j, v in enumerate(env):
+                hh = max(0.5, v * wave_h / 2)
+                d.rectangle((M + j * 3, cy - hh, M + j * 3 + 1, cy + hh), fill=FG if v > 0 else FAINT)
+        # shared time axis: length on the page is duration
+        ay = top + area + 4
+        d.line((M, ay, W - M, ay), fill=FAINT)
+        step = next(s for s in (1, 2, 5, 10, 15, 30, 60, 120, 300, 600, 900, 1800, 3600) if maxd / s <= 8)
+        for t in np.arange(0, maxd + 1e-6, step):
+            x = M + pw * t / maxd; d.line((x, ay, x, ay + 5), fill=DIM)
+            lab = clock(t); d.text((min(x, W - M - d.textlength(lab, font=SMALL)), ay + 7), lab, font=SMALL, fill=DIM)
+    if band:
+        y0 = bot - band; others = stills + rest
+        if stills and not rest:   # contact sheet, every image at its own aspect, same height
+            th = band if rows else min(band, 220); x = M; y = y0
+            for i in stills:
+                try: t = Image.open(i['p']); t.thumbnail((10000, th)); t = t.convert('RGB')
+                except Exception: continue
+                if x + t.width > W - M: x, y = M, y + th + 10
+                if y + th > bot: break
+                im.paste(t, (x, y)); x += t.width + 10
+        else:   # bars: length is size, largest first, up to 6 then "+N more"
+            others = sorted(others, key=lambda i: -i['size']); show = others[:6 if not rows else 2]
+            bh = band / max(1, len(show)); big = show[0]['size'] or 1
+            for k, i in enumerate(show):
+                y = y0 + k * bh
+                d.text((M, y), i['label'], font=MONO, fill=FG)
+                lab = human(i['size']); d.text((W - M - d.textlength(lab, font=MONO), y), lab, font=MONO, fill=DIM)
+                d.rectangle((M, y + 28, M + max(2, (W - 2 * M) * i['size'] / big), y + min(bh - 8, 28 + 18)), fill=FG)
+            if len(others) > len(show):
+                d.text((M, bot - 18), f'+{len(others) - len(show)} more', font=SMALL, fill=DIM)
+    if len(timed) > 6: d.text((M, bot - 18), f'+{len(timed) - 6} more', font=SMALL, fill=DIM)
+    im.save(out)
+
+
+def page(title, sub, files, url):
+    links = '\n'.join(f'<li><a href="{html.escape(n)}" download>{html.escape(n)}</a> <small>{human(s)}</small></li>' for n, s in files)
+    t, s = html.escape(title), html.escape(sub)
+    return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{t}</title>
+<meta property="og:title" content="{t}"><meta property="og:description" content="{s}">
+<meta property="og:image" content="{url}card.png"><meta property="og:image:width" content="{W}"><meta property="og:image:height" content="{H}">
+<meta property="og:type" content="website"><meta property="og:url" content="{url}"><meta name="twitter:card" content="summary_large_image">
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ejfox/academic.css@1/academic.css">
+<style>body{{background:#000;color:#f2f2f2}} a{{color:#f2f2f2}} img{{max-width:100%;height:auto}}</style></head>
+<body><main><h1>{t}</h1><p>{s}</p><img src="card.png" alt="what's inside: {t}" width="{W}" height="{H}"><ul>
+{links}
+</ul></main></body></html>'''
+
+
+def put(key, path, ctype):
+    r = subprocess.run(['wrangler', 'r2', 'object', 'put', f'{BUCKET}/{key}', '--file', str(path), '--content-type', ctype, '--remote'],
+                       capture_output=True, text=True, env={**os.environ, 'CLOUDFLARE_ACCOUNT_ID': ACCOUNT})
+    if r.returncode: sys.exit(f'upload failed: {key}\n{r.stderr[-800:]}')
+
+
+def main():
+    a = sys.argv[1:]; title = zipname = None; dry = False
+    while a and a[0].startswith('--'):
+        o = a.pop(0)
+        if o == '--title': title = a.pop(0)
+        elif o == '--zip': zipname = a.pop(0)
+        elif o == '--dry': dry = True   # build card.png + index.html locally, upload nothing
+        else: sys.exit(__doc__)
+    paths = [Path(x).expanduser().resolve() for x in a]
+    if not paths or not all(p.is_file() for p in paths): sys.exit(__doc__)
+    tmp = Path(tempfile.mkdtemp(prefix='share-'))
+    uploads = paths
+    if zipname:
+        z = tmp / (zipname if zipname.endswith('.zip') else zipname + '.zip')
+        with zipfile.ZipFile(z, 'w', zipfile.ZIP_STORED) as zf:
+            for p in paths: zf.write(p, p.name)
+        uploads = [z]
+    # chart the contents: a lone zip argument is opened and its members charted
+    items = [(p.name, p) for p in paths]
+    if len(paths) == 1 and paths[0].suffix.lower() == '.zip':
+        x = tmp / 'members'; x.mkdir()
+        with zipfile.ZipFile(paths[0]) as zf:
+            for n in zf.namelist():
+                q = (x / Path(n).name)
+                if n.endswith('/') or not Path(n).name: continue
+                q.write_bytes(zf.read(n)); items.append((Path(n).name, q))
+        items = items[1:] or items
+    title = title or (Path(zipname).stem if zipname else paths[0].stem if len(paths) == 1 else paths[0].parent.name)
+    card(items, title, tmp / 'card.png')
+    tdur = 0
+    sub = ' · '.join(filter(None, [f'{len(items)} file' + 's' * (len(items) != 1), human(sum(p.stat().st_size for _, p in items))]))
+    url = f'{BASE}/share/{secrets.token_hex(6)}/'
+    (tmp / 'index.html').write_text(page(title, sub, [(p.name, p.stat().st_size) for p in uploads], url))
+    if dry: print(tmp); return
+    key = url[len(BASE) + 1:]
+    for p in uploads: put(key + p.name, p, 'application/zip' if p.suffix == '.zip' else
+                          subprocess.run(['file', '-b', '--mime-type', str(p)], capture_output=True, text=True).stdout.strip())
+    put(key + 'card.png', tmp / 'card.png', 'image/png')
+    put(key + 'index.html', tmp / 'index.html', 'text/html; charset=utf-8')
+    print(url + 'index.html')
+
+
+main()
