@@ -1,0 +1,63 @@
+-- mxwheel: MX Master thumb wheel flips tmux windows while Ghostty is frontmost.
+-- Stepped: sideways scroll piles up until STEP points, fires ONE next/previous-window,
+-- then ignores the wheel for COOLDOWN seconds, so a long roll walks windows at a steady
+-- pace instead of spinning through them.
+-- The tap runs ONLY while Ghostty is frontmost (an active tap holds every scroll event
+-- until Hammerspoon answers; see the hue-key note in init.lua), and it ignores
+-- trackpad / Magic Mouse swipes, which carry a scroll or momentum phase.
+local M = {}
+
+M.STEP = 30          -- points of sideways scroll per step (bigger = more roll per window)
+M.COOLDOWN = 0.18    -- seconds the wheel is ignored after each step
+M.INVERT = false     -- flip if the direction feels backwards
+
+local P = hs.eventtap.event.properties
+local acc, quietUntil = 0, 0
+
+local STEP_SH = [[
+c=$(tmux list-clients -F '#{client_activity} #{client_name}' | sort -rn | head -1 | cut -d' ' -f2)
+[ -n "$c" ] && tmux switch-client -c "$c" -t "$(tmux display -p -c "$c" '#{session_name}'):$1"
+]]
+
+local function step(dir)
+  hs.task.new("/bin/sh", nil, { "-c", "PATH=/usr/local/bin:/opt/homebrew/bin:$PATH; " .. STEP_SH,
+    "mxwheel", dir > 0 and "+" or "-" }):start()
+end
+
+M.tap = hs.eventtap.new({ hs.eventtap.event.types.scrollWheel }, function(e)
+  if e:getProperty(P.scrollWheelEventScrollPhase) ~= 0
+    or e:getProperty(P.scrollWheelEventMomentumPhase) ~= 0 then return false end
+  local dx = e:getProperty(P.scrollWheelEventPointDeltaAxis2)
+  local dy = e:getProperty(P.scrollWheelEventPointDeltaAxis1)
+  if dx == 0 or math.abs(dy) > math.abs(dx) then return false end
+  local now = hs.timer.secondsSinceEpoch()
+  if now < quietUntil then return true end
+  acc = acc + dx
+  if math.abs(acc) >= M.STEP then
+    local dir = acc > 0 and -1 or 1
+    if M.INVERT then dir = -dir end
+    acc, quietUntil = 0, now + M.COOLDOWN
+    step(dir)
+  end
+  return true
+end)
+
+local function sync()
+  local front = hs.application.frontmostApplication()
+  local want = front and front:bundleID() == "com.mitchellh.ghostty"
+  if want and not M.tap:isEnabled() then acc = 0; M.tap:start()
+  elseif not want and M.tap:isEnabled() then M.tap:stop() end
+end
+
+M.appWatcher = hs.application.watcher.new(function(_, ev)
+  if ev == hs.application.watcher.activated then sync() end
+end):start()
+-- macOS drops taps after sleep; restart it on wake if Ghostty is up front
+M.wakeWatcher = hs.caffeinate.watcher.new(function(ev)
+  if ev == hs.caffeinate.watcher.systemDidWake or ev == hs.caffeinate.watcher.screensDidWake then
+    M.tap:stop(); sync()
+  end
+end):start()
+sync()
+
+return M

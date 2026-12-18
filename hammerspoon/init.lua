@@ -8,6 +8,7 @@ _G.obs_lights = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammers
 _G.vclip = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/vclip.lua"))  -- floating CLIP button: vertical backtrack save (guarded)
 _G.tp7_unpublish = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/tp7-unpublish.lua"))  -- ✕ remove links for jams on music.tools (guarded)
 _G.trainbar = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/trainbar.lua"))  -- Metro-North strip atop the Dell (guarded)
+_G.mxwheel = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/mxwheel.lua"))  -- MX Master thumb wheel flips tmux windows in Ghostty, stepped (guarded)
 
 -- ── Config ──────────────────────────────────────────────────────────────
 local STREAK_GAP = 0.8       -- seconds of silence that resets streak
