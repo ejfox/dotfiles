@@ -73,13 +73,13 @@ body = [
   { div = true },
   { k = "H / L", d = "prev / next buffer" },
   { k = "⎵bd", d = "close buffer" },
-  { k = "⎵| / ⎵-", d = "vsplit / hsplit" },
-  { k = "C-h/j/k/l", d = "move between splits" },
   { lbl = "hand it to claude" },
   { k = "⎵yr", d = "copy + relative path", hl = true },
   { k = "⎵ya", d = "copy + absolute path" },
   { o = 'in *visual mode* it copies *file:10-15 \`\`\`code\`\`\`*' },
 ]
+
+[[section]]
 
 [[section]]
 group = "nvim"
