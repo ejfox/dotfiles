@@ -348,5 +348,64 @@ rex.action{ name = "fleet", title = "Agent Fleet", run = function(ctx)
   if pick and agents[tonumber(pick)] then go(ctx, agents[tonumber(pick)]) end
 end }
 
+-- ctrl+a C: a project tab. Pick a ~/code folder (most recently touched first),
+-- or `rex do project dir=...`. Opens a tab named after it: nvim left 60%,
+-- Claude top right, and a strip below that runs `npm run dev` when package.json
+-- has a dev script (EJ's pick), else a shell. Each pane drops to a shell when
+-- its program quits, so the layout never collapses. An open tab of that name
+-- is reused instead of making a second one.
+local function then_shell(cmd)
+  return { "/bin/sh", "-c", cmd .. '; exec "${SHELL:-/bin/zsh}" -l' }
+end
+
+rex.action{ name = "project", title = "Open Project Tab", run = function(ctx, args)
+  local dir = args and args.dir
+  if not dir then
+    local r = rex.exec({ "/bin/sh", "-c", 'ls -td "$HOME"/code/*/ 2>/dev/null | head -40' })
+    local items = {}
+    for line in ((r and r.stdout) or ""):gmatch("[^\n]+") do
+      local d = line:gsub("/$", "")
+      table.insert(items, { id = d, title = d:match("[^/]+$") })
+    end
+    if not items[1] then return end
+    dir = rex.ui.pick{ title = "Project", items = items }
+    if not dir then return end
+  end
+  local name = dir:gsub("/$", ""):match("[^/]+$")
+
+  local view = rex.session.view{}
+  view = (view and view.view) or view
+  for _, w in ipairs((view and view.windows) or {}) do
+    if w.label == name then
+      rex.client.queue("session.select", { session_id = view.session_id, window_id = w.window_id })
+      return
+    end
+  end
+
+  local dev = "true"
+  local pkg = io.open(dir .. "/package.json")
+  if pkg then
+    local body = pkg:read("*a") or ""
+    pkg:close()
+    if body:find('"dev"%s*:') then dev = "npm run dev" end
+  end
+  local function pane(cmd, label)
+    return rex.layout.block{ flavor = "com.superlogical.terminal.shell",
+      options = { command = then_shell(cmd), cwd = dir }, label = label }
+  end
+  local made, err = rex.call("session.new_window", {
+    session_id = view.session_id,
+    window_label = name,
+    layout = rex.layout.horizontal(0.6, pane("nvim", "edit"),
+      rex.layout.vertical(0.65, pane("claude", "claude"), pane(dev, "dev"))),
+  })
+  if err ~= nil then error(err, 0) end
+  -- The app keeps showing its own tab unless told, and a label given at
+  -- creation loses to the program's title, so set it again and select it.
+  rex.call("session.set_window_label", { session_id = view.session_id, window_id = made.window_id, label = name })
+  rex.client.queue("session.select", { session_id = view.session_id, window_id = made.window_id })
+end }
+
+bind("shift+c", "project")
 bind("a", "agent_next")
 bind("shift+a", "fleet")
