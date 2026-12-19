@@ -3,7 +3,7 @@
    Served by preview-server from C:\dev\computah\farm\sd\kit.css (:7861/kit.css).
    Source of truth: ~/.dotfiles/computah/kit.css. Pair: kit.js.
 
-   RULES (EJ 2026-10-03: "color always data-driven", Tufte data density, "color VERY sparingly"):
+   RULES (2026-10-03: color always data-driven, Tufte data density, color very sparingly):
    - Greyscale everything. Hue ONLY encodes data:
        source family of a render:  text-only = --fam-text, seeded img2img = --fam-seeded,
                                    ★ref / best-of = --fam-taste
@@ -15,7 +15,7 @@
   --ink: #dcdce0; --hi: #ffffff; --dim: #6f6f78;
   --fam-text: #ff4d8d; --fam-seeded: #7bf0f9; --fam-taste: #ffffff;
   --fam-studio: #a9a9b0;                                  /* 1-bit Blender studio pieces (greyscale art → grey) */
-  --warn: #e60067;   /* vulpes accent = needs EJ (2026-11-24; was amber #ffb000) */
+  --warn: #e60067;   /* vulpes accent = needs attention (2026-11-24; was amber #ffb000) */
   --mono: "Monaspace Krypton", Consolas, Menlo, "DejaVu Sans Mono", monospace;
   /* viewport-scaled dense text: opt in with font-size: var(--kit-fs) (screens may override) */
   --kit-fs: clamp(10px, min(0.95vw, 0.82vh), 17px);

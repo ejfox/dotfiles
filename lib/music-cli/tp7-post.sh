@@ -135,8 +135,8 @@ else
 fi
 
 # --- 5. publish: new TP-7 jams -> music.tools.ejfox.com (PUBLIC) ---
-# EJ 2026-10-29: auto-publish every new jam, and "be VERY SUPER CLEAR about every single file ever
-# uploaded, no 'secretly' uploading files". So this is the ONLY R2 write in the pipeline, and every
+# Auto-publish every new jam (2026-10-29), and be very clear about every single file ever
+# uploaded: no secret uploads. So this is the ONLY R2 write in the pipeline, and every
 # upload gets: its own notification with the public URL, a row in the vault's music-published.md,
 # and an import.log line. A failed upload notifies too.
 # What qualifies: recordings that arrived in THIS run (new ledger lines) judged "instrumental" by step 4,
@@ -149,7 +149,7 @@ PLEDGER="$HOME/.local/share/music-cli/published.tsv"   # wav <TAB> r2 key <TAB> 
 # whole run for 28 min on 2026-10-29; the list's ✕ remove links still go through Hammerspoon.)
 pnotify() { osascript -e "display notification \"$1\" with title \"TP-7 → music.tools (public)\" sound name \"$2\"" 2>/dev/null; }
 # persistent: a notification is easy to miss when EJ is away, so every publish/hold also leaves a
-# Things to-do in Today that stays until he checks it off (EJ 2026-10-29: "it needs to be persistent")
+# Things to-do in Today that stays until he checks it off.
 things_todo() {   # $1 title, $2 notes
   local q=$(python3 -c 'import sys, urllib.parse as u; print(u.urlencode({"title": sys.argv[1], "notes": sys.argv[2], "when": "today"}, quote_via=u.quote))' "$1" "$2")
   open -g "things:///add?$q" 2>/dev/null
@@ -169,7 +169,7 @@ if [[ -x "$MUSIC" && -n "${before:-}" ]]; then
   for base in $jams; do
     wav="$TP7_ROOT/latest/recordings/$base"
     [[ -f "$wav" ]] || continue
-    # --- privacy layers (EJ 2026-10-29: "make sure we don't leak private notes and voice memos") ---
+    # --- privacy layers (never leak private notes and voice memos) ---
     [[ -e "$TP7_ROOT/cli-memo/$base" ]] && continue                          # TP-7 memo folder: never
     awk -F'\t' -v b="$base" '$1==b && $2!="instrumental"{f=1} END{exit !f}' "$MLEDGER" && continue  # ever judged speech/noise
     grep -rqF -- "${base%.wav}" "$VAULT/voicememos" 2>/dev/null && continue  # has a transcript note
@@ -246,6 +246,6 @@ if [[ -x "$MUSIC" && -n "${before:-}" ]]; then
   done
 fi
 
-# 6. ARCHIVE  copy anything new to the PRIVATE ejfox-archive bucket (EJ 2026-11-18: "archive
-#             automatically more regularly"). Detached so the import isn't held up by the upload.
+# 6. ARCHIVE  copy anything new to the PRIVATE ejfox-archive bucket (2026-11-18: archive
+#             automatically, more regularly). Detached so the import isn't held up by the upload.
 /bin/zsh "$HOME/.local/share/music-cli/tp7-archive.sh" </dev/null >/dev/null 2>&1 &!

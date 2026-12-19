@@ -1,6 +1,6 @@
--- vclip.lua : big floating CLIP button for the vertical canvas backtrack (EJ 2026-10-26:
--- "a big ass floating button I can put anywhere on my two screens ... or if the window is
--- focused, an enter triggers it"). Click it, or focus it and press Enter -> ~/.dotfiles/bin/vclip
+-- vclip.lua : big floating CLIP button for the vertical canvas backtrack: a big floating
+-- button that can sit anywhere on either screen; when the window is focused, Enter
+-- triggers it. Click it, or focus it and press Enter -> ~/.dotfiles/bin/vclip
 -- (Aitum Vertical save_backtrack over obs-websocket). Floats above everything on every space,
 -- drag it by its title bar to either screen; the spot is remembered. Shown while OBS runs.
 -- Console: vclip.show() / vclip.hide()
@@ -32,7 +32,7 @@ local HTML = [[
     max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;}
   body.busy .big{opacity:.4;}
   body.ok button{background:#fff;color:#000;} body.ok .sub{color:rgba(0,0,0,.6);}
-  /* armed = this window has keyboard focus, so Enter will clip (EJ: yellow border when focused) */
+  /* armed = this window has keyboard focus, so Enter will clip (yellow border when focused) */
   html[data-armed] button{box-shadow:inset 0 0 0 6px #ffd400;}
   html[data-armed] .sub{color:#ffd400;}
   html[data-armed] body.ok .sub{color:rgba(0,0,0,.6);}
@@ -92,7 +92,7 @@ local function build()
   local uc = hs.webview.usercontent.new("vclip")
   uc:setCallback(function() run(view) end)
   view = hs.webview.new(frame, { developerExtrasEnabled = false }, uc)
-    :windowStyle({ "titled", "closable", "resizable" })   -- a normal window, not always-on-top (EJ 2026-12-18)
+    :windowStyle({ "titled", "closable", "resizable" })   -- a normal window, not always-on-top
     :windowTitle("CLIP")
     :allowTextEntry(true)
     :deleteOnClose(false)
@@ -119,7 +119,7 @@ function M.js(s)
   if view then view:evaluateJavaScript(s) end
 end
 
--- reopen from the menu bar any time (EJ: "easy to reopen"): click = bring the button back
+-- reopen from the menu bar any time (easy to reopen): click = bring the button back
 -- (and to the front of the floating layer); the X on the button only hides it
 M.menu = hs.menubar.new(true, "vclip")
 if M.menu then

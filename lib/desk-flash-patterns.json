@@ -198,7 +198,7 @@
     }
   },
   "embers": {
-    "_comment": "Night mode (EJ 2026-11-24: 'keep it very chill and conservative, dont even begin to think about turning shit off until 1am'; red = 'the entire house, there is a red scene'). Decided by netrunner.py embers_tick on the PC (clock + Mac presence log + PC cursor), acted on by `desk-event embers <phase>` on the Mac and rgb-dark.ps1 on the PC. Times are local 24h; scenes by ID, applied per light so the exclusion floor in hue-stream.js always holds.",
+    "_comment": "Night mode (2026-11-24: keep it very chill and conservative, don't turn anything off until 1am; red = the entire house, there is a red scene). Decided by netrunner.py embers_tick on the PC (clock + Mac presence log + PC cursor), acted on by `desk-event embers <phase>` on the Mac and rgb-dark.ps1 on the PC. Times are local 24h; scenes by ID, applied per light so the exclusion floor in hue-stream.js always holds.",
     "dusk_from": "23:00",
     "asleep_from": "01:00",
     "morning_from": "06:00",

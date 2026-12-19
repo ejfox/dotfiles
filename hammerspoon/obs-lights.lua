@@ -23,8 +23,8 @@ local function startAutomute()
 end
 
 -- obs-audiowatch: while streaming/recording, prints "ALERT <text>" when the mic is muted or silent
--- or the computah game audio is muted or missing, and "OK <text>" when it's fixed (EJ 2026-12-03:
--- "big alerts if the sound isn't coming thru"). Shown here on every screen. No sound: system audio
+-- or the computah game audio is muted or missing, and "OK <text>" when it's fixed (2026-12-03:
+-- big alerts if the sound isn't coming through). Shown here on every screen. No sound: system audio
 -- is captured by OBS, so a beep would go out on the stream.
 local AUDIOWATCH = os.getenv("HOME") .. "/.dotfiles/bin/obs-audiowatch"
 local BIG = { textSize = 64, textColor = { hex = "#ffffff" }, fillColor = { hex = "#e60067", alpha = 0.95 },
@@ -89,7 +89,7 @@ local function startDiscordFollow()
   M.discordFollow:start()
 end
 
--- computah's OBS follows this one (EJ 2026-12-07): Mac OBS opens -> PC OBS starts with its Teleport output
+-- computah's OBS follows this one (2026-12-07): Mac OBS opens -> PC OBS starts with its Teleport output
 -- on :9100; Mac OBS quits -> PC OBS stops. `computah obs-auto` does the guarding (PC asleep = skipped,
 -- game running = refused, recording/streaming = never stopped, never starts a stream or recording).
 -- Async with a hard timeout so Hammerspoon never waits on the PC.

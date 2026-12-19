@@ -1,8 +1,8 @@
 #!/usr/local/bin/python3
 """muse-steer: FLUX steering EXPERIMENT ARMS for the IMAGINE wall (2026-10-06).
 
-EJ: "implement as much of [the FLUX steering research] as you can, each with
-knobs/levers to independently test their impact later, like scientists."
+Each piece of the FLUX steering research gets its own knob/lever so its impact can be
+tested independently later.
 
 Every wall cell independently rolls three factors (a factorial design), and the
 cell's trace JSON records what it got under `arms`, so exp-report.py can compare

@@ -3,7 +3,7 @@
 
 An MCP server (stdio, stdlib only) over Hammerspoon and `show`. Tools: look, place, undo, clear.
 By hand:  dell-mcp look | dell-mcp place '{"windows":["Finder"]}' | dell-mcp undo | dell-mcp clear thumbs
-EJ, 2026-12-11: Claudes may move his Dell windows freely. Still never: steal focus, close his
+Claudes may move the Dell windows freely (2026-12-11). Still never: steal focus, close his
 windows, touch the iMac, or move anything while he is holding the mouse button (a drag).
 State: ~/.cache/dell. Shares show's Hammerspoon lock, so nothing rearranges at the same time.
 """
@@ -16,7 +16,7 @@ HS = next((p for p in ("/usr/local/bin/hs", "/opt/homebrew/bin/hs") if os.path.e
 SHOW = str(HOME / ".dotfiles/bin/show")
 HANDS_OFF = {"OBS", "OBS Studio", "1Password", "Deskflow", "Hammerspoon"}  # never moved
 # smallest useful size. An app that can't have this is left where it was, never squashed
-# (EJ, 2026-12-11: "try to avoid making discord itty bitty")
+# (2026-12-11: avoid making Discord tiny)
 MIN = {"Discord": (800, 1200), "Slack": (940, 800), "Google Chrome": (900, 650), "Safari": (900, 650), "Obsidian": (700, 700),
        "Messages": (660, 600), "Ghostty": (700, 500), "Finder": (500, 300)}
 MIN_OTHER = (640, 480)

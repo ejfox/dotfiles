@@ -10,8 +10,8 @@
       For best-of-N: JSON per candidate {file, probe, maxsim, pick}. probe =
       preference-model logit; maxsim = highest cosine similarity to the cells
       currently on the wall. pick = argmax(probe - LAMBDA * maxsim) — the probe
-      gives DIRECTION, the penalty forces spread (EJ rejected "similar to my
-      favorites" as a quality signal because it collapses variety).
+      gives DIRECTION, the penalty forces spread ("similar to a favorite" is
+      not used as a quality signal because it collapses variety).
 
 Model = ViT-B-32-quickgelu / openai — same as ~/roadtrip-rank/score.py.
 Shipped by muse-taste-probe; source ~/.dotfiles/computah/taste-embed.py.

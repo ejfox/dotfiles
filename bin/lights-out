@@ -1,5 +1,5 @@
 #!/bin/bash
-# lights-out -- every screen dark, every machine keeps running (EJ 2026-12-10, from bed).
+# lights-out -- every screen dark, every machine keeps running (added 2026-12-10, meant to run from the phone).
 # iMac: both displays to sleep (pmset displaysleepnow; system sleep untouched, so jobs and
 # OBS keep going). computah: on-demand task `displays-off` (monitor off + RGB dark, PC stays up).
 # Phone: the button at http://imacpro.tail1704a7.ts.net:4170 (bin/lights-out-server, tailnet only)

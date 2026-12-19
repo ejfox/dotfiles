@@ -618,7 +618,7 @@ Metro-North strip across the top of the Dell. Full docs: `trainbar/README.md`.
 **What changed**: zen-mode/twilight → snacks.zen/snacks.dim; nvim-notify/noice → snacks.notifier;
 telescope + codeium removed; obsidian.nvim → `obsidian-nvim/obsidian.nvim` fork (`:Obsidian <sub>` syntax);
 Copilot → LazyVim `ai.copilot-native` (0.12 built-in `vim.lsp.inline_completion` + copilot-language-server)
-plus `ai.sidekick` for Next Edit Suggestions (CLI/chat keys deliberately disabled — EJ wants autocomplete, not chat).
+plus `ai.sidekick` for Next Edit Suggestions (CLI/chat keys deliberately disabled — autocomplete, not chat).
 Custom accept-word/line ports live in `lua/plugins/ai.lua`. Sign in once with `:LspCopilotSignIn`.
 
 **Not adopted (yet)**: ui2 (experimental).

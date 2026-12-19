@@ -72,7 +72,7 @@ def pc_vertical():
 
 
 def pc_replay():
-    """iMac OBS closed (gaming night): save computah's OBS replay buffer instead (EJ 2026-10-26)."""
+    """iMac OBS closed (gaming night): save computah's OBS replay buffer instead (2026-10-26)."""
     try:
         cfg = json.load(open(PC_CFG))
         p = obs.ReqClient(host="10.0.0.169", port=cfg.get("server_port", 4455), password=cfg.get("server_password"), timeout=5)

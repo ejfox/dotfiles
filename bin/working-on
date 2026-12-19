@@ -183,7 +183,7 @@ def top_dep(path, root):
 
 def reachable(url):
     """the PC's edge-context-profile is signed into nothing: a URL must render for an anonymous
-    client, or it is not shown (2026-11-24: EJ saw a wall of GitHub 'Page not found' from a private
+    client, or it is not shown (2026-11-24: a wall of GitHub 'Page not found' from a private
     repo). unauthenticated GET, redirects followed, < 400 = ok."""
     code = sh(["curl", "-sS", "-o", "/dev/null", "-w", "%{http_code}", "-m", "8", "-L", "-A", "working-on/1 (ejfox)", url], t=12).strip()
     return code.isdigit() and 100 <= int(code) < 400, code or "no answer"   # curl prints 000 for refused/DNS

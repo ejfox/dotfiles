@@ -2,8 +2,8 @@
 <!-- studio.html: the Blender studio's window, served by preview-server (:7861) from
      farm\sd. The studio renders HEADLESS (blender -b, svc "studio"): the old in-window
      progressive render leaked dwm VRAM (~600 MB/min) and starved FLUX.
-     LIVE HUD (EJ 2026-10-05: "showed a wireframe first of whatever is being rendered,
-     showed a LOT more in-progress frames, a super cyberpunk feel"): the engine publishes
+     LIVE HUD (2026-10-05: show a wireframe first of whatever is being rendered, and
+     a lot more in-progress frames): the engine publishes
      each stage of the piece being made to farm\sd\studio\live\ (state.json + wire / pass1 /
      pass2 / gray / bits .png) and its breadcrumbs to live-progress.txt. This page cuts
      between them as they land; between pieces it replays the last one, so it never sits still.

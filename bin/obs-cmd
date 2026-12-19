@@ -4,7 +4,7 @@
   obs-cmd live          prints live / idle / down (is OBS streaming?)
   obs-cmd scene NAME    switch the program scene (waits up to 60 s for OBS to come up)
   obs-cmd fpv           FPV is ready on computah: switch to "Game · computah" and post a notification.
-                        Called over ssh by computah's stream-ready.ps1 -Fpv (EJ 2026-12-03: fewer
+                        Called over ssh by computah's stream-ready.ps1 -Fpv (fewer
                         clicks from zero to live). Never starts a stream.
   obs-cmd quit-if-idle  quit OBS unless it's streaming or recording; prints quit / busy / down.
                         computah's stream-ready.ps1 -AutoDone calls it, only if it opened this OBS.

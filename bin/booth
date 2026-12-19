@@ -5,7 +5,7 @@
 # VO_Session template only if none exists, or with --new) opens full screen on the
 # portrait Dell (meters + waveform = B-roll when the screen is filmed). The episode
 # script (video-scripts/<slug>.md) opens in Obsidian, full screen on the iMac, at eye
-# level for reading (EJ, 2026-10-20: better ergonomics that way round).
+# level for reading (better ergonomics that way round, 2026-10-20).
 #
 # Focus-proof: no keystrokes and no "frontmost" assumptions. Files open with `open`,
 # windows are found by TITLE, and placement goes through Hammerspoon first, then falls
@@ -78,8 +78,8 @@ say "script: $SLUG.md"
 
 # 2. Session: reuse the episode's working project (the newest one that has takes in it,
 #    else the newest one at all). Only make a new one from the template if none exists
-#    or `booth <slug> --new` is passed. EJ, 10-31: a fresh project every day split his
-#    takes across sessions.
+#    or `booth <slug> --new` is passed. (10-31: a fresh project every day split
+#    takes across sessions.)
 EXISTING=""
 if [ "${2:-}" != "--new" ]; then
   while IFS= read -r p; do

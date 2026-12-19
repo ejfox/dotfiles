@@ -9,7 +9,7 @@ local M = {}
 
 M.STEP = 30          -- points of sideways scroll per step (bigger = more roll per window)
 M.COOLDOWN = 0.18    -- seconds the wheel is ignored after each step
-M.INVERT = true      -- flip if the direction feels backwards (EJ 2026-12-18: inverted)
+M.INVERT = true      -- flip if the direction feels backwards
 
 local P = hs.eventtap.event.properties
 local acc, quietUntil = 0, 0

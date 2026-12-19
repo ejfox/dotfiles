@@ -1,6 +1,6 @@
 #!/usr/local/bin/python3
-"""obs-audiowatch — shout when the stream's sound is broken (EJ 2026-12-03: "surface big alerts if
-like, the sound isn't coming thru, or the mic isn't on, or its muted, little shits like that").
+"""obs-audiowatch — shout when the stream's sound is broken (big alerts when the
+sound isn't coming through, the mic isn't on, or it's muted).
 
 Only while OBS is STREAMING or RECORDING (idle OBS is nobody's business):
   MIC MUTED            the SM7dB is muted or its fader is at zero, outside the BRB/Starting Soon

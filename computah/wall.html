@@ -37,10 +37,10 @@
   .cap .l1, .cap .l2 { display: block; overflow: hidden; text-overflow: ellipsis; }
   .star { font-size: clamp(12px, 7cqw, 30px) !important; } .down { font-size: clamp(11px, 6cqw, 26px) !important; }
   .tick { width: clamp(2px, 1.1cqw, 6px) !important; }
-  /* EJ 2026-09-30: small cells = images only (no caption, no tick); big cells get both lines */
+  /* Small cells = images only (no caption, no tick); big cells get both lines */
   @container (max-width: 199px), (max-height: 150px) { .cap, .tick { display: none !important; } }
   .tick { position: absolute; left: 0; top: 0; bottom: 0; width: 3px; pointer-events: none; }
-  /* 2h render timeline strip — one wall, no modes (EJ 2026-09-30) */
+  /* 2h render timeline strip — one wall, no modes */
   #tl { position: fixed; left: 0; right: 0; bottom: 0; width: 100%; height: var(--tlh); background: var(--bg); border-top: 1px solid var(--rule); z-index: 5; }
   :root { --tlh: clamp(24px, 2.6vh, 48px); }
   #wall { height: calc(100vh - var(--tlh)) !important; }
@@ -73,7 +73,7 @@
   #ovmeta .kbtn.on { color: var(--hi); border-color: var(--dim); }
   @media (max-width: 700px) { #card { flex-direction: column; overflow: auto; } #ovimg { width: 100%; } }
   #ovimg { cursor: zoom-in; }
-  /* NO SCROLLBARS (EJ 2026-10-06): the card grows to fit the image at its own size instead of
+  /* NO SCROLLBARS: the card grows to fit the image at its own size instead of
      squeezing it into 44% of 1120px; meta takes what's left. Wheel/trackpad still scroll long
      prompts, the bars just aren't drawn. The 1:1 view (#px) keeps its bars: they're the map. */
   #card { width: auto; max-width: 96vw; max-height: 92vh; }
@@ -84,7 +84,7 @@
   #ovmeta, #card, #ctl { scrollbar-width: none; }
   #ovmeta::-webkit-scrollbar, #card::-webkit-scrollbar, #ctl::-webkit-scrollbar { display: none; }
   @media (max-width: 700px) { #ovimg { width: 100%; max-width: 100%; max-height: none; } #ovmeta { min-width: 0; max-width: none; } }
-  /* 1:1 (EJ 2026-10-06: "100% full-view pixel-real, no smallifying"): one image pixel = one
+  /* 1:1 (100% full-view pixel-real, no shrinking): one image pixel = one
      screen pixel. CSS width = natural / devicePixelRatio so Windows 125/150% scaling doesn't
      blow it up either. Bigger than the screen → scroll/drag to pan; never scaled to fit. */
   #px { position: fixed; inset: 0; background: #000; z-index: 20; display: none; overflow: auto; cursor: grab; }
@@ -93,12 +93,12 @@
   #px.drag { cursor: grabbing; user-select: none; }
   #pxlbl { position: fixed; left: 8px; bottom: 6px; z-index: 21; font: 12px var(--mono); color: var(--dim); pointer-events: none; display: none; }
   #px.on + #pxlbl { display: block; }
-  /* close buttons (EJ 2026-10-06): same top-right spot on the card and on the 1:1 view */
+  /* close buttons: same top-right spot on the card and on the 1:1 view */
   .xbtn { position: fixed; top: 12px; right: 12px; background: var(--bg); font: 14px var(--mono); padding: .3em .8em; }
   #ov .xbtn { z-index: 11; }
   #pxclose { z-index: 22; display: none; }
   #px.on ~ #pxclose { display: block; }
-  /* MOTION (EJ 2026-10-06 polish pass): the piece itself travels — cell → card → 1:1 and back
+  /* MOTION (2026-10-06 polish pass): the piece itself travels — cell → card → 1:1 and back
      (View Transitions shared element 'piece'); the rest of the page crossfades underneath.
      One ease everywhere: fast out of the gate, long soft landing. prefers-reduced-motion = none. */
   :root { --ease: cubic-bezier(.2, .8, .2, 1); }
@@ -129,7 +129,7 @@
   <span id="nlabel" style="color:var(--ink);min-width:50px;text-align:center"></span>
   <button class="kbtn" onclick="stepN(1)">+</button>
   <button class="kbtn" id="fitbtn" onclick="toggleFit()"></button>
-  <!-- source toggle (EJ 2026-10-04): shared via the server, so every screen + the generator follow -->
+  <!-- source toggle: shared via the server, so every screen + the generator follow -->
   <span class="sep"></span>
   <span class="lbl">show</span>
   <button class="kbtn mode" data-m="flux" onclick="setMode('flux')" title="key 1">○ flux</button>
@@ -235,7 +235,7 @@ function buildGrid() {
     wall.appendChild(d);
     divs.push(d); cells.push(img); stars.push(st); srcs.push(sc); downs.push(dn); caps.push(cp); ticks.push(tk);
   }
-  // STUDIO cells (EJ 2026-10-03: "include the latest blender renders too"): the newest ~10%
+  // STUDIO cells (2026-10-03: include the latest blender renders too): the newest ~10%
   // of the grid are the 1-bit Blender studio's latest pieces, merged into the SAME timeline;
   // applyOrder() shows the newest N×N items and hides the oldest wall cells to make room.
   // MODE (2026-10-04): flux = no studio cells, blender = the whole grid is studio pieces.
@@ -483,10 +483,10 @@ function refreshBadges() {
   }
   applyOrder();
 }
-// CHRONOLOGICAL (EJ 2026-10-03): the generator paints slots round-robin, so slot order said
+// CHRONOLOGICAL (2026-10-03): the generator paints slots round-robin, so slot order said
 // nothing about time. Cells keep their slot index (inspect/pair/badges use it); only the
 // VISUAL order changes: NEWEST TOP-RIGHT (the cell being painted), each row read right→left,
-// rows getting older downward, OLDEST BOTTOM-LEFT (EJ's call).
+// rows getting older downward, OLDEST BOTTOM-LEFT.
 // FLIP: when the timeline reshuffles (a render lands, a studio piece arrives, the mode flips),
 // every cell glides from where it was to where it now belongs instead of teleporting.
 let builtAt = 0;

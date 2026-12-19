@@ -1,9 +1,8 @@
 #!/usr/local/bin/python3
 """muse-visualize — creatively translate EJ's NOTES into drawable image subjects, fresh each time.
 
-EJ 2026-10-03: "we need to do a better job translating the concepts in my notes into visual
-nouns and symbols", then "we shouldn't be hard-coding 60 concepts, we should be more
-creatively translating them out of the notes". So: no fixed concept list.
+The concepts in the notes get translated into visual nouns and symbols, not hard-coded
+as a list of 60 concepts. So: no fixed concept list.
 
 Each refill samples random PASSAGES (paragraphs, not titles) from anywhere in both Obsidian
 vaults + project READMEs — weighted toward recent writing, with deep-archive pulls — and asks

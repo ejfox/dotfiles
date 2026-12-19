@@ -10,7 +10,7 @@ return {
     opts = {
       completion = {
         menu = {
-          -- EJ 2026-12-03: "gray text only". Copilot ghost text is the default;
+          -- Gray ghost text only. Copilot ghost text is the default;
           -- the menu appears only on <C-Space> (was on screen with ghost text 21%
           -- of typing pauses, two competing suggestions).
           auto_show = false,

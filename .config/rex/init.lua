@@ -93,7 +93,7 @@ rex.bind("repeat/shift+l", "pane.resize", { amount = 5, direction = "right" })
 
 -- ======================================================================
 -- Migrated from Ghostty (~/.config/ghostty/config), 2026-12-13
--- cmd+k clears (EJ's choice); the session picker moves to ctrl+a f.
+-- cmd+k clears; the session picker moves to ctrl+a f.
 -- ======================================================================
 rex.bind("cmd+k", "com.superlogical.terminal.clear")
 rex.bind("ctrl+a>f", "session.switch")

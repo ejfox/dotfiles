@@ -867,8 +867,8 @@ tp7_analyze_audio() {
   echo "speech|${slug}"
 }
 
-# Privacy gate before ANY upload (EJ 2026-10-29: "make sure we don't leak private notes and voice memos
-# that come from the same device"). tp7_analyze_audio only hears the first 30 s; this transcribes the
+# Privacy gate before ANY upload (private notes and voice memos
+# come from the same device and must never leak). tp7_analyze_audio only hears the first 30 s; this transcribes the
 # WHOLE file. Prints the number of real words heard (bracketed/parenthetical annotations like [Music]
 # don't count; sung lyrics DO count, so a vocal jam gets held for EJ, never published by accident).
 # Exit 0 = clean, safe to publish. Anything else, including "couldn't check", = do NOT upload.
@@ -895,8 +895,7 @@ tp7_safe_to_publish() {
   (( words <= limit ))
 }
 
-# Undo a TP-7 auto-publish (EJ 2026-10-29: "i listen to a few, WOOPS gotta delete one, that moment
-# should be built in"). Called by the ✕ remove links in the vault's music-published.md via
+# Undo a TP-7 auto-publish (deleting one right after listening has to be built in). Called by the ✕ remove links in the vault's music-published.md via
 # Hammerspoon (hammerspoon://tp7-unpublish?key=...). Deletes the MP3 from R2, verifies it's gone,
 # strikes the row, notifies. The wav stays local and its ledger line stays, so it is never re-uploaded.
 cmd_tp7_unpublish() {

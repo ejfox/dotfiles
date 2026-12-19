@@ -60,7 +60,7 @@ def office(allowed=ALLOWED):
 def put(light, body):
     req("PUT", f"light/{light['id']}", body)
 
-# Spotlight (EJ 2026-12-07, "for emphasis, lol"): key to 95% at its coldest white, every other
+# Spotlight (2026-12-07, for emphasis): key to 95% at its coldest white, every other
 # Office + Bedroom light out. A toggle: the second press puts every light back from SPOT.
 SPOT_ROOMS = {"office", "bedroom"}
 NEVER = {"front room"}               # the excluded room, refused here whatever ALLOWED says

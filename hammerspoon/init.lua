@@ -460,7 +460,7 @@ local AUTOPLACE_MIN_W, AUTOPLACE_MIN_H = 500, 300 -- px; skips dialog/panel-size
 
 local AUTOPLACE_HOMES = {
   -- app              screen (name substring)  slot (SNAP_UNITS)  evidence, Jul 2026 logs
-  -- Safari fills slots in order (EJ, 2026-11-05): 1st window iMac left, 2nd
+  -- Safari fills slots in order (2026-11-05): 1st window iMac left, 2nd
   -- iMac right, 3rd Dell top, 4th Dell bottom. Each new window takes the first
   -- slot no other (non-full-screen) window covers; past that, macOS placement stands.
   ["Safari"]        = { sequence = {
@@ -483,7 +483,7 @@ local AUTOPLACE_HOMES = {
                           { screen = "DELL", slot = "bottom", label = "Dell bottom" },
                         } },
   -- Fantastical | Things share a Dell half as two quarters, top row if free
-  -- else bottom (EJ, 2026-11-05: "split ... 25 25 top or bottom")
+  -- else bottom (2026-11-05: 25/25 split, top or bottom)
   ["Fantastical"]   = { sequence = {
                           { screen = "DELL", slot = "topLeft",    label = "Dell top-left quarter" },
                           { screen = "DELL", slot = "bottomLeft", label = "Dell bottom-left quarter" },
@@ -762,7 +762,7 @@ function deskLayoutTry(name)  -- global: Karabiner ⌥Space 1-4
 end
 
 -- ── OBS reveal: a finished recording pops up in Finder on the Dell ──────────
--- Added 2026-10-04 (EJ asked). When OBS finishes writing a recording into
+-- Added 2026-10-04. When OBS finishes writing a recording into
 -- ~/Movies (record stop, replay-buffer save, Aitum -vertical), Finder reveals
 -- it — selected — in the bottom 30% of the portrait DELL.
 --

@@ -1,9 +1,8 @@
 #!/usr/local/bin/python3
 """studio-words — the vocabulary the 1-bit Blender studio writes INTO its pieces.
 
-EJ 2026-10-04: "loving the radically dope 1bit stuff… especially when text / labels echo my
-work and projects". So the studio's annotation layer labels its forms with EJ's own words,
-fresh each sync (no fixed list):
+Text and labels in the 1-bit pieces should echo the owner's own work and projects. So the
+studio's annotation layer labels its forms with his own words, fresh each sync (no fixed list):
   projects   repos under ~/code, most recently committed first
   commits    recent commit subjects (14 days), conventional-commit prefixes stripped
   notes      titles of notes touched in the last 45 days (both Obsidian vaults)
@@ -73,7 +72,7 @@ for v in VAULTS:
                 notes.append((age, s))
 notes = [s for _, s in sorted(set(notes))][:120]
 
-# EJ 2026-10-13: "render out some of these quotes randomly as a few scenes or effects" —
+# Quotes render randomly as a few scenes or effects (2026-10-13) —
 # pulls EJ's own words (checked against transcripts, see the note's own gate) from any
 # agent-vault note tagged "reverse-funnel" in frontmatter, not just today's. Only the
 # attributed #### <ID> quote entries, never the "Top 10" re-listing (different markup, so

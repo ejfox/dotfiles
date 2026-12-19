@@ -1,6 +1,5 @@
 #!/usr/bin/python3
-"""codex-review -- the automatic coordinator for computah's Codex queue (EJ 2026-11-30: "let's get this
-all gucci and self-running"; picked "Judge + lesson + follow-up").
+"""codex-review -- the automatic coordinator for computah's Codex queue (self-running: judge + lesson + follow-up).
 
 When a Codex result lands in ~/Desktop/from-computah/codex/, headless Claude (read-only tools) judges the
 REAL output against the job prompt, Codex's house rules and LESSONS.md, and returns structured JSON.

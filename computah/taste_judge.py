@@ -42,7 +42,7 @@ picks the highest vN.)
 
 Diversity: score() returns maxsim_to_wall (cosine to the cells on the wall) and
 pick = argmax(logit − LAMBDA·maxsim): the judge gives DIRECTION, the penalty keeps
-the wall from collapsing onto its favorites (EJ's rule — similarity-to-a-favorite is
+the wall from collapsing onto its favorites (similarity-to-a-favorite is
 the wrong signal).
 """
 import csv, glob, json, math, os, sys, time

@@ -1,7 +1,6 @@
--- scenedeck.lua : floating scene switcher for OBS, a virtual stream deck (EJ 2026-12-18: "a
--- virtual one floating at the bottom of my screen, resizable, like that cool clip trigger
--- window ... JUST of the scenes I use for streaming not the part scenes ... color coded,
--- maybe even little diagrams"). Under the tiles, one control row (same day: record + 1080p60/4K30,
+-- scenedeck.lua : floating scene switcher for OBS, a virtual stream deck: floating at the
+-- bottom of the screen, resizable, like the clip trigger window, only the scenes used for
+-- streaming (not the part scenes), color coded, with little diagrams. Under the tiles, one control row (record + 1080p60/4K30,
 -- overlay toggles with presets, Office lights) so the OBS window can stay buried.
 -- One tile per main-canvas scene (no "Part ·", no vertical "V "), in OBS's own order. Color =
 -- lane (the word before the "·"). The diagram is that scene's real layout, drawn from the scene
@@ -244,7 +243,7 @@ M.HTML = [[
     for (const it of items) button(ov, it.name, it.on, { item: it.id, on: !it.on }, true);
     const li = group("LIGHTS");
     for (const l of ["onair", "night", "restore", "spotlight"]) button(li, l, false, { light: l }, false);
-    // a reminder, not a control (EJ 2026-12-18)
+    // a reminder, not a control
     const tip = group("CHAT");
     const how = document.createElement("b");
     how.textContent = "!goal … changes the title";
@@ -413,7 +412,7 @@ local function build()
   local uc = hs.webview.usercontent.new("scenedeck")
   uc:setCallback(function(msg) onPage(msg.body) end)
   view = hs.webview.new(frame, { developerExtrasEnabled = false }, uc)
-    :windowStyle({ "titled", "resizable", "nonactivating" })   -- a normal window, not always-on-top (EJ 2026-12-18)
+    :windowStyle({ "titled", "resizable", "nonactivating" })   -- a normal window, not always-on-top
     :windowTitle("SCENES")
     :deleteOnClose(false)
     :closeOnEscape(false)

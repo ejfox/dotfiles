@@ -208,7 +208,7 @@ PY
     rssh "powershell -NoProfile -ExecutionPolicy Bypass -File C:\\dev\\computah\\bin\\obs-ctl.ps1 auto-$mode" | tr -d '\r'
     ;;
   stream-ready|stream-done)
-    # One click for streaming through the iMac's OBS (pc/stream-ready.ps1, EJ 2026-10-21): stream mode
+    # One click for streaming through the iMac's OBS (pc/stream-ready.ps1, 2026-10-21): stream mode
     # (game-guard holds FLUX/LLM/studio off the GPU), PC OBS + teleport :9100, VoiceMeeter + default
     # output + VBAN at this Mac's current IP, the Mac's OBS + VBAN Receptor. Runs in EJ's PC session
     # (task stream-ready/stream-done, visible checklist window); same as the desktop icons.
@@ -216,7 +216,7 @@ PY
     sleep 45; rssh "powershell -NoProfile -Command \"Get-Content C:\\dev\\computah\\logs\\stream-ready.log -Tail 12\"" 2>/dev/null | tr -d '\r'
     ;;
   fpv)
-    # EJ 2026-12-03: "the fewer clicks to go from zero to live the better". Launching the sim is the
+    # Fewest clicks from zero to live (2026-12-03). Launching the sim is the
     # whole job: game-guard.ps1 sees it within 20 s and runs stream-ready.ps1 -Fpv (hidden), which
     # ends with a notification here. Going live stays EJ's click in the iMac OBS.
     if ! nc -z -G 2 "$LAN_IP" 22 2>/dev/null && ! nc -z -G 2 "$TS_IP" 22 2>/dev/null; then
@@ -297,7 +297,7 @@ PS
   doctor)
     # One-shot health check + auto-heal of the whole PC integration. Safe to
     # run anytime; starts the preview server and heals deskflow if needed.
-    # --scheduled (daily LaunchAgent com.ejfox.computah-doctor, EJ 2026-10-31): also fixes
+    # --scheduled (daily LaunchAgent com.ejfox.computah-doctor, 2026-10-31): also fixes
     # the safe, reversible things below, then sends ONE alert via anomalywatch listing
     # what's still wrong and what it fixed; silent when healthy. Never wakes the PC.
     # A checker must never die mid-run: under the script's `set -e` + pipefail, one SSH
@@ -349,7 +349,7 @@ PS
       rssh "schtasks /run /tn preview-server >nul" 2>/dev/null; sleep 3
       [ "$(curl -s -m3 -o /dev/null -w '%{http_code}' "http://$h:7861/wall.html" 2>/dev/null)" = "200" ] && ok "preview server STARTED (:7861)" || bad "preview server won't start"
     fi
-    # muse loop: the art wall is RETIRED (EJ 2026-11-24); a running loop would keep reviving sd-server
+    # muse loop: the art wall is RETIRED (2026-11-24); a running loop would keep reviving sd-server
     if pgrep -f "computah muse-loop" >/dev/null; then
       bad "muse-loop still running on this Mac (art wall retired 2026-11-24): launchctl bootout gui/$(id -u)/com.ejfox.muse"
     else
@@ -463,7 +463,7 @@ PS
     fi
     # Qwen holds ~9 GB of VRAM; the policy is off when done (report only, a session may be using it)
     # The scrap mill (HOLD_scrap-mill) keeps Qwen loaded on purpose while it drains its backlog
-    # and unloads it when done (EJ, 2026-11-30: "mill first"); only Qwen with no mill hold is a leftover.
+    # and unloads it when done (2026-11-30: mill first); only Qwen with no mill hold is a leftover.
     if nc -z -G 3 "$h" 8085 2>/dev/null; then
       case "$pchold" in
         *HOLD_scrap-mill*) ok "Qwen (:8085) loaded for the scrap mill (HOLD_scrap-mill)" ;;
@@ -483,7 +483,7 @@ PS
     ;;
 
   snapshot)
-    # Config drift + restorable copy (EJ 2026-11-24, "failsafes that will come in handy later").
+    # Config drift + restorable copy (2026-11-24, a failsafe for later).
     # pc/snapshot.ps1 stages the live state that matters (enabled task list + actions, the look
     # registry values + power-plan wake facts, komorebi.json/.bar.json, whkdrc, WT settings.json,
     # both PS profiles, the AHK input map) in farm\doctor\snapshot; this pulls it into
@@ -791,8 +791,8 @@ PYEOF
       # taskkill from SSH can't stop it ("no running instance of the task"), and a raw
       # `schtasks /run` doesn't go through the supervisor — always use svc.ps1.
       start|up|on)
-        # GPU LEASES (2026-10-06): paperize/CRT renders (EJ: "higher priority than the image
-        # wall") hold the card via ~/code/paperize/gpulease, which stops sd-server. Every path
+        # GPU LEASES (2026-10-06): paperize/CRT renders (higher priority than the image
+        # wall) hold the card via ~/code/paperize/gpulease, which stops sd-server. Every path
         # that revives FLUX (ask's restore, game-over, the muse self-heal) comes through here,
         # so refuse while any lease is held. The last `gpulease release` starts it again (it
         # runs after removing its own file). A lease older than 6h is treated as a crashed
@@ -882,8 +882,8 @@ PYEOF
 import os, sys, json, base64, urllib.request
 h = os.environ["HOST"]; ep = os.environ["ENDPOINT"]
 
-# ── EARLY-PREVIEW GATE, LOG-ONLY (2026-10-06, EJ: "use my taste as frame-by-frame
-#    feedback as flux generates"). Per-step gradient guidance isn't possible in
+# ── EARLY-PREVIEW GATE, LOG-ONLY (2026-10-06: taste as frame-by-frame
+#    feedback as flux generates). Per-step gradient guidance isn't possible in
 #    stable-diffusion.cpp, but composition mostly settles in the first ~25% of the
 #    denoise, and sd-server (bin-previews build, --preview-path --preview-interval 1)
 #    already writes a TAE-decoded farm\sd\preview.png EVERY STEP for the wall's live
@@ -1580,8 +1580,8 @@ PYEOF
       # Mine fresh organic motifs from your world each wall (fast, no model).
       # --trace carries "motif<TAB>which note/wikilink it came from" for the wall trace.
       MOTIF=(); MOTIF_SRC=()
-      # VISUAL TRANSLATION (2026-10-03, EJ: "translate the concepts in my notes into visual nouns
-      # and symbols" + "don't hard-code 60 concepts, creatively translate them out of the notes"):
+      # VISUAL TRANSLATION (2026-10-03: translate the concepts in the notes into visual nouns
+      # and symbols, no hard-coded list of 60 concepts):
       # motifs are FRESH subjects muse-visualize wrote from random note PASSAGES (assigned metaphor
       # move + distant source domain), consumed once each; the bank refills itself in the background.
       while IFS=$'\t' read -r _m _note _pass; do
@@ -1909,15 +1909,15 @@ PYEOF
       # BENCH (2026-10-02): during EJ's chart-desk making slot (09:00 until `desk shipped`),
       # MUSE_BENCH_PCT of cells seed from today's chart, so the wall reinterprets the story
       # he's making. `desk bench --png` prints the chart path only while the slot is open.
-      # 2026-10-04: OFF by default. EJ doesn't want bar-chart cells on the wall at all.
+      # 2026-10-04: OFF by default. No bar-chart cells on the wall.
       # Opt back in with MUSE_BENCH_PCT=<n>.
       _bench=""; [ "${MUSE_BENCH_PCT:-0}" -gt 0 ] && [ $((RANDOM % 100)) -lt "${MUSE_BENCH_PCT:-0}" ] \
         && _bench=$("$HOME/.local/bin/desk" bench --png 2>/dev/null)
       # STUDIO (2026-10-02): MUSE_STUDIO_PCT of cells seed from a recent 1-bit Blender
       # studio piece, so the wall reinterprets the studio while the studio already eats
       # wall renders as textures/backdrops (studio_engine.py) — a two-way loop.
-      # 2026-10-06 (EJ: re-feed the blender renders as base images "maybe 60% of the
-      # time"): default 10 → 60, checked BEFORE the screen/arena/photo/ref rolls, so
+      # 2026-10-06 (re-feed the blender renders as base images about 60% of the
+      # time): default 10 → 60, checked BEFORE the screen/arena/photo/ref rolls, so
       # those share the other 40%. No crew sets it. Pick: MUSE_STUDIO_FAV_PCT (25) from
       # EJ's studio ★ (/studiofavlist), else the newest 60, linearly weighted to newer.
       # Seed = the full-res masterpiece PNG (sips shrinks it to 640, which melts the
@@ -2056,7 +2056,7 @@ print(random.choices(i, weights=range(len(i), 0, -1))[0] if i else "")' 2>/dev/n
 
       # subject was set by the brevity roll; style is per-cell (may be empty → bare).
       if [ -n "$cell_style" ]; then full="$subject, $cell_style"; else full="$subject"; fi
-      # EJ 2026-10-21: "scalpel the stained glass shit out of the prompts". The style/subject lists no
+      # 2026-10-21: scrub the stained-glass look out of the prompts. The style/subject lists no
       # longer carry it, but recycled favorite prompts and the LLM bank still can, so every wall prompt
       # is scrubbed here, before steering/logging/render (a hand-typed `computah imagine` is untouched).
       full=$(printf '%s' "$full" | perl -pe 's/,?\s*(made of |in the style of |as )?(stained|leaded)[ -]?glass( windows?| panes?)?//gi; s/,?\s*leaded black outlines//gi; s/,?\s*luminous saturated panes//gi; s/,?\s*(rose|cathedral) windows?//gi; s/^[\s,]+//; s/^of\s+//i; s/\s+,/,/g; s/,{2,}/,/g')
@@ -2212,7 +2212,7 @@ PYT
     _hue_daemon_pid() { pgrep -f "hue-stream.js daemon" 2>/dev/null | head -1; }
     # NOTE (2026-09-10): NO auto-start of the Hue daemon here anymore. A
     # standing daemon holds the DTLS entertainment session, which silently
-    # blocks the bridge's own scenes (EJ's sun-synced wake-up got replaced
+    # blocks the bridge's own scenes (the sun-synced wake-up got replaced
     # by the wave overnight). Desk-mirror is now opt-in: `computah rgb hue`
     # starts it, `computah rgb off` (or trigger quit) stops it. Event
     # flashes don't need it — rgb-flash opens one-shot sessions on demand.
@@ -2338,8 +2338,7 @@ for l in e.get("log",[])[-5:]: print(" ", l)' 2>/dev/null || echo "wall feed unr
     ;;
 
   codex)
-    # Codex's job queue on the PC (computah-telemetry pc/codex-queue.ps1, EJ 2026-11-28: "help our
-    # little codex buddy be all he can be"). One job at a time, interrupted jobs resume, 3 attempts,
+    # Codex's job queue on the PC (computah-telemetry pc/codex-queue.ps1, 2026-11-28). One job at a time, interrupted jobs resume, 3 attempts,
     # results land in ~/Desktop/from-computah/codex/<slug>.result.md.
     #   computah codex                  state: running job, queue, gate, idle since, recent done/failed
     #   computah codex add <prompt.md> [C:\\cwd]   queue a job (default cwd C:\dev\computah)
