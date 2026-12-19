@@ -187,3 +187,82 @@ for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
     return true
   end)
 end
+
+-- ======================================================================
+-- Agent fleet. Claude Code reports its state to Rex on its own, so the fleet
+-- is a read of every pane's program_status across sessions.
+--   ctrl+a a  jump to the next agent that needs you (◆ blocked, then ● done)
+--   ctrl+a A  pick any agent from a list
+-- ◆ blocked/error  ● done, not looked at  ◇ working  ○ idle or already seen
+-- ======================================================================
+local TERM = "com.superlogical.terminal"
+local RANK = { blocked = 1, error = 1, done = 2, working = 3 }
+local GLYPH = { "◆", "●", "◇", "○" }
+local seen = {} -- block_id -> updated_at of the record we jumped to
+
+local function age(ts)
+  local y, mo, d, h, mi, s = (ts or ""):match("(%d+)-(%d+)-(%d+)T(%d+):(%d+):(%d+)")
+  if not y then return 0 end
+  return os.time() - os.time{ year = y, month = mo, day = d, hour = h, min = mi, sec = s }
+end
+
+local function ago(sec)
+  if sec < 60 then return sec .. "s" end
+  if sec < 3600 then return math.floor(sec / 60) .. "m" end
+  return math.floor(sec / 3600) .. "h"
+end
+
+local function fleet_scan()
+  local agents = {}
+  local list = rex.call("session.list")
+  for _, sess in ipairs((list and list.sessions) or {}) do
+    local bl = rex.session.list_blocks{ session_id = sess.session_id }
+    for _, b in ipairs((bl and bl.blocks) or {}) do
+      local st = rex.block.call(TERM, "program_status", { block_id = b.block_id, session_id = sess.session_id })
+      for _, r in ipairs((st and type(st.records) == "table" and st.records) or {}) do
+        if r.app then
+          local rank = RANK[r.state] or 4
+          if rank == 2 and seen[b.block_id] == r.updated_at then rank = 4 end
+          table.insert(agents, { rank = rank, age = age(r.updated_at), stamp = r.updated_at,
+            msg = r.msg or r.state, session = sess, block = b })
+        end
+      end
+    end
+  end
+  table.sort(agents, function(a, b)
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    return a.age > b.age
+  end)
+  return agents
+end
+
+local function go(ctx, agent)
+  seen[agent.block.block_id] = agent.stamp
+  if agent.session.session_id ~= ctx.session_id then
+    rex.client.queue("session.select", { session_id = agent.session.session_id, window_id = agent.block.window_id })
+  end
+  rex.session.focus_block{ session_id = agent.session.session_id, block_id = agent.block.block_id }
+end
+
+rex.action{ name = "agent_next", title = "Next Agent That Needs You", run = function(ctx)
+  local waiting = {}
+  for _, a in ipairs(fleet_scan()) do
+    if a.rank <= 2 and a.block.block_id ~= ctx.block_id then table.insert(waiting, a) end
+  end
+  if waiting[1] then go(ctx, waiting[1]) end
+end }
+
+rex.action{ name = "fleet", title = "Agent Fleet", run = function(ctx)
+  local agents = fleet_scan()
+  local items = {}
+  for i, a in ipairs(agents) do
+    table.insert(items, { id = tostring(i), title = GLYPH[a.rank] .. "  " .. a.session.label,
+      subtitle = a.msg, detail = ago(a.age) })
+  end
+  if not items[1] then return end
+  local pick = rex.ui.pick{ title = "Agents", items = items }
+  if pick and agents[tonumber(pick)] then go(ctx, agents[tonumber(pick)]) end
+end }
+
+bind("a", "agent_next")
+bind("shift+a", "fleet")
