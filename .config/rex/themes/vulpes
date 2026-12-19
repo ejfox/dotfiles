@@ -1,20 +1,21 @@
-# Vulpes colorscheme for Ghostty
-# https://github.com/ejfox/vulpes.nvim
-#
-# Installation:
-#   Copy to ~/.config/ghostty/themes/vulpes
-#   Add to config: theme = vulpes
+# Vulpes for Rex, matched to what nvim actually draws
+# (vulpes-reddishnovember-dark, read from its live highlight groups 2026-12-19).
+# Changes from the old Ghostty export, which read as "way too red" in TUIs:
+#   red     #ff001e -> #c44569  dusty rose, nvim's Removed/DiffDelete
+#   green   #ffffff -> #b4d455  chartreuse, nvim's Added/DiffAdd
+#   selection #6b1a3d -> #1a3d42  deep teal, nvim's Visual
+# Import: rex -C <client> do client.theme.import path=$HOME/.config/rex/themes/vulpes
 
 background = #000000
 foreground = #f2cfdf
 cursor-color = #e60067
-selection-background = #6b1a3d
+selection-background = #1a3d42
 selection-foreground = #ffffff
 
 # Normal colors
 palette = 0=#0d0d0d
-palette = 1=#ff001e
-palette = 2=#ffffff
+palette = 1=#c44569
+palette = 2=#b4d455
 palette = 3=#ffaa00
 palette = 4=#ff0095
 palette = 5=#ff24ab
@@ -23,8 +24,8 @@ palette = 7=#f2cfdf
 
 # Bright colors
 palette = 8=#735865
-palette = 9=#ff2e2e
-palette = 10=#ffffff
+palette = 9=#e07a96
+palette = 10=#cbe67f
 palette = 11=#ffcc00
 palette = 12=#ff2daf
 palette = 13=#ff40c7
