@@ -4,6 +4,11 @@
 -- Look lives in the app's settings, not here. Themes are themes/vulpes (from
 -- vulpes.nvim extras) and themes/vulpes-light; re-import on a new machine with
 -- `rex -C <client> do client.theme.import path=$HOME/.config/rex/themes/vulpes`.
+-- Chrome (app settings, not init.lua; opacity is a percent), set 2026-12-19:
+--   rex -C <client> do client.setting.interface.appearance.tint value=false
+--   rex -C <client> do client.setting.interface.tabs.color value=never
+--   rex -C <client> do client.setting.interface.active_panes.active_border value=false
+--   rex -C <client> do client.setting.interface.inactive_panes.content_opacity value=85
 
 local P = "ctrl+a>"
 local function bind(keys, action, args) rex.bind(P .. keys, action, args) end
