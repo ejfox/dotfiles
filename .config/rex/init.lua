@@ -37,10 +37,35 @@ bind("h", "pane.focus", { direction = "left" })
 bind("j", "pane.focus", { direction = "down" })
 bind("k", "pane.focus", { direction = "up" })
 bind("l", "pane.focus", { direction = "right" })
-bind("shift+h", "pane.resize", { direction = "left", amount = 5 })
-bind("shift+j", "pane.resize", { direction = "down", amount = 5 })
-bind("shift+k", "pane.resize", { direction = "up", amount = 5 })
-bind("shift+l", "pane.resize", { direction = "right", amount = 5 })
+-- Resize repeats like tmux's bind -r: after ctrl+a H, keep tapping HJKL with
+-- no prefix. Each tap restarts a 600ms window; when it runs out the "resize"
+-- mode exits. Rex modes have no timeout, so a detached sleep calls back in
+-- with the tap's number, and only the latest tap's callback exits.
+local REX = "/Users/ejfox/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+local resize_tap = 0
+
+local function resize(ctx, dir)
+  rex.client.queue("pane.resize", { direction = dir, amount = 5 })
+  resize_tap = resize_tap + 1
+  rex.exec.start({ "/bin/sh", "-c", 'sleep 0.6; exec "$0" -C "$1" do resize_timeout tap="$2"',
+    REX, ctx.client_id, tostring(resize_tap) }, { detach = true, stdout = false, stderr = false })
+end
+
+rex.action{ name = "resize_start", title = "Resize Pane (repeatable)", run = function(ctx, args)
+  resize(ctx, args.direction)
+  rex.client.queue("client.mode.enter", { name = "resize" })
+end }
+rex.action{ name = "resize_step", title = "Resize Pane Again", run = function(ctx, args)
+  resize(ctx, args.direction)
+end }
+rex.action{ name = "resize_timeout", title = "End Resize", run = function(ctx, args)
+  if tonumber(args.tap) == resize_tap then rex.client.queue("client.mode.exit") end
+end }
+
+for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
+  bind("shift+" .. key, "resize_start", { direction = dir })
+  rex.bind("resize/shift+" .. key, "resize_step", { direction = dir })
+end
 bind("z", "pane.zoom")
 bind("x", "pane.close")
 bind("[", "pane.copy_mode.enter")
