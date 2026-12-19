@@ -4,10 +4,18 @@
 -- already loaded; its zen toggles snacks.dim, which replaces twilight).
 -- ============================================================================
 
--- WHY tmux zoom: matches the old zen-mode on_open/on_close behavior so the
--- nvim pane fills the tmux window while focused.
-local function tmux_zoom()
-  if vim.env.TMUX then vim.fn.system("tmux resize-pane -Z") end
+-- WHY zoom: zen should fill the whole terminal window, not just nvim's pane.
+-- Rex and tmux each zoom their own pane. `on` is true on open, false on close.
+local function pane_zoom(on)
+  if vim.env.TMUX then
+    vim.fn.system("tmux resize-pane -Z")
+    return
+  end
+  if vim.env.REX_BLOCK then
+    local flag = "--off"
+    if on then flag = "--on" end
+    vim.system({ "rex", "zoom", flag, vim.env.REX_BLOCK })
+  end
 end
 
 local zen_wo = {
@@ -24,8 +32,8 @@ return {
       zen = {
         toggles = { dim = true, git_signs = false, mini_diff_signs = false },
         win = { width = 100, wo = zen_wo },
-        on_open = tmux_zoom,
-        on_close = tmux_zoom,
+        on_open = function() pane_zoom(true) end,
+        on_close = function() pane_zoom(false) end,
       },
     },
     keys = {

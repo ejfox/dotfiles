@@ -1,14 +1,6 @@
 return {
-  -- Cursor leaves a short smear when it jumps. Same opts as LazyVim's
-  -- ui.smear-cursor extra, declared here so it can stay off inside tmux,
-  -- where the extra repaints stutter. Kill it for a session: :SmearCursorToggle
-  {
-    "sphamba/smear-cursor.nvim",
-    event = "VeryLazy",
-    cond = not vim.env.TMUX and vim.g.neovide == nil,
-    opts = { hide_target_hack = true, cursor_color = "none" },
-  },
-
+  -- Cursor trail: Rex draws one itself (cursor shader "sweep", see
+  -- ~/.config/rex/init.lua), so no smear-cursor plugin here.
   {
     "folke/snacks.nvim",
     opts = {

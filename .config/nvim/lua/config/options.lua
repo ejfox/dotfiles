@@ -18,6 +18,42 @@ if vim.env.REX_BLOCK and not vim.env.TMUX then
 end
 
 -- ============================================================================
+-- REX RESUME (OSC 7577): nvim comes back after a Rex server restart
+-- ============================================================================
+-- Each time a session file is written, tell Rex "nvim -S <that file>". Rex only
+-- trusts files under ~/.local/state/nvim/sessions (rule in ~/.config/rex/init.lua),
+-- which is where persistence.nvim keeps one session per directory.
+-- WHY here: the token must be taken out of the environment before anything
+-- nvim starts (LSPs, terminals) can inherit it.
+-- Recipe: https://www.superlogical.com/rex/docs/customize/resume-rules#example-neovim-sessions
+local rex_token = vim.env.OSC7577_TOKEN
+vim.env.OSC7577_TOKEN = nil
+if rex_token and not vim.env.TMUX then
+  vim.api.nvim_create_autocmd("SessionWritePost", {
+    callback = function()
+      local argv = { "nvim", "-S", vim.v.this_session }
+      for i, arg in ipairs(argv) do argv[i] = vim.base64.encode(arg) end
+      -- This process is nvim's server; Rex runs its parent, the TUI.
+      local body = ("pid=%d:time=%d:argv=%s"):format(vim.uv.os_getppid(), os.time(), table.concat(argv, ","))
+      local mac = vim.fn.sha256(body .. ":" .. rex_token)
+      io.stderr:write("\27]7577;", body, ":mac=", mac, "\27\\")
+    end,
+  })
+  -- WHY save while running: persistence only writes the session on exit, and
+  -- Rex forgets a program 2 seconds after it exits. Save whenever a real file
+  -- is opened or written, so there is always a current session to come back to.
+  vim.api.nvim_create_autocmd({ "BufReadPost", "BufWritePost" }, {
+    callback = function()
+      vim.schedule(function()
+        if vim.g.SessionLoad or vim.v.exiting ~= vim.NIL then return end
+        local ok, persistence = pcall(require, "persistence")
+        if ok then pcall(persistence.save) end
+      end)
+    end,
+  })
+end
+
+-- ============================================================================
 -- PROVIDERS
 -- ============================================================================
 -- WHY off: no plugin here uses remote-plugin hosts (no rplugin/ dirs), so

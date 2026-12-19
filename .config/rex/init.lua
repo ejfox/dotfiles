@@ -20,6 +20,12 @@
 -- Unfocused panes go gray instead of dim: focus-mono.lua, run by
 -- LaunchAgents/com.ejfox.rex-focus-mono.plist.
 
+-- Neovim comes back after a server restart: nvim reports `nvim -S <session>`
+-- (nvim/lua/config/options.lua). -S runs the file, so trust one directory only.
+rex.set("resume.trust.nvim", {
+  command = { "nvim", "-S", rex.match.under("~/.local/state/nvim/sessions") },
+})
+
 local P = "ctrl+a>"
 local function bind(keys, action, args) rex.bind(P .. keys, action, args) end
 
