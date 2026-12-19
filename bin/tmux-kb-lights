@@ -69,6 +69,27 @@ if [ -e "$HOME/.config/tmux-kb-lights.off" ]; then
   exit 0
 fi
 
+# Rex instead of tmux: the rex watcher (~/.config/rex/focus-mono.lua) writes the tab
+# numbers holding a BLOCKED agent you aren't looking at (EJ: blocked only, not done).
+FLEET="$HOME/.local/state/rex/fleet.json"
+if ! tmux list-clients >/dev/null 2>&1 && [ -f "$FLEET" ] && command -v jq >/dev/null 2>&1; then
+  age=$(( $(date +%s) - $(jq -r '.t // 0' "$FLEET") ))
+  want=""
+  [ "$age" -lt 90 ] && want=$(jq -r '.lit // ""' "$FLEET")
+  want=$(echo "$want" | tr ' ' '\n' | grep -E '^[0-9]$' | sort -u | tr '\n' ' ')
+  have=$(cat "$STATE" 2>/dev/null)
+  [ "$want" = "$have" ] && exit 0
+  if [ -z "$want" ]; then release; exit 0; fi
+  args=()
+  for n in 0 1 2 3 4 5 6 7 8 9; do
+    c=000000
+    case " $want " in *" $n "*) c=$COLOR ;; esac
+    args+=("$(led "$n")=$c")
+  done
+  if v set "${args[@]}"; then printf '%s' "$want" > "$STATE"; else printf '%s' "$DIRTY" > "$STATE"; fi
+  exit 0
+fi
+
 # The session you are looking at = the most recently active attached client.
 client=$(tmux list-clients -F '#{client_activity} #{client_flags} #{session_name}' 2>/dev/null | sort -rn | head -1)
 flags=$(echo "$client" | cut -d' ' -f2)

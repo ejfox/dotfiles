@@ -82,16 +82,20 @@ local FLEET = os.getenv("HOME") .. "/.local/state/rex/fleet.json"
 rex.exec({ "/bin/mkdir", "-p", os.getenv("HOME") .. "/.local/state/rex" })
 local seen = {}    -- block_id -> updated_at of the done record you've looked at
 local pending = false
+local last_lit = nil
 
 local function write_fleet()
   pending = false
   local n = { blocked = 0, done = 0, working = 0 }
   local focused = {}
+  local tab_of = {}   -- window_id -> tab number (1-based, as the Voyager number keys)
+  local lit = {}      -- tab numbers holding a blocked agent you aren't looking at
   local list = rex.call("session.list")
   for _, sess in ipairs((list and list.sessions) or {}) do
     local v = rex.session.view{ session_id = sess.session_id }
     v = (v and v.view) or v
-    for _, w in ipairs((v and v.windows) or {}) do
+    for i, w in ipairs((v and v.windows) or {}) do
+      tab_of[w.window_id] = i
       if w.window_id == v.active_window_id and w.focused_block_id then focused[w.focused_block_id] = true end
     end
     local bl = rex.session.list_blocks{ session_id = sess.session_id }
@@ -99,7 +103,10 @@ local function write_fleet()
       local st = rex.block.call("com.superlogical.terminal", "program_status", { block_id = b.block_id, session_id = sess.session_id })
       for _, r in ipairs((st and type(st.records) == "table" and st.records) or {}) do
         if r.app then
-          if r.state == "blocked" or r.state == "error" then n.blocked = n.blocked + 1
+          if r.state == "blocked" or r.state == "error" then
+            n.blocked = n.blocked + 1
+            local tab = tab_of[b.window_id]
+            if tab and tab <= 10 and not focused[b.block_id] then lit[tab % 10] = true end
           elseif r.state == "working" then n.working = n.working + 1
           elseif r.state == "done" then
             if focused[b.block_id] then seen[b.block_id] = r.updated_at end
@@ -109,12 +116,24 @@ local function write_fleet()
       end
     end
   end
+  local keys = {}
+  for k in pairs(lit) do table.insert(keys, k) end
+  table.sort(keys)
+  n.lit = table.concat(keys, " ")
   n.t = os.time()
   local f = io.open(FLEET .. ".tmp", "w")
   if not f then return end
   f:write(rex.json.encode(n))
   f:close()
   os.rename(FLEET .. ".tmp", FLEET)
+  -- Voyager number keys glow teal for tabs with a blocked agent (EJ: blocked only).
+  if n.lit ~= last_lit then
+    last_lit = n.lit
+    rex.exec.start({ os.getenv("HOME") .. "/.dotfiles/bin/tmux-kb-lights" }, {
+      detach = true, stdout = false, stderr = false,
+      env = { PATH = os.getenv("HOME") .. "/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" },
+    })
+  end
 end
 
 local function soon()
