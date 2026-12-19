@@ -85,22 +85,79 @@ local function focused_dir()
   return (d:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end))
 end
 
-rex.action{
-  name = "lazygit_popup",
-  title = "Lazygit Popup",
-  run = function(ctx, args)
-    local _, err = rex.session.new_layer{
-      bounds = { 0.075, 0.075, 0.85, 0.85 },
-      focus = true,
-      layout = rex.layout.block{
-        flavor = "com.superlogical.terminal.shell",
-        options = { command = { "lazygit" }, cwd = focused_dir() },
-      },
-    }
-    if err ~= nil then error(err, 0) end
-  end,
-}
+-- Popups, same keys as the tmux display-popup binds. Each closes when its
+-- program quits. No border: the gray on the panes behind is the frame.
+local function popup(size, command, label)
+  local m = (1 - size) / 2
+  local _, err = rex.session.new_layer{
+    bounds = { m, m, size, size },
+    focus = true,
+    layout = rex.layout.block{
+      flavor = "com.superlogical.terminal.shell",
+      options = { command = command, cwd = focused_dir() },
+      label = label,
+    },
+  }
+  if err ~= nil then error(err, 0) end
+end
+
+rex.action{ name = "lazygit_popup", title = "Lazygit Popup", run = function()
+  popup(0.85, { "lazygit" })
+end }
+rex.action{ name = "tips_popup", title = "Tips", run = function()
+  popup(0.6, { "sh", "-c", "fzf --reverse < ~/.dotfiles/docs/tips.txt" })
+end }
 bind("g", "lazygit_popup")
+bind("shift+/", "tips_popup")
+
+-- Scratch shell (ctrl+a S): one per tab, hides and comes back with its
+-- history, like tmux-scratch-toggle.
+local function find_layer(label)
+  local view = rex.session.view{}
+  view = (view and view.view) or view
+  for _, w in ipairs((view and view.windows) or {}) do
+    if w.window_id == view.active_window_id then
+      for _, layer in ipairs(w.layers or {}) do
+        local node = layer.layout
+        if layer.kind ~= "tiled" and node and node.block_id then
+          local blocks = rex.session.list_blocks{}
+          for _, b in ipairs((blocks and blocks.blocks) or {}) do
+            if b.block_id == node.block_id and b.label == label then return layer end
+          end
+        end
+      end
+    end
+  end
+end
+
+rex.action{ name = "scratch_toggle", title = "Scratch Shell", run = function()
+  local layer = find_layer("scratch")
+  if not layer then return popup(0.8, nil, "scratch") end
+  if layer.state == "minimized" then
+    rex.session.set_layer_state{ layer_id = layer.layer_id, state = "normal", focus = true }
+  else
+    rex.session.set_layer_state{ layer_id = layer.layer_id, state = "minimized" }
+  end
+end }
+bind("shift+s", "scratch_toggle")
+
+-- Quick note (ctrl+a N): same line as the tmux binding, into the Obsidian inbox.
+local INBOX = os.getenv("HOME") .. "/Library/Mobile Documents/iCloud~md~obsidian/Documents/ejfox/inbox.md"
+rex.action{ name = "quick_note", title = "Quick Note", run = function()
+  local text = rex.ui.input{ title = "Quick note" }
+  if type(text) ~= "string" or text == "" then return end
+  local view = rex.session.view{}
+  view = (view and view.view) or view
+  local tab = "rex"
+  for _, w in ipairs((view and view.windows) or {}) do
+    if w.window_id == view.active_window_id and w.label then tab = w.label end
+  end
+  local f = io.open(INBOX, "a")
+  if not f then error("can't open inbox.md", 0) end
+  f:write("- " .. text .. " (captured " .. tab .. ")\n")
+  f:close()
+end }
+bind("shift+n", "quick_note")
 
 -- ======================================================================
 -- Migrated from tmux (~/.tmux.conf), 2026-12-13
