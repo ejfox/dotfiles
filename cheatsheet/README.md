@@ -30,6 +30,11 @@ TUI keys: `j/k ↑/↓` scroll · `C-d/C-u` half-page · `g/G` top/bottom ·
 The sheet is **tabs**, listed in order in `[meta] groups`
 (nvim · git · term · voice · pc · desk · make · ops), plus `all`.
 
+- `keys` (key `9`) is the Voyager board, one drawing per layer, in both the
+  panel and the TUI. It isn't in the TOML: `src/keymap.rs` draws it from the
+  layout cache `~/code/stream-overlays/voyager-layout.json` (refresh that with
+  `voyager-layout-refresh.py` after an Oryx compile). No cache, no tab. With
+  it, `all` is the tenth tab: click it, or `a` in the TUI.
 - Every card has a `group` and shows only on that tab. Keys `1-9` switch tabs
   in both the panel and the TUI; the panel reopens on the last tab you used
   (`cheatsheet.html#git` forces one).

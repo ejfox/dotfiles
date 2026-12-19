@@ -15,6 +15,7 @@ use ratatui::prelude::*;
 use ratatui::widgets::Paragraph;
 
 use crate::inline::{self, Seg};
+use crate::keymap::{self, Keymap};
 use crate::model::{Item, Section, Sheet};
 
 // ── vulpes palette ──────────────────────────────────────────────────────
@@ -317,6 +318,13 @@ fn compose(sheet: &Sheet, filter: &str, query: &str, total_width: usize) -> Vec<
     let cw = colw.saturating_sub(2).max(14); // inner width after the 2-col gutter
     let q = query.to_lowercase();
 
+    // the keys tab is one full-width board per layer, not masonry cards
+    if q.is_empty() && filter == keymap::TAB {
+        if let Some(km) = &sheet.keymap {
+            return board_lines(km, total_width);
+        }
+    }
+
     let mut blocks: Vec<Vec<Line<'static>>> = Vec::new();
     for s in &sheet.sections {
         // a search looks across every tab; otherwise show the current one
@@ -365,6 +373,102 @@ fn compose(sheet: &Sheet, filter: &str, query: &str, total_width: usize) -> Vec<
         composed.push(Line::from(spans));
     }
     composed
+}
+
+// ── keys tab: the Voyager board ─────────────────────────────────────────
+
+/// `s` centered in a cell `w` wide, cut to fit.
+fn cell(s: &str, w: usize) -> String {
+    let cut: String = s.chars().take(w).collect();
+    let pad = w - cut.chars().count();
+    let left = pad / 2;
+    format!("{}{}{}", " ".repeat(left), cut, " ".repeat(pad - left))
+}
+
+/// Every layer as a grid: two text lines per key (tap, then hold or the rest
+/// of a long label), the halves split by a gap, thumbs on their own row.
+/// Teal marks the base keys that get you to the layer.
+fn board_lines(km: &Keymap, width: usize) -> Vec<Line<'static>> {
+    const GAP: usize = 3;
+    let cw = (width.saturating_sub(2 + GAP) / 12).clamp(5, 10);
+    let fit = cw;
+    let faint = Style::default().fg(FAINT);
+    let mut out = vec![Line::from(Span::styled(format!("  {}", keymap::caption(km)), faint))];
+
+    for layer in &km.layers {
+        let vias = keymap::vias(km, layer);
+        out.push(Line::from(""));
+        out.push(Line::from(vec![
+            Span::styled("▌ ", Style::default().fg(FG)),
+            Span::styled(
+                format!("{} · {}", layer.n, layer.name.to_uppercase()),
+                Style::default().fg(FG).bold(),
+            ),
+            Span::styled(
+                format!("   {}", keymap::via_text(&vias)),
+                Style::default().fg(TEAL),
+            ),
+        ]));
+
+        // rows 0-3 are 12 keys each; row 4 is the thumbs under the inner columns
+        for row in 0..5 {
+            let mut top = vec![Span::raw("  ")];
+            let mut under = vec![Span::raw("  ")];
+            for col in 0..12 {
+                if col == 6 {
+                    top.push(Span::raw(" ".repeat(GAP)));
+                    under.push(Span::raw(" ".repeat(GAP)));
+                }
+                let mut index = Some(row * 12 + col);
+                if row == 4 {
+                    index = match col {
+                        4 => Some(48),
+                        5 => Some(49),
+                        6 => Some(50),
+                        7 => Some(51),
+                        _ => None,
+                    };
+                }
+                let key = index.and_then(|i| layer.keys.iter().find(|k| k.i == i));
+                let Some(k) = key else {
+                    top.push(Span::raw(" ".repeat(cw)));
+                    under.push(Span::raw(" ".repeat(cw)));
+                    continue;
+                };
+                if let Some(via) = vias.iter().find(|v| v.i == k.i) {
+                    let teal = Style::default().fg(TEAL).bold();
+                    top.push(Span::styled(cell(&keymap::via_mark(via), cw), teal));
+                    under.push(Span::raw(" ".repeat(cw)));
+                    continue;
+                }
+                let (mut a, mut b, is_hold) = keymap::two_lines(k, fit);
+                let mut under_color = FG;
+                if is_hold {
+                    under_color = DESC;
+                }
+                if a.is_empty() {
+                    top.push(Span::styled(cell("·", cw), faint));
+                    under.push(Span::raw(" ".repeat(cw)));
+                    continue;
+                }
+                // one long word with nothing under it wraps onto the second line
+                let len = a.chars().count();
+                if b.is_empty() && len > fit {
+                    let half = len.div_ceil(2);
+                    b = a.chars().skip(half).collect();
+                    a = a.chars().take(half).collect();
+                }
+                top.push(Span::styled(cell(&a, cw), Style::default().fg(FG)));
+                under.push(Span::styled(cell(&b, cw), Style::default().fg(under_color)));
+            }
+            out.push(Line::from(top));
+            // skip the second line when no key in the row uses it
+            if under.iter().any(|s| !s.content.trim().is_empty()) {
+                out.push(Line::from(under));
+            }
+        }
+    }
+    out
 }
 
 /// Pack section blocks into `ncols` balanced columns, preserving order.

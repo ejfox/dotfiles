@@ -231,6 +231,17 @@
   details.prose[open] summary { color: var(--fg40); }
   details.prose .d { font-style: italic; padding-left: 0; }
 
+  /* keys tab: one full-width Voyager board per layer (src/keymap.rs). No
+     keycaps: the labels' positions carry the stagger. Teal = how you get there. */
+  .boards { column-span: all; display: grid; grid-template-columns: repeat(auto-fit, minmax(520px, 1fr)); gap: 0 10px; }
+  details.board svg { display: block; width: 100%; max-width: 900px; height: auto; margin: 0 auto 4px; }
+  details.board text { text-anchor: middle; dominant-baseline: central; fill: var(--fg80); }
+  details.board text.sub { fill: var(--fg20); }
+  details.board text.via { fill: var(--teal); }
+  details.board .dot { fill: var(--fg10); }
+  details.board .ring { fill: none; stroke: var(--teal); stroke-width: 1.2; }
+  summary .how { color: var(--teal70); margin-left: 8px; margin-right: auto; letter-spacing: 0; text-transform: none; }
+
   .hidden { display: none !important; }
 
   html, body { overflow-x: hidden; } /* never a horizontal bar */

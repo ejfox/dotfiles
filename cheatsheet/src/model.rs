@@ -9,6 +9,10 @@ pub struct Sheet {
     pub meta: Meta,
     #[serde(default, rename = "section")]
     pub sections: Vec<Section>,
+    /// The Voyager board for the `keys` tab. Set at load time from the local
+    /// layout cache (keymap.rs); None when that cache isn't on this machine.
+    #[serde(skip)]
+    pub keymap: Option<crate::keymap::Keymap>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -151,6 +151,9 @@ pub fn cards(sheet: &Sheet) -> String {
         out.push_str(&section_html(s));
         out.push('\n');
     }
+    if let Some(km) = &sheet.keymap {
+        out.push_str(&crate::keymap::html(km));
+    }
     out
 }
 

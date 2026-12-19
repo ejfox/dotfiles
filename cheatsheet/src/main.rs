@@ -7,6 +7,7 @@
 mod context;
 mod html;
 mod inline;
+mod keymap;
 mod model;
 mod tui;
 
@@ -36,6 +37,10 @@ fn load_sheet() -> Result<Sheet, String> {
     let mut sheet: Sheet =
         toml::from_str(&raw).map_err(|e| format!("parsing {}: {e}", p.display()))?;
     context::arrange(&mut sheet);
+    sheet.keymap = keymap::load();
+    if sheet.keymap.is_some() {
+        sheet.meta.groups.push(keymap::TAB.into());
+    }
     Ok(sheet)
 }
 
