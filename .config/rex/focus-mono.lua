@@ -12,8 +12,8 @@
 
 -- Each vulpes ANSI color as a neutral gray of the same perceived lightness,
 -- scaled to 72% so unfocused panes recede (CIE L*; generated, see git log).
-local GRAY = { "0;#0a0a0a", "1;#525252", "2;#8b8b8b", "3;#838383", "4;#5e5e5e",
-  "5;#626262", "6;#989898", "7;#969696", "8;#454545", "9;#6c6c6c", "10;#989898",
+local GRAY = { "0;#0a0a0a", "1;#525252", "2;#979797", "3;#838383", "4;#5e5e5e",
+  "5;#626262", "6;#989898", "7;#969696", "8;#454545", "9;#6c6c6c", "10;#9d9d9d",
   "11;#929292", "12;#636363", "13;#676767", "14;#a1a1a1", "15;#b0b0b0" }
 local GRAY_FG = "#969696"
 

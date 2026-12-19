@@ -2,7 +2,8 @@
 # (vulpes-reddishnovember-dark, read from its live highlight groups 2026-12-19).
 # Changes from the old Ghostty export, which read as "way too red" in TUIs:
 #   red     #ff001e -> #c44569  dusty rose, nvim's Removed/DiffDelete
-#   green   #ffffff -> #b4d455  chartreuse, nvim's Added/DiffAdd
+#   green   #ffffff -> #2bf7a9  157°, the complement of the 337° vulpes hue
+#           (from ~/.config/ghostty/find-vulpes-greens-v2.mjs; EJ's pick)
 #   selection #6b1a3d -> #1a3d42  deep teal, nvim's Visual
 # Import: rex -C <client> do client.theme.import path=$HOME/.config/rex/themes/vulpes
 
@@ -15,7 +16,7 @@ selection-foreground = #ffffff
 # Normal colors
 palette = 0=#0d0d0d
 palette = 1=#c44569
-palette = 2=#b4d455
+palette = 2=#2bf7a9
 palette = 3=#ffaa00
 palette = 4=#ff0095
 palette = 5=#ff24ab
@@ -25,7 +26,7 @@ palette = 7=#f2cfdf
 # Bright colors
 palette = 8=#735865
 palette = 9=#e07a96
-palette = 10=#cbe67f
+palette = 10=#75fac7
 palette = 11=#ffcc00
 palette = 12=#ff2daf
 palette = 13=#ff40c7
