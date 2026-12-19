@@ -242,6 +242,14 @@
   details.board .ring { fill: none; stroke: var(--teal); stroke-width: 1.2; }
   summary .how { color: var(--teal70); margin-left: 8px; margin-right: auto; letter-spacing: 0; text-transform: none; }
 
+  /* pins: ◇/◆ on every card header; pinned cards make up the pins tab */
+  summary .pin { margin-left: auto; margin-right: 7px; font-size: 8px; letter-spacing: 0; color: var(--fg10); }
+  summary .ct, summary .how { margin-right: 0; }
+  summary:hover .pin { color: var(--fg40); }
+  summary .pin:hover { color: var(--teal); }
+  summary .pin.on { color: var(--teal); }
+  #nopins { column-span: all; font-size: 9px; color: var(--fg20); padding: 6px; }
+
   .hidden { display: none !important; }
 
   html, body { overflow-x: hidden; } /* never a horizontal bar */
@@ -251,6 +259,7 @@
 
 <header>
   <nav id="tabs">
+    <button data-tab="pins" title="key p">pins</button>
     {{TABS}}
   </nav>
   <span class="controls">
@@ -269,6 +278,7 @@
 </div>
 
 <div class="grid" id="grid">
+<div id="nopins" class="hidden">nothing pinned yet: click ◇ on any card, on any tab</div>
 
 {{CARDS}}
 </div>
@@ -378,7 +388,43 @@ const hashTab = location.hash.slice(1);
 if (TABS.includes(hashTab)) currentTab = hashTab;
 if (!TABS.includes(currentTab)) currentTab = TABS[0];
 
+// ── pins: your own mix of cards, kept in this panel's storage ───────────────
+// A card's id is its home tab plus its title, so a pin survives regeneration
+// and dies quietly if the card is renamed.
+function cardId(card) {
+  const s = card.querySelector('summary').cloneNode(true);
+  s.querySelectorAll('span').forEach(el => el.remove());
+  return (card.dataset.group || '') + '/' + s.textContent.trim();
+}
+let pins = [];
+try { pins = JSON.parse(recall('cheatPins')) || []; } catch (e) { pins = []; }
+function paintPin(card) {
+  const on = pins.includes(cardId(card));
+  const mark = card.querySelector('.pin');
+  mark.classList.toggle('on', on);
+  mark.textContent = '◇';
+  if (on) mark.textContent = '◆';
+}
+document.querySelectorAll('details').forEach(card => {
+  const mark = document.createElement('span');
+  mark.className = 'pin';
+  mark.title = 'pin to the pins tab';
+  card.querySelector('summary').appendChild(mark);
+  paintPin(card);
+  mark.addEventListener('click', (e) => {
+    e.preventDefault(); // don't fold the card
+    e.stopPropagation();
+    const id = cardId(card);
+    if (pins.includes(id)) pins = pins.filter(p => p !== id);
+    else pins.push(id);
+    remember('cheatPins', JSON.stringify(pins));
+    paintPin(card);
+    if (currentTab === 'pins') showTab('pins');
+  });
+});
+
 function cardOnTab(card, tab) {
+  if (tab === 'pins') return pins.includes(cardId(card));
   return tab === 'all' || card.dataset.group === tab || card.dataset.live === '1';
 }
 
@@ -394,7 +440,9 @@ function showTab(tab) {
     card.classList.toggle('hidden', !on);
     card.querySelectorAll('.r').forEach(r => r.classList.remove('hidden', 'highlight'));
     if (on && card.dataset.ix === '1') indexCards += 1;
-    if (tab === 'all') {
+    if (tab === 'pins') {
+      card.open = on;
+    } else if (tab === 'all') {
       card.open = card.dataset.live === '1' && card.dataset.open === '1';
     } else {
       card.open = card.dataset.open === '1';
@@ -404,6 +452,7 @@ function showTab(tab) {
     if (h.id === 'ixhdr') h.classList.toggle('hidden', indexCards === 0);
     else h.classList.toggle('hidden', tab !== 'all');
   });
+  document.getElementById('nopins').classList.toggle('hidden', tab !== 'pins' || pins.length > 0);
   window.scrollTo(0, 0);
 }
 // Picking a tab by hand (click or number key) also drops any search, so the
@@ -462,7 +511,7 @@ function zoomBy(d) {
 }
 applyZoom();
 
-// ── keys: / search · esc clear · 1-9 tabs · + - 0 zoom ──────────────────────
+// ── keys: / search · esc clear · 1-9 p a tabs · + - 0 zoom ──────────────────────
 document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') {
     const hadQuery = search.value.trim() !== '';
@@ -475,10 +524,13 @@ document.addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT' || e.metaKey || e.ctrlKey || e.altKey) return;
   if (e.key === '/') { e.preventDefault(); openSearch(); return; }
   if (e.key >= '1' && e.key <= '9') {
-    const tab = TABS[parseInt(e.key, 10) - 1];
+    // pins sits first in the strip but keeps the numbers where they were
+    const tab = TABS.filter(t => t !== 'pins')[parseInt(e.key, 10) - 1];
     if (tab) goTab(tab);
     return;
   }
+  if (e.key === 'p') { goTab('pins'); return; }
+  if (e.key === 'a') { goTab('all'); return; }
   if (e.key === '+' || e.key === '=') zoomBy(0.1);
   else if (e.key === '-') zoomBy(-0.1);
   else if (e.key === '0') { cheatZoom = 1; remember('cheatZoom', 1); applyZoom(); }

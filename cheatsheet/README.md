@@ -35,6 +35,10 @@ The sheet is **tabs**, listed in order in `[meta] groups`
   layout cache `~/code/stream-overlays/voyager-layout.json` (refresh that with
   `voyager-layout-refresh.py` after an Oryx compile). No cache, no tab. With
   it, `all` is the tenth tab: click it, or `a` in the TUI.
+- `pins` (key `p`, panel only) is your own mix: click ◇ on any card header,
+  a keyboard layer included, and it shows on the pins tab. Pins live in the
+  panel's storage, keyed by tab + title, so the TUI doesn't have them and a
+  renamed card drops its pin. `a` jumps to `all`.
 - Every card has a `group` and shows only on that tab. Keys `1-9` switch tabs
   in both the panel and the TUI; the panel reopens on the last tab you used
   (`cheatsheet.html#git` forces one).
