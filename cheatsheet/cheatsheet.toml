@@ -328,7 +328,7 @@ tone = "gold"
 title = "Daily Flow"
 open = true
 body = [
-  { k = "C-a g", d = "tmux: lazygit popup over your panes", hl = true },
+  { k = "C-a g", d = "lazygit popup over your panes", hl = true },
   { k = "⎵gg", d = "nvim: open lazygit", hl = true },
   { k = "Space → a", d = "lazygit: stage, AI commit", hl = true },
   { k = "Enter → v → Space", d = "lazygit: partial hunk staging" },
@@ -552,8 +552,56 @@ body = [
 [[section]]
 group = "term"
 tone = "accent"
-title = "Tmux"
+title = "Agents — launch + steer"
 open = true
+body = [
+  { lbl = "start one" },
+  { k = "cl", d = "claude, no permission prompts", hl = true },
+  { k = "claude --resume", d = "pick an old conversation back up", hl = true },
+  { k = "agy", d = "Gemini Neon (iMac only)" },
+  { k = "codex", d = "OpenAI Codex" },
+  { k = "clc", d = "claude writes the commit" },
+  { k = "n / scrap", d = "nvim here / scrapbook CLI" },
+  { lbl = "inside claude" },
+  { k = "/save-game", d = "wrap up: vault note, commit, push, clean", hl = true },
+  { k = "/goal", d = "set what done looks like, it keeps going" },
+  { k = "/loop [5m] …", d = "repeat a prompt on an interval" },
+  { k = "! cmd", d = "run a shell command, output lands in the chat" },
+  { lbl = "words that already work" },
+  { k = "sitrep / how we doin", d = "one-block status" },
+  { k = "lemme see", d = "puts the work on the Dell" },
+  { k = "done", d = "you finished your step, it carries on" },
+  { k = "wrap up", d = "same as /save-game" },
+  { o = "merge, publish, post: it asks in *one line*, you say *yes*, it reruns with the gate open" },
+  { lbl = "find the one that needs you" },
+  { k = "C-a a / C-a A", d = "next waiting agent / fleet list (Rex)", hl = true },
+  { k = "agy -p /usage", d = "Gemini quota left this week" },
+]
+
+[[section]]
+group = "term"
+tone = ""
+title = "Ask another model"
+open = false
+body = [
+  { k = "second-opinion", d = "Codex reviews your uncommitted diff, read-only", hl = true },
+  { k = "second-opinion -r HEAD~3..HEAD", d = "review a commit range" },
+  { k = "second-opinion -f \"focus\" file…", d = "whole files, told what to attack" },
+  { k = "second-opinion --private", d = "needed for a private repo (it goes to OpenAI)" },
+  { o = "runs on computah and *never wakes it*: exit 3 means the PC is asleep" },
+  { div = true },
+  { k = "say \"neon\" to claude", d = "hands a bounded task to Gemini, claude reviews it" },
+  { k = "computah codex add job.md", d = "queue a long Codex job on the PC" },
+  { k = "computah codex / codex log", d = "queue state / tail the running job" },
+  { k = "computah ask \"…\"", d = "local Qwen on the PC, nothing leaves the house" },
+  { n = "different model family = different blind spots; use it before you trust a big diff" },
+]
+
+[[section]]
+group = "term"
+tone = ""
+title = "Tmux (only when not in Rex)"
+open = false
 body = [
   { k = "C-a g", d = "lazygit popup", hl = true },
   { k = "C-a Z", d = "reading column (this window, 80ch)", hl = true },
@@ -809,11 +857,72 @@ body = [
   { k = "obs-computah-source", d = "iMac OBS: (re)create scene 'computah' from the PC's program feed" },
   { o = "PC OBS is off by default: idle OBS tripped the wall's game guard. Fortnite matches still auto-open it" },
   { o = "feed = 'computah (Teleport)', muted, ~tens of ms (dials 10.0.0.169:9100); hidden SRT fallback; grabs a test frame" },
+  { k = "computah obs-auto start/stop", d = "PC OBS follows the Mac OBS (never records or streams)" },
+  { k = "computah fpv", d = "wake the PC, launch Uncrashed, ready OBS + overlays. No go-live" },
+]
+
+[[section]]
+group = "pc"
+tone = ""
+title = "computah — services + its screen"
+open = true
+body = [
+  { lbl = "what's running" },
+  { k = "computah ls", d = "every service: mode, running?, RAM, VRAM", hl = true },
+  { k = "computah on / off <name>", d = "bring a service back / stop it and keep it off", hl = true },
+  { k = "computah gpu", d = "VRAM, game state, what holds the GPU" },
+  { k = "computah gpu why", d = "last 20 decisions of the GPU broker" },
+  { o = "*gpu* never wakes the PC" },
+  { lbl = "its 4K monitor" },
+  { k = "computah show <file|url>…", d = "put things on the PC screen, auto-gridded", hl = true },
+  { k = "computah unshow", d = "close everything show put up" },
+  { k = "computah context / show / on / off", d = "what you're working on, tiled beside NET-RUNNER" },
+  { k = "computah grid \"…\" [N]", d = "NxN image alternates resolving live on the PC screen" },
+  { k = "computah muse [--ambient]", d = "Qwen writes a prompt from your context, FLUX paints it" },
+  { k = "computah gallery", d = "open the render archive folder on the PC" },
+  { lbl = "lights + night" },
+  { k = "computah rgb wave|breathe|pulse|screen|hue|off", d = "case + DualSense RGB" },
+  { k = "computah embers status|on|off", d = "night mode: lights + wall" },
+  { lbl = "files + upkeep" },
+  { k = "computah", d = "just ssh in" },
+  { k = "computah mount", d = "mount the renders share in Finder" },
+  { k = "computah find [--mine] <phrase>", d = "search footage + YouTube transcripts" },
+  { k = "computah snapshot", d = "pull the live PC configs into the repo, commit drift" },
+  { k = "computah restore-task <name>", d = "re-register a scheduled task from backup" },
+  { k = "computah taste-reweight", d = "recompute studio taste weights from favorites" },
+  { k = "computah codex pause / resume / go", d = "Codex queue off switch / yes to run while a game idles" },
 ]
 
 # ═══════════════════════════════════════════════════════════════════════
 # DESK — pixel canvas, RGB, Hue
 # ═══════════════════════════════════════════════════════════════════════
+
+[[section]]
+group = "desk"
+tone = ""
+title = "See it, send it"
+open = true
+body = [
+  { lbl = "on the Dell" },
+  { k = "show a.mp4 b.png https://…", d = "background-open and pack the Dell, no focus steal", hl = true },
+  { k = "show --tag NAME files…", d = "name the batch so it can be closed alone" },
+  { k = "show --close", d = "close everything show has up", hl = true },
+  { k = "show --close --session NAME", d = "close one batch" },
+  { k = "show --close --older 120", d = "sweep: shown more than 2 hours ago" },
+  { k = "show --when-idle files…", d = "waits until you stop typing, respects quiet hours" },
+  { lbl = "a wall across Dell + PC" },
+  { k = "board a.pdf::\"caption\" b.png", d = "numbered briefing wall, images to the PC 4K" },
+  { k = "board clear", d = "take it down" },
+  { lbl = "the PC's screen, from here" },
+  { k = "computah screenshot [--up]", d = "PC desktop → ~/screenshots/computah + clipboard", hl = true },
+  { k = "pcshot [-o file]", d = "same shot, 1920 wide, to /tmp/pcshot.jpg" },
+  { lbl = "to someone else" },
+  { k = "share [--title \"…\"] files…", d = "upload, prints a page link with a preview card", hl = true },
+  { k = "share --zip name.zip files…", d = "one zip behind the same page" },
+  { o = "send the *page link*, never the bare file URL" },
+  { k = "pub status / pub preview blog", d = "what's queued from Obsidian for the site" },
+  { k = "clip <recording>", d = "recording → captioned 9:16 Shorts" },
+]
 
 [[section]]
 group = "desk"
@@ -1036,6 +1145,25 @@ body = [
   { k = "things-bridge", d = "push Things → VPS, pull brief facts back (auto every 30m)" },
   { k = "things-export | jq", d = "see exactly what leaves the Mac" },
   { o = "log: ~/.local/share/things-bridge/bridge.log · after a tmux upgrade, re-grant tmux Full Disk Access" },
+]
+
+[[section]]
+group = "ops"
+tone = ""
+title = "When something's broken"
+open = true
+body = [
+  { k = "theme", d = "colors wrong or unreadable: re-sync every tool to dark/light", hl = true },
+  { k = "window-mode-doctor", d = "⌥Space snapping dead: checks + safe recovery", hl = true },
+  { o = "never restart Karabiner by hand; a *stuck modifier* means reboot" },
+  { k = "env-sync", d = "a key is missing or stale: re-render secrets from 1Password", hl = true },
+  { k = "computah doctor", d = "anything on the PC: health check + auto-heal" },
+  { k = "relbins status / install", d = "upgrade CLI tools on the Intel iMac (never brew upgrade)" },
+  { k = "dotfiles-verify", d = "symlinks, deps and config all in place?" },
+  { k = "dotfiles-audit", d = "any secrets sitting in the dotfiles repo?" },
+  { k = "rex config check", d = "Rex key or rule not working: validates init.lua" },
+  { k = ":checkhealth / :Lazy", d = "nvim: what's failing / plugin state" },
+  { k = "touch ~/.config/keycount.off", d = "pause the Voyager key counter" },
 ]
 
 [[section]]
