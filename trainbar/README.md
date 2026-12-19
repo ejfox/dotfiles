@@ -43,15 +43,21 @@ Then create `~/.config/trainbar.json`:
 | `backup_count` | `8` | backup rows |
 | `leave_min` | none | minutes from your door to the platform |
 | `height` | `300` | bar height in px (set by dragging or by the menu) |
+| `show` | `false` | whether the bar is up (set by Show / Hide in the menu) |
 
 The bar goes on the screen whose name contains `DELL`; change `dell()` in
 `trainbar.lua` for yours.
 
 ## Controls
 
-- Train icon in the menu bar: hide/show, height presets, refresh, quit / start
+- Off until you ask for it. Train icon in the menu bar: Show / Hide, height presets, refresh.
+  The choice is saved as `"show"` in the config, so a Hammerspoon reload never brings the bar back.
+  A hidden bar runs nothing: no window, no fetching.
 - Drag the bar's bottom edge to resize (120–600 px; the edge glows pink on hover); the layout scales to fit.
   Borderless windows have no native resize edge, so the page posts the drag to Hammerspoon
   through `webkit.messageHandlers.trainbar`.
-- `hs -c "trainbarToggle()"` toggles it from a shell; quitting survives reloads
+- `hs -c "trainbarToggle()"` shows or hides it from a shell
 - Window snaps that call `trainbar.inset(screen, frame)` leave the strip clear
+- When the bar appears or changes height, windows it would cover are moved out from under it
+  (top edge down to the strip; a small one moves down whole). They go back when it hides,
+  unless you moved them since.

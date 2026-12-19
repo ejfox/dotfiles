@@ -1,29 +1,35 @@
--- trainbar: a 300px strip across the top of the Dell showing the next Metro-North
+-- trainbar: a strip across the top of the Dell showing the next Metro-North
 -- trains from your station to Grand Central, and every live train on the line.
 --
 --   data   ~/.dotfiles/trainbar/trainbar-data  (uv script; MTA GTFS + GTFS-RT, no key)
 --   page   ~/.dotfiles/trainbar/trainbar.html  (data pushed in via window.trainbar())
 --   config ~/.config/trainbar.json             {"from": "<stop_id>", "backup": "<stop_id>", "leave_min": 15}
---   menu   the train menu bar item: hide/show, height presets, quit
+--   menu   the train menu bar item: show/hide, height presets
 --   size   drag the bar's bottom edge (an in-page grip); saved as "height" in the config
---   off    touch ~/.config/trainbar-disabled, then reload (or trainbarToggle())
 --
--- Window snaps leave the strip free: init.lua's snapRectFor and bin/show call
--- trainbar.inset(). Windows placed any other way can still slide under it.
+-- Off unless asked for (2026-12-19). The bar is up only while "show" is true in the config,
+-- which the menu's Show/Hide and trainbarToggle() write. Hidden used to live in memory only, so
+-- every Hammerspoon reload (any .lua saved in this folder) brought the bar back. Now a reload
+-- changes nothing, and a hidden bar runs nothing: no window, no fetching.
+--
+-- Windows and the strip: snaps (init.lua's snapRectFor), bin/show and bin/dell-mcp ask
+-- trainbar.inset() for the room under it. When the bar appears or changes height, the windows
+-- it would cover are moved out from under it, and they go back when it hides.
 -- Loaded pcall-guarded from init.lua, so a failure here never touches window mode.
 
 local M = {}
 local HOME = os.getenv("HOME")
 local DATA = HOME .. "/.dotfiles/trainbar/trainbar-data"
 local PAGE = "file://" .. HOME .. "/.dotfiles/trainbar/trainbar.html"
-local OFF = HOME .. "/.config/trainbar-disabled"
 local CONFIG = HOME .. "/.config/trainbar.json"
 local MIN_H, MAX_H = 120, 600
 local HEIGHT = 300 -- replaced by "height" from the config, if set
 local EVERY = 45 -- seconds; the MTA feed itself refreshes about every 30 s
+-- the same apps bin/dell-mcp never moves
+local HANDS_OFF = { ["OBS"] = true, ["OBS Studio"] = true, ["1Password"] = true, ["Deskflow"] = true, ["Hammerspoon"] = true }
 
-local view, timer, task, screenWatcher, sleepWatcher, menu
-local hidden = false -- hidden from the menu: keeps running, just not on screen
+local view, timer, task, screenWatcher, sleepWatcher, menu, saveTimer, roomTimer
+local pushed = {} -- window id -> { from, to }: what makeRoom moved, until the next reload
 
 local function readConfig()
   local ok, cfg = pcall(hs.json.read, CONFIG)
@@ -35,11 +41,11 @@ do
   if h then HEIGHT = math.max(MIN_H, math.min(MAX_H, math.floor(h))) end
 end
 
--- Save the height into the shared config (trainbar-data ignores keys it doesn't know).
-local function saveHeight()
+-- Save one setting into the shared config (trainbar-data ignores keys it doesn't know).
+local function save(key, value)
   local cfg = readConfig()
-  if cfg.height == HEIGHT then return end
-  cfg.height = HEIGHT
+  if cfg[key] == value then return end
+  cfg[key] = value
   hs.json.write(cfg, CONFIG, true, true)
 end
 local lastJson = nil
@@ -79,7 +85,7 @@ end
 local function place()
   local s = dell()
   if not view then return end
-  if s and not hidden then
+  if s then
     view:frame(frameFor(s)):show()
   else
     view:hide()
@@ -94,12 +100,56 @@ function M.inset(screen, f)
   return f
 end
 
-local saveTimer
+local function same(a, b)
+  return math.abs(a.x - b.x) <= 2 and math.abs(a.y - b.y) <= 2 and math.abs(a.w - b.w) <= 2 and math.abs(a.h - b.h) <= 2
+end
+
+-- Hand the room back: a window makeRoom moved, and that nobody has moved since, returns to
+-- where it was.
+local function giveBack()
+  for id, p in pairs(pushed) do
+    local w = hs.window.get(id)
+    if w and same(w:frame(), p.to) then w:setFrame(p.from, 0) end
+  end
+  pushed = {}
+end
+
+-- Move the Dell's windows out from under the strip. A window's top edge comes down to the
+-- strip's bottom and its own bottom edge stays put. One that would lose too much height that
+-- way (a timer, a small video) keeps its size and moves down whole instead.
+local function makeRoom()
+  local s = dell()
+  if not (s and view) then return end
+  local sf = s:frame()
+  local top = sf.y + HEIGHT
+  for _, w in ipairs(hs.window.orderedWindows()) do
+    local ws, app, name = w:screen(), w:application(), ""
+    if app then name = app:name() or "" end
+    if ws and ws:id() == s:id() and w:isStandard() and not w:isFullScreen() and not HANDS_OFF[name] then
+      local f = w:frame()
+      if f.y < top - 1 then
+        local to = hs.geometry.rect(f.x, top, f.w, f.y + f.h - top)
+        if to.h < math.max(300, f.h * 0.6) then
+          to.h = math.min(f.h, sf.y + sf.h - top)
+        end
+        local from, was = f, pushed[w:id()]
+        if was and same(was.to, f) then from = was.from end -- already moved once: remember the first place
+        w:setFrame(to, 0)
+        pushed[w:id()] = { from = from, to = w:frame() }
+      end
+    end
+  end
+end
+
 local function setHeight(h)
   HEIGHT = math.max(MIN_H, math.min(MAX_H, math.floor(h)))
   place()
   if saveTimer then saveTimer:stop() end
-  saveTimer = hs.timer.doAfter(1, saveHeight) -- once the drag settles
+  saveTimer = hs.timer.doAfter(1, function() -- once the drag settles, not on every tick of it
+    save("height", HEIGHT)
+    giveBack()
+    makeRoom()
+  end)
 end
 
 -- Frame changes from anything else (window managers, macOS): keep the height,
@@ -118,6 +168,7 @@ end
 
 function M.stop()
   if timer then timer:stop() timer = nil end
+  if roomTimer then roomTimer:stop() roomTimer = nil end
   if screenWatcher then screenWatcher:stop() screenWatcher = nil end
   if sleepWatcher then sleepWatcher:stop() sleepWatcher = nil end
   if task and task:isRunning() then task:terminate() end
@@ -147,6 +198,7 @@ function M.start()
   place()
   refresh()
   timer = hs.timer.doEvery(EVERY, refresh)
+  roomTimer = hs.timer.doAfter(0.5, makeRoom) -- after the bar is up, and never during a config load
   screenWatcher = hs.screen.watcher.new(function() hs.timer.doAfter(1, place) end):start()
   -- pause fetching while the screens sleep; catch up on wake
   sleepWatcher = hs.caffeinate.watcher.new(function(ev)
@@ -166,39 +218,31 @@ function M.setHeight(h) setHeight(h) end -- `hs -c "trainbar.setHeight(200)"`
 function M.height() return HEIGHT end
 function M.webview() return view end -- debugging from `hs -c`
 
--- global so `hs -c "trainbarToggle()"` works. Off survives reloads (OFF file).
+-- Show or hide the bar, and remember the choice. Global so `hs -c "trainbarToggle()"` works.
 function trainbarToggle()
   if view then
+    giveBack()
     M.stop()
-    io.open(OFF, "w"):close()
+    save("show", false)
   else
-    os.remove(OFF)
-    hidden = false
+    save("show", true)
     M.start()
   end
 end
 
--- Menu bar item: always there, so a quit bar can come back without a terminal.
+-- Menu bar item: always there, so the bar is one click away when it is wanted.
 local function menuItems()
-  local items = {}
-  if view then
-    table.insert(items, { title = hidden and "Show trainbar" or "Hide trainbar", fn = function()
-      hidden = not hidden
-      place()
-    end })
-  else
-    table.insert(items, { title = "Start trainbar", fn = trainbarToggle })
-  end
-  table.insert(items, { title = "-" })
+  local title = "Show trainbar"
+  if view then title = "Hide trainbar" end
+  local items = { { title = title, fn = trainbarToggle }, { title = "-" } }
   for _, h in ipairs({ 150, 200, 250, 300, 400 }) do
     table.insert(items, { title = h .. " px tall", checked = (HEIGHT == h), disabled = (view == nil),
       fn = function() setHeight(h) end })
   end
   table.insert(items, { title = "(or drag the bar's bottom edge)", disabled = true })
-  table.insert(items, { title = "-" })
   if view then
+    table.insert(items, { title = "-" })
     table.insert(items, { title = "Refresh now", fn = refresh })
-    table.insert(items, { title = "Quit trainbar", fn = trainbarToggle })
   end
   return items
 end
@@ -233,5 +277,5 @@ if menu then
 end
 M.menu = menu
 
-if hs.fs.attributes(OFF) == nil then M.start() end
+if readConfig().show == true then M.start() end
 return M

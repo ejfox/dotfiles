@@ -594,8 +594,13 @@ Metro-North strip across the top of the Dell. Full docs: `trainbar/README.md`.
 - Files: `trainbar/trainbar-data` (uv script, MTA GTFS + GTFS-RT, no key), `trainbar/trainbar.html`,
   `hammerspoon/trainbar.lua` (loaded pcall-guarded from init.lua).
 - Personal settings (stations, walk time, height) live ONLY in `~/.config/trainbar.json`; the repo is public.
-- Window snaps (`snapRectFor`) and `bin/show` call `trainbar.inset(screen, f)` to keep the strip clear.
-- Controls: train menu bar icon (hide/show, heights, refresh, quit/start); the bottom 12px of the page is a
+- Window snaps (`snapRectFor`), `bin/show` and `bin/dell-mcp` call `trainbar.inset(screen, f)` to keep the strip clear.
+- Off unless asked for (2026-12-19). It is up only while `"show": true` is in the config, written by the
+  menu's Show/Hide and `trainbarToggle()`. Hidden used to be in memory only, so every Hammerspoon reload
+  brought it back. A hidden bar has no window and fetches nothing.
+- When it appears or changes height it moves the Dell's windows out from under it (`makeRoom`), and puts
+  back the ones nobody touched when it hides (`giveBack`). OBS and the other hands-off apps are never moved.
+- Controls: train menu bar icon (show/hide, heights, refresh); the bottom 12px of the page is a
   resize grip that posts `{height}` via `webkit.messageHandlers.trainbar` → `hs.webview.usercontent`.
   Borderless windows have no native resize edge, and `"resizable"` style did nothing.
 - The page is laid out for 300px and `fit()` scales it to the window height; measure the map with
