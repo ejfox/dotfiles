@@ -1023,6 +1023,50 @@
                                                 "product_id": 45108
                                             }
                                         ]
+                                    },
+                                    {
+                                        "type": "frontmost_application_if",
+                                        "bundle_identifiers": [
+                                            "^com\\.superlogical\\.rex$"
+                                        ]
+                                    }
+                                ],
+                                "to": [
+                                    {
+                                        "shell_command": "pgrep -xq Talon || open -g -a Talon"
+                                    },
+                                    {
+                                        "key_code": "f18"
+                                    }
+                                ],
+                                "to_if_alone": [
+                                    {
+                                        "shell_command": "/Users/ejfox/.dotfiles/bin/mux back"
+                                    }
+                                ],
+                                "parameters": {
+                                    "basic.to_if_alone_timeout_milliseconds": 250
+                                }
+                            },
+                            {
+                                "type": "basic",
+                                "from": {
+                                    "pointing_button": "button4",
+                                    "modifiers": {
+                                        "optional": [
+                                            "any"
+                                        ]
+                                    }
+                                },
+                                "conditions": [
+                                    {
+                                        "type": "device_if",
+                                        "identifiers": [
+                                            {
+                                                "vendor_id": 1133,
+                                                "product_id": 45108
+                                            }
+                                        ]
                                     }
                                 ],
                                 "to": [
@@ -1057,7 +1101,8 @@
                                     {
                                         "type": "frontmost_application_if",
                                         "bundle_identifiers": [
-                                            "^com\\.mitchellh\\.ghostty$"
+                                            "^com\\.mitchellh\\.ghostty$",
+                                            "^com\\.superlogical\\.rex$"
                                         ]
                                     }
                                 ],

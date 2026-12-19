@@ -2,6 +2,8 @@
 # mux: the two multiplexer calls EJ's scripts need, for Rex or tmux.
 #   mux toast <text>   one-line toast where EJ is looking (Rex strip or tmux message)
 #   mux where          "session:tab" of the calling pane, or "external"
+#   mux back           previous pane (Rex pane history, tmux last-pane)
+#   mux tab next|prev  flip tabs (tmux windows)
 # Rex wins when its app is running; tmux otherwise. Silent no-op with neither.
 set -u
 
@@ -9,7 +11,7 @@ REX="$(command -v rex 2>/dev/null)"
 [ -n "$REX" ] || REX="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
 
 rex_up() { [ -x "$REX" ] && "$REX" --autostart=false --timeout 2s client ls 2>/dev/null | grep -q ' app '; }
-rex_client() { "$REX" --autostart=false client ls 2>/dev/null | awk '$4 == "app" {print $1; exit}'; }
+rex_client() { [ -x "$REX" ] && "$REX" --autostart=false --timeout 2s client ls 2>/dev/null | awk '$4 == "app" {print $1; exit}'; }
 # The session the Rex app is showing (a script outside any pane has none).
 rex_session() {
   "$REX" --autostart=false client ls --json 2>/dev/null | tr -d ' \n' \
@@ -52,5 +54,28 @@ case "$cmd" in
       echo external
     fi
     ;;
-  *) echo "usage: mux toast <text> | mux where" >&2; exit 2 ;;
+  back)
+    # Previous pane (MX Master back-button tap). Rex walks its pane history.
+    rc=$(rex_client)
+    if [ -n "$rc" ]; then
+      "$REX" --autostart=false -C "$rc" do pane.focus_previous >/dev/null 2>&1
+    elif command -v tmux >/dev/null 2>&1 && tmux list-clients >/dev/null 2>&1; then
+      tmux last-pane 2>/dev/null
+    fi
+    ;;
+  tab)
+    # mux tab next|prev (MX Master thumb wheel). tmux: the active client's session.
+    rc=$(rex_client)
+    if [ -n "$rc" ]; then
+      a=client.tab.next
+      [ "${1:-next}" = prev ] && a=client.tab.previous
+      "$REX" --autostart=false -C "$rc" do "$a" >/dev/null 2>&1
+    elif command -v tmux >/dev/null 2>&1 && tmux list-clients >/dev/null 2>&1; then
+      d=+
+      [ "${1:-next}" = prev ] && d=-
+      c=$(tmux list-clients -F '#{client_activity} #{client_name}' | sort -rn | head -1 | cut -d' ' -f2)
+      [ -n "$c" ] && tmux switch-client -c "$c" -t "$(tmux display -p -c "$c" '#{session_name}'):$d"
+    fi
+    ;;
+  *) echo "usage: mux toast <text> | mux where | mux back | mux tab next|prev" >&2; exit 2 ;;
 esac

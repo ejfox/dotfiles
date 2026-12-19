@@ -1,4 +1,5 @@
--- mxwheel: MX Master thumb wheel flips tmux windows while Ghostty is frontmost; forward/thumb buttons below.
+-- mxwheel: MX Master thumb wheel flips tmux windows while Ghostty is frontmost (Rex tabs while
+-- Rex is, via bin/mux); forward/thumb buttons below.
 -- Stepped: sideways scroll piles up until STEP points, fires ONE next/previous-window,
 -- then ignores the wheel for COOLDOWN seconds, so a long roll walks windows at a steady
 -- pace instead of spinning through them.
@@ -19,7 +20,20 @@ c=$(tmux list-clients -F '#{client_activity} #{client_name}' | sort -rn | head -
 [ -n "$c" ] && tmux switch-client -c "$c" -t "$(tmux display -p -c "$c" '#{session_name}'):$1"
 ]]
 
+local MUX = os.getenv("HOME") .. "/.dotfiles/bin/mux"
+local function rexFront()
+  local a = hs.application.frontmostApplication()
+  return a and a:bundleID() == "com.superlogical.rex"
+end
+
 local function step(dir)
+  -- Rex: the wheel flips Rex tabs (EJ, 2026-12-19). Ghostty: tmux windows, below.
+  if rexFront() then
+    local which = "prev"
+    if dir > 0 then which = "next" end
+    hs.task.new(MUX, nil, { "tab", which }):start()
+    return
+  end
   hs.task.new("/bin/sh", nil, { "-c", "PATH=/usr/local/bin:/opt/homebrew/bin:$PATH; " .. STEP_SH,
     "mxwheel", dir > 0 and "+" or "-" }):start()
 end
@@ -44,7 +58,8 @@ end)
 
 local function sync()
   local front = hs.application.frontmostApplication()
-  local want = front and front:bundleID() == "com.mitchellh.ghostty"
+  local id = front and front:bundleID()
+  local want = id == "com.mitchellh.ghostty" or id == "com.superlogical.rex"
   if want and not M.tap:isEnabled() then acc = 0; M.tap:start()
   elseif not want and M.tap:isEnabled() then M.tap:stop() end
 end
