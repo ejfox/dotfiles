@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""voyager-keycount: count Voyager key presses per physical key. Counts only.
+
+Reads `voyager-led listen` (raw HID from the firmware: matrix row/col + layer), so it sits
+outside the typing path. Nothing here ever sees characters, order or timing of single keys.
+
+What is stored: ~/.local/share/usage-logs/keys/YYYY-MM-DD.json
+    {"date": "...", "hours": {"13": {"2,8,1": 12}}}      key = "layer,row,col", value = presses
+Row/col are the firmware matrix position, the same `r`/`c` as in
+~/code/stream-overlays/voyager-layout.json.
+
+What is never counted: presses while macOS Secure Event Input is on (password fields),
+while 1Password is frontmost, or while ~/.config/keycount.off exists. If the Secure Input
+check can't be made, nothing is counted.
+
+  voyager-keycount          run (the LaunchAgent com.ejfox.voyager-keycount does this)
+  voyager-keycount today    print today's totals per layer
+"""
+import ctypes, datetime, json, os, subprocess, sys, time
+
+LED_BIN = os.path.expanduser("~/.local/bin/voyager-led")
+OUT_DIR = os.path.expanduser("~/.local/share/usage-logs/keys")
+KILL_FILE = os.path.expanduser("~/.config/keycount.off")
+PRIVATE_APPS = ("com.1password.", "com.agilebits.onepassword")
+FLUSH_EVERY = 60          # seconds between writes
+FRONT_MAX_AGE = 2.0       # seconds a frontmost-app reading stays good
+RETRY = 30                # seconds to wait when the keyboard is away
+
+
+def load_secure_fn():
+    try:
+        lib = ctypes.CDLL("/System/Library/Frameworks/Carbon.framework/Carbon")
+        fn = lib.IsSecureEventInputEnabled
+        fn.restype = ctypes.c_ubyte
+        fn.argtypes = []
+        return fn
+    except Exception:
+        return None
+
+
+SECURE = load_secure_fn()
+front = {"bundle": "", "at": 0.0}
+
+
+def frontmost_private():
+    if time.time() - front["at"] > FRONT_MAX_AGE:
+        bundle = ""
+        try:
+            asn = subprocess.run(["/usr/bin/lsappinfo", "front"], capture_output=True, text=True,
+                                 timeout=1).stdout.strip()
+            out = subprocess.run(["/usr/bin/lsappinfo", "info", "-only", "bundleid", asn],
+                                 capture_output=True, text=True, timeout=1).stdout
+            bundle = out.split("=")[-1].strip().strip('"').lower()
+        except Exception:
+            bundle = ""
+        front["bundle"] = bundle
+        front["at"] = time.time()
+    return front["bundle"].startswith(PRIVATE_APPS)
+
+
+def private_now():
+    if os.path.exists(KILL_FILE):
+        return True
+    if SECURE is None:
+        return True           # can't check: fail closed
+    if SECURE():
+        return True
+    return frontmost_private()
+
+
+def day_path(date):
+    return os.path.join(OUT_DIR, date + ".json")
+
+
+def load_day(date):
+    try:
+        with open(day_path(date)) as f:
+            return json.load(f)
+    except Exception:
+        return {"date": date, "hours": {}}
+
+
+def save_day(doc):
+    os.makedirs(OUT_DIR, exist_ok=True)
+    tmp = day_path(doc["date"]) + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(doc, f, separators=(",", ":"), sort_keys=True)
+    os.replace(tmp, day_path(doc["date"]))
+
+
+def listen():
+    """Count until the keyboard goes away. Returns when `voyager-led listen` exits."""
+    proc = subprocess.Popen([LED_BIN, "listen"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                            bufsize=1, text=True)
+    layer = 0
+    doc = load_day(datetime.date.today().isoformat())
+    dirty = False
+    flushed = time.time()
+    try:
+        for raw in proc.stdout:
+            try:
+                ev = json.loads(raw)
+            except Exception:
+                continue
+            kind = ev.get("t")
+            if kind == "layer":
+                layer = int(ev.get("layer", 0))
+            if kind == "down" and not private_now():
+                now = datetime.datetime.now()
+                date = now.date().isoformat()
+                if date != doc["date"]:
+                    save_day(doc)
+                    doc = load_day(date)
+                hour = doc["hours"].setdefault("%02d" % now.hour, {})
+                key = "%d,%d,%d" % (layer, ev["row"], ev["col"])
+                hour[key] = hour.get(key, 0) + 1
+                dirty = True
+            if dirty and time.time() - flushed >= FLUSH_EVERY:
+                save_day(doc)
+                dirty = False
+                flushed = time.time()
+    finally:
+        if dirty:
+            save_day(doc)
+        proc.terminate()
+
+
+def today():
+    doc = load_day(datetime.date.today().isoformat())
+    layers = {}
+    for hour in doc["hours"].values():
+        for key, n in hour.items():
+            layer = key.split(",")[0]
+            layers[layer] = layers.get(layer, 0) + n
+    print(doc["date"], "presses per layer:", dict(sorted(layers.items())), "total", sum(layers.values()))
+
+
+def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "today":
+        today()
+        return
+    while True:
+        started = time.time()
+        try:
+            listen()
+        except Exception:
+            pass
+        if time.time() - started < RETRY:
+            time.sleep(RETRY)
+
+
+if __name__ == "__main__":
+    main()
