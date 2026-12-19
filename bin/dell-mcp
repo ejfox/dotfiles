@@ -397,26 +397,49 @@ def arrange(items, s):
         raise Oops("too much to fit on the Dell at a readable size; place fewer things")
     if not chosen:
         raise Oops("nothing on the Dell to arrange")
-    return got[1], [i for i in items if i not in chosen]
+    frames = got[1]
+    for i in chosen:                             # a few pixels are not worth a move: his own flush halves and thirds stay exactly as they are
+        f = frames[i["id"]]
+        if max(abs(f[0] - i["x"]), abs(f[1] - i["y"]), abs(f[0] + f[2] - i["x"] - i["w"]), abs(f[1] + f[3] - i["y"] - i["h"])) <= GAP:
+            frames[i["id"]] = (i["x"], i["y"], i["w"], i["h"])
+    return frames, [i for i in items if i not in chosen]
 
 def tuck(frames, s):
     """A window that is not being shown, and that the new layout would leave peeking out more or less
     than it did, gets slid under a shown window big enough to hide it. It is never resized: one that
     fits under nothing stays where it is. One that shows as much as before is left alone too.
-    Returns the frames to give them."""
+    Returns the frames to give them, and how much of each window that stays put will be showing."""
     box = (s["x"], s["y"], s["w"], s["h"])
-    solid = [{"x": f[0], "y": f[1], "w": f[2], "h": f[3]} for f in frames.values()]
-    slots = sorted(solid, key=lambda f: -f["w"] * f["h"])
-    out = {}
-    for w in s["wins"]:
-        if w["id"] in frames or w["app"] in HANDS_OFF or w["full"] or w["w"] * w["h"] < SMALL:
+    cover = [{"x": f[0], "y": f[1], "w": f[2], "h": f[3]} for f in frames.values()]
+    slots = sorted(cover, key=lambda f: -f["w"] * f["h"])
+    out, showing = {}, {}
+    for w in s["wins"]:                          # front to back: a window that stays put still hides what is behind it
+        if w["id"] in frames:
             continue
         me = dict(w)
-        visible(solid + [me], box)
+        visible(cover + [me], box)
         fits = [f for f in slots if w["w"] <= f["w"] and w["h"] <= f["h"]]
-        if fits and me["vis"] > 0 and abs(me["vis"] - w["vis0"]) > .02:
+        fixed = w["app"] in HANDS_OFF or w["full"] or w["w"] * w["h"] < SMALL
+        if not fixed and fits and me["vis"] > 0 and abs(me["vis"] - w["vis0"]) > .02:
             out[w["id"]] = (fits[0]["x"], fits[0]["y"], w["w"], w["h"])
-    return out
+        else:
+            showing[w["id"]] = me["vis"]
+            cover.append(me)
+    return out, showing
+
+def aside(left, under, showing, by):
+    """The report's lines about what is not shown. A window with no room that could not be hidden
+    either is still partly in view, and the report says that instead of calling it behind."""
+    back = [name(w) for w in left if showing.get(w["id"], 0) <= .02]
+    peek = [name(w) for w in left if showing.get(w["id"], 0) > .02]
+    L = []
+    if back:
+        L.append("staying behind: " + ", ".join(back))
+    if peek:
+        L.append("no room for it, left where it was and still partly showing: " + ", ".join(peek))
+    if under:
+        L.append("slid out of sight: " + ", ".join(name(by[k]) for k in under))
+    return L
 
 def refit(i, g, req, s):
     """After a move: did the app take the frame it was handed (req)? If not, change what we believe
@@ -524,17 +547,13 @@ def place(a):
     for w in s["wins"]:
         w["vis0"] = vis0.get(w["id"], 0)
     frames, left = arrange(cast(s, hero, keep, table()), s)
-    under = {}
+    under, showing = {}, {}
     if keep:
-        under = tuck(frames, s)
+        under, showing = tuck(frames, s)
     by = {w["id"]: w for w in s["wins"]}
     if dry:
         L = ["Plan (nothing moved):"] + [f"{name(by[k])} -> {f[2]:.0f}x{f[3]:.0f} at {f[0]:.0f},{f[1]:.0f}" for k, f in frames.items()]
-        if left:
-            L.append("staying behind: " + ", ".join(name(w) for w in left))
-        if under:
-            L.append("slid out of sight: " + ", ".join(name(by[k]) for k in under))
-        return "\n".join(L)
+        return "\n".join(L + aside(left, under, showing, by))
     # saved before moving: if Hammerspoon stalls halfway, undo still works
     z = [w["id"] for w in s0["wins"]]
     todo = {**under, **frames}
@@ -554,7 +573,7 @@ def place(a):
     if redo:
         left += out
         if keep:
-            under = tuck(frames, s)
+            under, showing = tuck(frames, s)
         again = {**under, **frames}
         back = {k: before[k] for k in todo if k not in again and k in before}     # no longer has a place: back where it was
         got = move({**back, **again}, s0["front"], list(back) + list(under) + list(frames))
@@ -570,10 +589,7 @@ def place(a):
     for g in sorted(got, key=lambda g: (g["y"], g["x"])):
         fx = frames[g["id"]]; odd = g["w"] > fx[2] + 12 or g["h"] > fx[3] + 12
         L.append(f"{name(by[g['id']])} -> {g['w']:.0f}x{g['h']:.0f} at {g['x']:.0f},{g['y']:.0f}" + (" (the app kept its own size, may overlap)" if odd else ""))
-    if left:
-        L.append("staying behind: " + ", ".join(name(w) for w in left))
-    if under:
-        L.append("slid out of sight: " + ", ".join(name(by[k]) for k in under))
+    L += aside(left, under, showing, by)
     missing = [p for p in paths if not any(w.get("path") == p for w in s["wins"])]
     if missing:
         L.append("NOT confirmed on the Dell: " + ", ".join(missing))
