@@ -444,7 +444,7 @@ fn board_lines(km: &Keymap, width: usize) -> Vec<Line<'static>> {
                 let (mut a, mut b, is_hold) = keymap::two_lines(k, fit);
                 let mut under_color = FG;
                 if is_hold {
-                    under_color = DESC;
+                    under_color = BASE; // pink = what a hold sends
                 }
                 if a.is_empty() {
                     top.push(Span::styled(cell("·", cw), faint));

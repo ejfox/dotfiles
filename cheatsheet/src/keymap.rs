@@ -201,7 +201,7 @@ fn board_svg(layer: &Layer, vias: &[Via]) -> String {
         let mut ty = cy;
         let mut size = font_size(&top);
         if !under.is_empty() {
-            ty = cy - 7.0;
+            ty = cy - 10.0;
             let mut class = "";
             if is_hold {
                 class = " class=\"sub\"";
@@ -211,11 +211,15 @@ fn board_svg(layer: &Layer, vias: &[Via]) -> String {
             }
             let mut under_size = size;
             if is_hold {
-                under_size = 11;
+                // holds are the easy ones to forget: a lone ⌘ ⌥ ⌃ ⇧ draws big
+                under_size = 12;
+                if under.chars().count() <= 2 {
+                    under_size = 19;
+                }
             }
             out.push_str(&format!(
                 "      <text{class} x=\"{cx}\" y=\"{}\" font-size=\"{under_size}\">{}</text>\n",
-                cy + 8.0,
+                cy + 11.0,
                 esc(&under)
             ));
         }
