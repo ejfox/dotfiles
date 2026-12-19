@@ -3,6 +3,22 @@
 -- Consolidates: surround.lua, vim-tmux-navigator.lua, formatting.lua
 -- ============================================================================
 
+-- In Rex there is no tmux to hand off to: move between nvim splits, and at the
+-- edge ask Rex to focus the next pane. Inside tmux, the plugin does its usual thing.
+local function nav(wincmd, dir, tmux_cmd)
+  return function()
+    if vim.env.TMUX or not vim.env.REX_BLOCK then
+      vim.cmd(tmux_cmd)
+      return
+    end
+    local win = vim.api.nvim_get_current_win()
+    vim.cmd("wincmd " .. wincmd)
+    if vim.api.nvim_get_current_win() == win then
+      vim.fn.jobstart({ "rex", "focus", dir })
+    end
+  end
+end
+
 return {
   -- Text surrounding (ys, cs, ds)
   {
@@ -40,12 +56,14 @@ return {
   -- Seamless tmux/nvim navigation with C-hjkl
   {
     "christoomey/vim-tmux-navigator",
+    -- Keep the plugin from overwriting the keys below with its own mappings.
+    init = function() vim.g.tmux_navigator_no_mappings = 1 end,
     cmd = { "TmuxNavigateLeft", "TmuxNavigateDown", "TmuxNavigateUp", "TmuxNavigateRight", "TmuxNavigatePrevious" },
     keys = {
-      { "<c-h>", "<cmd><C-U>TmuxNavigateLeft<cr>", desc = "Navigate Left" },
-      { "<c-j>", "<cmd><C-U>TmuxNavigateDown<cr>", desc = "Navigate Down" },
-      { "<c-k>", "<cmd><C-U>TmuxNavigateUp<cr>", desc = "Navigate Up" },
-      { "<c-l>", "<cmd><C-U>TmuxNavigateRight<cr>", desc = "Navigate Right" },
+      { "<c-h>", nav("h", "left", "TmuxNavigateLeft"), desc = "Navigate Left" },
+      { "<c-j>", nav("j", "down", "TmuxNavigateDown"), desc = "Navigate Down" },
+      { "<c-k>", nav("k", "up", "TmuxNavigateUp"), desc = "Navigate Up" },
+      { "<c-l>", nav("l", "right", "TmuxNavigateRight"), desc = "Navigate Right" },
       { "<c-\\>", "<cmd><C-U>TmuxNavigatePrevious<cr>", desc = "Navigate Previous" },
     },
   },
