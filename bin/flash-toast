@@ -10,8 +10,12 @@ SRC="${1:-?}"; EV="${2:-}"; DETAIL="${3:-}"
 
 . "$HOME/.dotfiles/lib/flash-lib.sh"
 
-command -v tmux >/dev/null 2>&1 || exit 0
-tmux list-clients >/dev/null 2>&1 || exit 0     # no server / nobody attached
+IN_TMUX=0
+command -v tmux >/dev/null 2>&1 && tmux list-clients >/dev/null 2>&1 && IN_TMUX=1
+# Rex instead of tmux: same toast through bin/mux. Neither attached → nothing.
+if [ "$IN_TMUX" = 0 ]; then
+  [ -n "${REX_BLOCK:-}" ] || pgrep -xq Rex || exit 0
+fi
 
 DEDUPE_WINDOW_SEC=1.5   # collapse the rgb-flash+hue-stream double into one toast
 TOAST_HOLD_MS=2500      # how long the status toast lingers (tmux >=3.2)
@@ -22,6 +26,8 @@ TOAST_HOLD_MS=2500      # how long the status toast lingers (tmux >=3.2)
 ORIGIN=""
 if [ -n "${TMUX_PANE:-}" ]; then
   ORIGIN=$(tmux display-message -p -t "$TMUX_PANE" '#{session_name}:#{window_index} #{window_name}' 2>/dev/null)
+elif [ -n "${REX_BLOCK:-}" ]; then
+  ORIGIN=$("$HOME/.dotfiles/bin/mux" where 2>/dev/null)
 fi
 [ -n "$ORIGIN" ] || ORIGIN="external"
 
@@ -48,10 +54,18 @@ EMOJI=$(grammar_emoji "$EV"); [ -n "$EMOJI" ] || EMOJI="⬤"
 # thin text that's easy to miss. Invisible under a fullscreen TUI; the banner
 # below is the reliable channel there.
 MSG="#[bg=${C},fg=black,bold]  ⬤ ${L}  #[default] #[fg=${C}]${ORIGIN} · ${SRC}${DETAIL:+ · ${DETAIL}}${LIGHTS_NOTE}#[default]"
-for client in $(tmux list-clients -F '#{client_name}' 2>/dev/null); do
-  tmux display-message -c "$client" -d "$TOAST_HOLD_MS" "$MSG" 2>/dev/null \
-    || tmux display-message -c "$client" "$MSG" 2>/dev/null || true
-done
+if [ "$IN_TMUX" = 1 ]; then
+  for client in $(tmux list-clients -F '#{client_name}' 2>/dev/null); do
+    tmux display-message -c "$client" -d "$TOAST_HOLD_MS" "$MSG" 2>/dev/null \
+      || tmux display-message -c "$client" "$MSG" 2>/dev/null || true
+  done
+else
+  # Rex strip: plain text, one glyph, no color block (vulpes: color only encodes).
+  # Glyphs match the rex agent fleet: ◆ needs you, ● done, ◇ anything else.
+  G="◇"
+  case "$EV" in needs*|error) G="◆" ;; done) G="●" ;; esac
+  "$HOME/.dotfiles/bin/mux" toast "${G} ${L} · ${ORIGIN} · ${SRC}${DETAIL:+ · ${DETAIL}}${LIGHTS_NOTE}" &
+fi
 
 # macOS banner — reaches you over a fullscreen TUI, silent, auto-dismisses,
 # doesn't steal keyboard focus. Emoji dot carries the color.

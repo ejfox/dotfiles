@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# mux: the two multiplexer calls EJ's scripts need, for Rex or tmux.
+#   mux toast <text>   one-line toast where EJ is looking (Rex strip or tmux message)
+#   mux where          "session:tab" of the calling pane, or "external"
+# Rex wins when its app is running; tmux otherwise. Silent no-op with neither.
+set -u
+
+REX="$(command -v rex 2>/dev/null)"
+[ -n "$REX" ] || REX="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+
+rex_up() { [ -x "$REX" ] && "$REX" --autostart=false --timeout 2s client ls 2>/dev/null | grep -q ' app '; }
+rex_client() { "$REX" --autostart=false client ls 2>/dev/null | awk '$4 == "app" {print $1; exit}'; }
+# The session the Rex app is showing (a script outside any pane has none).
+rex_session() {
+  "$REX" --autostart=false client ls --json 2>/dev/null | tr -d ' \n' \
+    | grep -o '"kind":"app"[^]]*"session_ids":\["session:[^"]*' | grep -o 'session:.*' | head -1
+}
+
+cmd="${1:-}"; shift || true
+case "$cmd" in
+  toast)
+    msg="$*"
+    [ -n "$msg" ] || exit 0
+    if rex_up; then
+      sess="${REX_BLOCK:-$(rex_session)}"
+      "$REX" --autostart=false -s "$sess" do toast msg="$msg" >/dev/null 2>&1
+    elif command -v tmux >/dev/null 2>&1 && tmux list-clients >/dev/null 2>&1; then
+      for c in $(tmux list-clients -F '#{client_name}'); do
+        tmux display-message -c "$c" -d 2500 "$msg" 2>/dev/null
+      done
+    fi
+    ;;
+  where)
+    if [ -n "${REX_BLOCK:-}" ] && [ -x "$REX" ]; then
+      "$REX" --autostart=false do -e '
+        local v = rex.session.view{}; v = v.view or v
+        local s = rex.call("session.list")
+        local sess = "rex"
+        for _, x in ipairs(s.sessions or {}) do if x.session_id == v.session_id then sess = x.label end end
+        for _, w in ipairs(v.windows or {}) do
+          for _, l in ipairs(w.layers or {}) do
+            local function has(n) if not n then return false end
+              if n.block_id == os.getenv("REX_BLOCK") then return true end
+              return has(n.before) or has(n.after) or has(n.split) end
+            if has(l.layout) then return sess .. ":" .. (w.label or "?") end
+          end
+        end
+        return sess' 2>/dev/null | tr -d '"'
+    elif [ -n "${TMUX_PANE:-}" ]; then
+      tmux display-message -p -t "$TMUX_PANE" '#{session_name}:#{window_index} #{window_name}' 2>/dev/null
+    else
+      echo external
+    fi
+    ;;
+  *) echo "usage: mux toast <text> | mux where" >&2; exit 2 ;;
+esac

@@ -9,6 +9,9 @@
 --   rex -C <client> do client.setting.interface.tabs.color value=never
 --   rex -C <client> do client.setting.interface.active_panes.active_border value=false
 --   rex -C <client> do client.setting.interface.inactive_panes.content_opacity value=100
+-- Cursor: block, no blink (as in Ghostty), trail "sweep" in the theme pink.
+-- blaze read as too red (it boosts saturation 1.5x). Rex can't load GLSL.
+--   ...terminal.cursor.shaders value=true; cursor.shader value=sweep; cursor.blink value=off
 -- Agents that need you (blocked/error): Dock badge + macOS notification, no
 -- sound. Done/working only mark the tab. (2026-12-19, EJ's pick.)
 --   ...notifications.activity.{tab_activity,system_notifications,dock_badge} value=true, sounds value=false
@@ -140,6 +143,25 @@ rex.action{ name = "scratch_toggle", title = "Scratch Shell", run = function()
   end
 end }
 bind("shift+s", "scratch_toggle")
+
+-- Toast: a one-line strip at the top of the active tab for 2.5s that never
+-- takes focus. Stands in for tmux display-message: `rex do toast msg=...`,
+-- or `mux toast ...` from scripts.
+rex.action{ name = "toast", title = "Toast", run = function(ctx, args)
+  local msg = tostring((args and args.msg) or "")
+  if msg == "" then return end
+  rex.session.new_layer{
+    bounds = { 0.3, 0.01, 0.4, 0.022 },
+    focus = false,
+    layout = rex.layout.block{
+      flavor = "com.superlogical.terminal.shell",
+      -- Hide the cursor and center the text in however many columns we got.
+      options = { command = { "/bin/sh", "-c",
+        'sleep 0.08; c=$(stty size 2>/dev/null | cut -d" " -f2); c=${c:-80}; n=$(printf %s "$0" | wc -m); p=$(( (c - n) / 2 )); [ $p -lt 0 ] && p=0; printf "\\033[?25l%*s%s" $p "" "$0"; sleep 2.5',
+        msg }, shell = "none" },
+    },
+  }
+end }
 
 -- Quick note (ctrl+a N): same line as the tmux binding, into the Obsidian inbox.
 local INBOX = os.getenv("HOME") .. "/Library/Mobile Documents/iCloud~md~obsidian/Documents/ejfox/inbox.md"
