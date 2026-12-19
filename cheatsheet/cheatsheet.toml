@@ -558,6 +558,84 @@ body = [
   { k = "chrome-grid --tile", d = "re-tile all existing Chrome windows" },
 ]
 
+# Rex. Keys are from `rex keymap` (your ~/.config/rex/init.lua, 2026-12-19);
+# CLI rows are from `rex skill show` and `rex --help`.
+[[section]]
+group = "term"
+tone = "accent"
+title = "Rex — your keys"
+open = true
+body = [
+  { lbl = "tabs" },
+  { k = "⌥h / ⌥l", d = "prev / next tab (also ⇧← ⇧→, C-a p / n)", hl = true },
+  { k = "C-a 1-9", d = "go to tab N", hl = true },
+  { k = "C-a c / C-a ,", d = "new tab / rename tab" },
+  { k = "⇧⌘← / ⇧⌘→", d = "move tab left / right" },
+  { lbl = "panes" },
+  { k = "C-a - / C-a _", d = "split down / right", hl = true },
+  { k = "C-a h j k l", d = "focus pane (⌘← ⌘→ = prev / next)", hl = true },
+  { k = "C-a z / C-a x", d = "zoom / close pane" },
+  { k = "C-a H J K L", d = "resize, then keep tapping H J K L" },
+  { k = "C-a < / C-a >", d = "move pane up / down" },
+  { k = "⌥0", d = "balance panes" },
+  { k = "C-a r", d = "repeat mode: hjkl focus, HJKL resize, esc out" },
+  { lbl = "sessions + agents" },
+  { k = "C-a w", d = "switch session (also C-a f)", hl = true },
+  { k = "C-a C-c", d = "new session" },
+  { k = "C-a a / C-a A", d = "next agent / fleet" },
+  { lbl = "the rest" },
+  { k = "C-a g / C-a [", d = "lazygit popup / copy mode" },
+  { k = "⌘K", d = "clear the terminal" },
+  { k = "⇧⌘R / ⇧⌘⏎", d = "reload init.lua / fullscreen" },
+  { k = "C-a C-a", d = "send a real C-a" },
+  { o = "*rex keymap* prints the live list with the init.lua line for each key" },
+]
+
+[[section]]
+group = "term"
+tone = "accent"
+title = "Rex — CLI"
+open = false
+body = [
+  { n = "a *session* holds tabs (the CLI calls them windows); a pane is a *block*" },
+  { k = "rex ls / rex whoami", d = "sessions / where am I" },
+  { k = "rex new NAME", d = "new session" },
+  { k = "rex run -- CMD", d = "CMD in a new tab", hl = true },
+  { k = "rex window new NAME -- CMD", d = "a named tab running CMD" },
+  { k = "rex split --split=below -- CMD", d = "split (right, left, above, below)", hl = true },
+  { k = "rex capture -b BLOCK --trim", d = "print a pane's screen + scrollback" },
+  { k = "rex send / rex send-key", d = "type text / press a key in a pane" },
+  { k = "rex focus 2 / rex zoom BLOCK", d = "go to tab 2 / maximize a pane" },
+  { k = "rex open URL|FILE", d = "open it on the Mac you're sitting at" },
+  { k = "rex session rename LABEL", d = "name this session" },
+  { k = "rex kill SESSION", d = "close a session and everything in it" },
+  { div = true },
+  { lbl = "flags for run / split / window new" },
+  { k = "-c DIR", d = "working directory" },
+  { k = "--ratio 30", d = "new pane gets 30%" },
+  { k = "--focus=false", d = "open it in the background" },
+  { k = "--keep-open", d = "leave the output up after it exits" },
+  { k = "--wait", d = "block until done, return its exit code" },
+  { o = "shell syntax needs `-- sh -c '…'`; end with `exec` so the tab is named for the program" },
+]
+
+[[section]]
+group = "term"
+tone = "accent"
+title = "Rex — other machines"
+open = false
+body = [
+  { k = "rex hosts check", d = "known hosts and whether each answers", hl = true },
+  { k = "rex -S HOST <any command>", d = "run it on that host; it keeps running there" },
+  { k = "rex -S ssh://HOST ls", d = "reach a host over your own ssh" },
+  { k = "rex cp FILE HOST:DIR/", d = "upload (reverse the args to download, -r for dirs)" },
+  { k = "rex forward open --url-only BLOCK", d = "local URL for the server running in that pane" },
+  { k = "rex forward share 3000", d = "give the host a port to this Mac's :3000" },
+  { k = "rex server install ssh://HOST", d = "set Rex up on a Linux box, no sudo" },
+  { o = "a path after HOST: starts in the home directory; cp overwrites without asking" },
+  { o = "docs: *superlogical.com/rex/docs* (add .md to any page; llms.txt lists them all)" },
+]
+
 # ═══════════════════════════════════════════════════════════════════════
 # VOICE — Talon, verified against ~/.talon/user/community + talon-overrides
 # ═══════════════════════════════════════════════════════════════════════
