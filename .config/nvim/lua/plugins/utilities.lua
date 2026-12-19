@@ -14,7 +14,7 @@ local function nav(wincmd, dir, tmux_cmd)
     local win = vim.api.nvim_get_current_win()
     vim.cmd("wincmd " .. wincmd)
     if vim.api.nvim_get_current_win() == win then
-      vim.fn.jobstart({ "rex", "focus", dir })
+      vim.fn.jobstart({ "rex", "do", "pane_nav", "direction=" .. dir })
     end
   end
 end

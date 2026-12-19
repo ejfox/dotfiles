@@ -126,15 +126,37 @@ rex.bind("ctrl+-", "pane.send_key", { key = "ctrl+shift+-" })
 -- vim-tmux-navigator: ctrl+h/j/k/l move between Rex panes, but pass the key
 -- through when the focused pane runs vim, nvim or fzf (same check as the plugin).
 -- ======================================================================
+-- Moves remember where they came from, like tmux: after moving left, moving
+-- right returns to the pane you left even when another pane is nearer.
+local opposite = { left = "right", right = "left", up = "down", down = "up" }
+local last_move = nil
+
+local function move(block_id, dir)
+  local back = last_move
+  last_move = { from = block_id, dir = dir }
+  if back and back.from ~= block_id and opposite[back.dir] == dir then
+    local ok, _, err = pcall(rex.session.focus_block, { block_id = back.from })
+    if ok and err == nil then return end
+  end
+  -- Key handlers only get rex.client.queue (actions only) in 1.0.1; the
+  -- server-side focus call works anywhere.
+  rex.session.focus_direction{ direction = dir, wrap = true }
+end
+
+-- nvim calls this at the edge of its splits: `rex do pane_nav direction=left`.
+rex.action{
+  name = "pane_nav",
+  title = "Move to Pane",
+  run = function(ctx, args) move(ctx.block_id, args.direction) end,
+}
+
 local passthrough = { vim = true, nvim = true, view = true, vi = true, fzf = true }
 for key, dir in pairs({ h = "left", j = "down", k = "up", l = "right" }) do
   rex.bind("ctrl+" .. key, function(ctx, ev)
     local p = rex.block.call("com.superlogical.terminal", "process", { block_id = ctx.block_id })
     local name = p and p.foreground and p.foreground.name
     if name and passthrough[name] then return false end
-    -- Key handlers only get rex.client.queue (actions only) in 1.0.1; the
-    -- server-side focus call works anywhere.
-    rex.session.focus_direction{ direction = dir, wrap = true }
+    move(ctx.block_id, dir)
     return true
   end)
 end
