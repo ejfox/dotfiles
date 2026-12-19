@@ -1,4 +1,14 @@
 return {
+  -- Cursor leaves a short smear when it jumps. Same opts as LazyVim's
+  -- ui.smear-cursor extra, declared here so it can stay off inside tmux,
+  -- where the extra repaints stutter. Kill it for a session: :SmearCursorToggle
+  {
+    "sphamba/smear-cursor.nvim",
+    event = "VeryLazy",
+    cond = not vim.env.TMUX and vim.g.neovide == nil,
+    opts = { hide_target_hack = true, cursor_color = "none" },
+  },
+
   {
     "folke/snacks.nvim",
     opts = {
@@ -15,6 +25,12 @@ return {
 
       -- Disable smooth scrolling (you have vim.opt.smoothscroll = false already)
       scroll = { enabled = false },
+
+      -- Inline images in markdown / Obsidian notes (kitty graphics protocol).
+      -- WHY not in tmux: tmux needs passthrough for it. Rex answers the
+      -- protocol query with OK (checked 2026-12-19); options.lua tells snacks
+      -- to treat Rex as ghostty, since it doesn't know the name "rex".
+      image = { enabled = not vim.env.TMUX },
 
       -- File explorer configuration
       picker = {

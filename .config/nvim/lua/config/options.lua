@@ -11,6 +11,12 @@
 -- ============================================================================
 vim.g.snacks_animate = true
 
+-- Rex speaks the kitty graphics protocol (it's built on libghostty), but
+-- snacks.image only knows kitty / ghostty / wezterm by name. Say "ghostty".
+if vim.env.REX_BLOCK and not vim.env.TMUX then
+  vim.env.SNACKS_GHOSTTY = "1"
+end
+
 -- ============================================================================
 -- PROVIDERS
 -- ============================================================================
