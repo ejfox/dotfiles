@@ -80,6 +80,33 @@ body = [
 ]
 
 [[section]]
+group = "nvim"
+tone = ""
+title = "Splits & Panes"
+open = true
+body = [
+  { k = "⎵| / ⎵-", d = "split right / below", hl = true },
+  { k = "C-h/j/k/l", d = "move between splits", hl = true },
+  { o = "at the edge of nvim, *C-h/j/k/l* keeps going into the next *Rex pane*" },
+  { k = "⎵wd", d = "close this split", hl = true },
+  { k = "⎵wo", d = "close every other split" },
+  { k = "⎵wm", d = "zoom this split (again to undo)" },
+  { k = "⎵w=", d = "even out split sizes" },
+  { k = "C-arrows", d = "resize: ↑↓ height, ←→ width" },
+  { k = "⎵wx / ⎵wr", d = "swap with next / rotate splits" },
+  { k = "⎵wT", d = "move split to its own tab" },
+  { n = "*⎵w* is *C-w*: anything after C-w works after ⎵w" },
+  { lbl = "buffers in a split" },
+  { k = "⎵bb", d = "flip to the last buffer" },
+  { k = "⎵bo", d = "close all other buffers" },
+  { k = "⎵,", d = "pick a buffer" },
+  { lbl = "tabs + side panels" },
+  { k = "⎵Tab Tab / ⎵Tab d", d = "new tab / close tab" },
+  { k = "⎵Tab ] / ⎵Tab [", d = "next / prev tab" },
+  { k = "⎵e", d = "file explorer sidebar" },
+  { k = "C-/", d = "terminal split (again to hide)" },
+  { o = "Rex panes are *C-a - / _* (split), *C-a z* (zoom): see term tab" },
+]
 
 [[section]]
 group = "nvim"
