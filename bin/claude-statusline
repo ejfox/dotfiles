@@ -95,6 +95,31 @@ function duration(ms) {
   return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h${String(m % 60).padStart(2, "0")}`;
 }
 
+// Rex agent fleet, from the watcher (~/.config/rex/focus-mono.lua): ◆ blocked
+// in teal (the one look-at-me color), ● done and unseen in white, ◇ working.
+// Hidden unless someone is blocked or done, and when the file is over 90s old
+// (watcher dead), so a stale count never shows.
+function fleetSegment() {
+  let f;
+  try {
+    f = JSON.parse(readFileSync(path.join(process.env.HOME || "", ".local/state/rex/fleet.json"), "utf8"));
+  } catch {
+    return null;
+  }
+  if (!f || Date.now() / 1000 - f.t > 90) return null;
+  if (!f.blocked && !f.done) return null;
+  const plain = [], colored = [];
+  const add = (n, glyph, color) => {
+    if (!n) return;
+    plain.push(`${glyph}${n}`);
+    colored.push(`${color}${glyph}${n}${C.reset}`);
+  };
+  add(f.blocked, "◆", "\x1b[38;2;110;237;247m"); // #6eedf7 teal
+  add(f.done, "●", "\x1b[38;2;255;255;255m");
+  add(f.working, "◇", C.muted);
+  return [plain.join(" "), colored.join(" ")];
+}
+
 // Each segment: [plainText, coloredText] or null. Order = priority.
 function segments(d) {
   const seg = (s, color = C.muted) => (s ? [s, color + s + C.reset] : null);
@@ -105,6 +130,8 @@ function segments(d) {
 
   const ctx = d.context_window?.used_percentage;
   if (typeof ctx === "number") out.push(seg(`ctx ${Math.round(ctx)}%`, pctColor(ctx, C.text)));
+
+  out.push(fleetSegment());
 
   out.push(seg(path.basename(cwd), C.text));
   out.push(seg(gitSegment(cwd)));

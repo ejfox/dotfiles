@@ -74,9 +74,64 @@ local function refresh()
   end
 end
 
-rex.on("session_view_changed", function() refresh() end)
+-- Fleet counts for the Claude statusline (bin/claude-statusline reads it):
+-- ~/.local/state/rex/fleet.json = { t, blocked, done, working }. "done"
+-- counts only agents you haven't focused since they finished. Rewritten on
+-- every status change, and every 30s so readers can tell a dead watcher.
+local FLEET = os.getenv("HOME") .. "/.local/state/rex/fleet.json"
+rex.exec({ "/bin/mkdir", "-p", os.getenv("HOME") .. "/.local/state/rex" })
+local seen = {}    -- block_id -> updated_at of the done record you've looked at
+local pending = false
+
+local function write_fleet()
+  pending = false
+  local n = { blocked = 0, done = 0, working = 0 }
+  local focused = {}
+  local list = rex.call("session.list")
+  for _, sess in ipairs((list and list.sessions) or {}) do
+    local v = rex.session.view{ session_id = sess.session_id }
+    v = (v and v.view) or v
+    for _, w in ipairs((v and v.windows) or {}) do
+      if w.window_id == v.active_window_id and w.focused_block_id then focused[w.focused_block_id] = true end
+    end
+    local bl = rex.session.list_blocks{ session_id = sess.session_id }
+    for _, b in ipairs((bl and bl.blocks) or {}) do
+      local st = rex.block.call("com.superlogical.terminal", "program_status", { block_id = b.block_id, session_id = sess.session_id })
+      for _, r in ipairs((st and type(st.records) == "table" and st.records) or {}) do
+        if r.app then
+          if r.state == "blocked" or r.state == "error" then n.blocked = n.blocked + 1
+          elseif r.state == "working" then n.working = n.working + 1
+          elseif r.state == "done" then
+            if focused[b.block_id] then seen[b.block_id] = r.updated_at end
+            if seen[b.block_id] ~= r.updated_at then n.done = n.done + 1 end
+          end
+        end
+      end
+    end
+  end
+  n.t = os.time()
+  local f = io.open(FLEET .. ".tmp", "w")
+  if not f then return end
+  f:write(rex.json.encode(n))
+  f:close()
+  os.rename(FLEET .. ".tmp", FLEET)
+end
+
+local function soon()
+  if pending then return end
+  pending = true
+  rex.after(0.3, write_fleet)
+end
+
+rex.on("session_view_changed", function() refresh(); soon() end)
+rex.on("terminal.program_status_changed", soon)
+rex.on("terminal.program_status_removed", soon)
 rex.on("block_closed", function(ctx, ev)
   tty_of[ev.block_id] = nil
   state[ev.block_id] = nil
+  seen[ev.block_id] = nil
+  soon()
 end)
+rex.every(30, write_fleet)
 refresh()
+write_fleet()
