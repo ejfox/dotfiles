@@ -9,6 +9,11 @@
 --   rex -C <client> do client.setting.interface.tabs.color value=never
 --   rex -C <client> do client.setting.interface.active_panes.active_border value=false
 --   rex -C <client> do client.setting.interface.inactive_panes.content_opacity value=100
+-- Agents that need you (blocked/error): Dock badge + macOS notification, no
+-- sound. Done/working only mark the tab. (2026-12-19, EJ's pick.)
+--   ...notifications.activity.{tab_activity,system_notifications,dock_badge} value=true, sounds value=false
+--   ...notifications.activity.status_blocked --args '{"tabs":true,"dock_badge":true,"notifications":true,"sound":false}'
+--   (status_error same; status_done and status_working: tabs only)
 -- Unfocused panes go gray instead of dim: focus-mono.lua, run by
 -- LaunchAgents/com.ejfox.rex-focus-mono.plist.
 
