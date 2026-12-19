@@ -407,5 +407,46 @@ rex.action{ name = "project", title = "Open Project Tab", run = function(ctx, ar
 end }
 
 bind("shift+c", "project")
+-- ctrl+a r: answer an agent without going to its pane (built for the phone).
+-- Pick an agent (needs-you first), type the reply; it is typed into that pane
+-- and submitted. Enter goes as its own write so Claude doesn't read text and
+-- Enter as one paste. `rex do agent_reply block=... text=...` skips the UI.
+rex.action{ name = "agent_reply", title = "Reply to Agent", run = function(ctx, args)
+  local target = nil
+  local agents = fleet_scan()
+  if args and args.block then
+    for _, a in ipairs(agents) do
+      if a.block.block_id == args.block then target = a end
+    end
+  else
+    local items = {}
+    for i, a in ipairs(agents) do
+      table.insert(items, { id = tostring(i), title = GLYPH[a.rank] .. "  " .. a.session.label,
+        subtitle = a.msg, detail = ago(a.age) })
+    end
+    if not items[1] then return end
+    local pick = rex.ui.pick{ title = "Reply to", items = items }
+    if pick then target = agents[tonumber(pick)] end
+  end
+  local where = nil
+  local label = "pane"
+  if target then
+    where = { session_id = target.session.session_id, block_id = target.block.block_id }
+    label = target.session.label
+  elseif args and args.block then
+    where = { block_id = args.block }   -- any pane in this session (scripts)
+  end
+  if not where then return end
+  local text = args and args.text
+  if not text then text = rex.ui.input{ title = "Reply to " .. label } end
+  if not text or text == "" then return end
+  rex.block.call(TERM, "write", { session_id = where.session_id, block_id = where.block_id, data = text })
+  -- Config actions have no timer (rex.after is scripts only): a detached sleep
+  -- presses Enter a beat later, as the resize timeout does.
+  rex.exec.start({ "/bin/sh", "-c", 'sleep 0.15; exec "$0" send-key -b "$1" enter',
+    REX, where.block_id }, { detach = true, stdout = false, stderr = false })
+end }
+
+bind("r", "agent_reply")
 bind("a", "agent_next")
 bind("shift+a", "fleet")
