@@ -8,7 +8,9 @@
 --   rex -C <client> do client.setting.interface.appearance.tint value=false
 --   rex -C <client> do client.setting.interface.tabs.color value=never
 --   rex -C <client> do client.setting.interface.active_panes.active_border value=false
---   rex -C <client> do client.setting.interface.inactive_panes.content_opacity value=85
+--   rex -C <client> do client.setting.interface.inactive_panes.content_opacity value=100
+-- Unfocused panes go gray instead of dim: focus-mono.lua, run by
+-- LaunchAgents/com.ejfox.rex-focus-mono.plist.
 
 local P = "ctrl+a>"
 local function bind(keys, action, args) rex.bind(P .. keys, action, args) end
