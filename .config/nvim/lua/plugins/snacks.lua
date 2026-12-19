@@ -69,7 +69,7 @@ return {
           -- dashboard pushed its top off-screen.
           header = vim.fn.fnamemodify(vim.fn.getcwd(), ":t") .. "\n"
             .. vim.fn.fnamemodify(vim.fn.getcwd(), ":~") .. " · nvim "
-            .. tostring(vim.version()),
+            .. string.format("%d.%d.%d", vim.version().major, vim.version().minor, vim.version().patch),
           keys = {
             { key = "f", desc = "Find File", action = ":lua Snacks.dashboard.pick('files')" },
             { key = "n", desc = "New File", action = ":ene | startinsert" },
