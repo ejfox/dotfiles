@@ -8,6 +8,18 @@ PATH=/usr/local/bin:/opt/homebrew/bin:$PATH
 echo "$(date +%T) agent-next $*" >> /tmp/agent-next.log   # proof a button press got here
 
 client=$(tmux list-clients -F '#{client_activity} #{client_name}' 2>/dev/null | sort -rn | head -1 | cut -d' ' -f2)
+
+# Rex instead of tmux: its agent_next action (~/.config/rex/init.lua) reads every
+# pane's program_status and focuses the next blocked, then done-unseen, agent.
+if [ -z "$client" ] && pgrep -xq Rex; then
+  [ "$1" = "-n" ] && exit 0
+  REX="$HOME/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+  sess=$("$REX" --autostart=false client ls --json 2>/dev/null | tr -d ' \n' \
+    | grep -o '"kind":"app"[^]]*"session_ids":\["session:[^"]*' | grep -o 'session:.*' | head -1)
+  [ -n "$sess" ] && "$REX" --autostart=false -s "$sess" do agent_next >/dev/null 2>&1
+  open -b com.superlogical.rex
+  exit 0
+fi
 [ -n "$client" ] || exit 0
 here=$(tmux display -p -c "$client" '#{pane_id}')
 
