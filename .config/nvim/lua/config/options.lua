@@ -163,7 +163,9 @@ vim.opt.breakindentopt = "shift:2"
 vim.opt.termguicolors = true     -- WHY: 24-bit color support
 
 -- Cursor shape per mode: block (normal/visual), line (insert), underline (replace)
-vim.opt.guicursor = "n-v-c-sm:block,i-ci-ve:ver25,r-cr-o:hor20"
+-- WHY the a: part: without it nvim asks the terminal for a steady cursor, which
+-- overrides Rex's blink. 500ms on / 500ms off matches Rex's "normal".
+vim.opt.guicursor = "n-v-c-sm:block,i-ci-ve:ver25,r-cr-o:hor20,a:blinkwait500-blinkon500-blinkoff500"
 vim.opt.guifont = "Monaspace Krypton:h13"
 
 -- Neovide-specific (GUI nvim)
