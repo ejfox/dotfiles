@@ -5,7 +5,7 @@ On-air look for the iPhone cam (matches obs/luts/ejfox-iphone-onair.cube, tuned 
 key "Office Show Light" 5000K 50%, fill "Desk Lamp" 4500K 45% + "Desk Underlight" 4000K 30%.
 `onair` saves the Office's current state first (once; a pending save is never overwritten),
 `restore` puts it back. Called by hammerspoon/obs-lights.lua on OBS launch/quit.
-Only the Office room is ever touched; Pamara's room is refused outright."""
+Only the Office room is ever touched; anything on the never list is refused outright."""
 import json, os, ssl, sys, urllib.request
 
 ONAIR = {"Office Show Light": {"k": 5000, "bri": 50},
@@ -47,23 +47,101 @@ def req(method, path, body=None):
     with urllib.request.urlopen(r, context=CTX, timeout=8) as resp:
         return json.load(resp)
 
-def office(allowed=ALLOWED):
+def office_by_room(allowed=ALLOWED):
     rooms = {ch["rid"]: room["metadata"]["name"].lower()
              for room in req("GET", "room")["data"] for ch in room["children"]}
     out = {}
     for l in req("GET", "light")["data"]:
         room = rooms.get(l["owner"]["rid"], "")
-        if "pamara" not in room and room not in NEVER and room in allowed:
+        if room in allowed:
             out[l["metadata"]["name"]] = l
     return out
 
+# The never list: ~/.config/house/house.toml, [never] lights and rooms, by Hue
+# resource id. Same file bin/hue reads. If it is missing, nothing is touched.
+SETTINGS = os.path.expanduser("~/.config/house/house.toml")
+
+def read_never(text):
+    """Just the [never] lights and rooms arrays, for a Python without tomllib.
+    Hammerspoon runs this script with /usr/bin/python3 (3.9). Returns None if
+    [never] is missing or holds a line this reader doesn't understand."""
+    import re
+    lists, key, inside, found = {"lights": [], "rooms": []}, None, False, False
+    for raw in text.splitlines():
+        line = raw.split("#")[0].strip()
+        if not line:
+            continue
+        table = re.fullmatch(r"\[([^\]]+)\]", line)
+        if table:
+            inside = table[1].strip() == "never"
+            found = found or inside
+            key = None
+            continue
+        if not inside:
+            continue
+        start = re.match(r"""["']?(lights|rooms)["']?\s*=\s*(.*)""", line)
+        if start:
+            key, line = start[1], start[2]
+        if not key:
+            return None
+        lists[key] += re.findall(r"""["']([^"']+)["']""", line)
+        if "]" in line:
+            key = None
+    if not found:
+        return None
+    return set(lists["lights"]), set(lists["rooms"])
+
+def load_never():
+    """(light ids, room ids), or None when there is no file or no [never] table."""
+    try:
+        with open(SETTINGS) as f:
+            text = f.read()
+    except FileNotFoundError:
+        return None
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        return read_never(text)
+    never = tomllib.loads(text).get("never")
+    if never is None:
+        return None
+    return set(never.get("lights", [])), set(never.get("rooms", []))
+
+NEVER_IDS = load_never()
+_never_devices = None
+
+def never_devices():
+    """Owner-device ids of every light that is off limits: the listed lights,
+    plus all lights in a listed room or in a room that holds a listed light."""
+    global _never_devices
+    if _never_devices is None:
+        never_lights, never_rooms = NEVER_IDS
+        listed = {l["owner"]["rid"] for l in req("GET", "light")["data"] if l["id"] in never_lights}
+        blocked = set(listed)
+        for room in req("GET", "room")["data"]:
+            devices = {c["rid"] for c in room["children"]}
+            if room["id"] in never_rooms or devices & listed:
+                blocked |= devices
+        _never_devices = blocked
+    return _never_devices
+
+def is_never(light):
+    return light["id"] in NEVER_IDS[0] or light["owner"]["rid"] in never_devices()
+
+def office(allowed=ALLOWED):
+    """The name/room pick above, minus anything on the never list by id."""
+    if NEVER_IDS is None:
+        sys.exit(f"office-lights: {SETTINGS} is missing or has no readable [never] table, so there is no never list. Not touching any light.")
+    return {n: l for n, l in office_by_room(allowed).items() if not is_never(l)}
+
 def put(light, body):
+    if NEVER_IDS is None or is_never(light):
+        sys.exit("office-lights: refused, that light is on the never list")
     req("PUT", f"light/{light['id']}", body)
 
 # Spotlight (2026-12-07, for emphasis): key to 95% at its coldest white, every other
 # Office + Bedroom light out. A toggle: the second press puts every light back from SPOT.
 SPOT_ROOMS = {"office", "bedroom"}
-NEVER = {"front room"}               # the excluded room, refused here whatever ALLOWED says
 SPOT = os.path.expanduser("~/.cache/office-lights/spot.json")
 KEY_LIGHT = "Office Show Light"
 

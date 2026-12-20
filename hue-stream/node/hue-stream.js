@@ -42,29 +42,49 @@ const BRIDGE = process.env.HUE_BRIDGE_IP;
 const KEY = process.env.HUE_APP_KEY;
 const CLIENT_KEY = process.env.HUE_CLIENT_KEY;
 const CONFIG_NAME = 'ejfox-stream';
-// Comma-separated room names to exclude from the Entertainment group.
-// Case-insensitive. Lights in these rooms stay on regular Hue API control
-// instead of being blanked by the daemon's ambient.
-//
-// HARD FLOOR: the excluded room is ALWAYS excluded, in code, regardless of env.
-// Its lights must never be flashed. This lives in the repo (not just ~/.env) so
-// the guarantee survives a fresh checkout, a rebuilt ~/.env, or a `setup` run
-// from a shell that didn't source it. HUE_STREAM_EXCLUDE_ROOMS can ADD rooms;
-// it can never remove the floor.
-// 2026-11-24: the room was RENAMED on the bridge ("front room"), so a name-only
-// floor matched nothing. The new name is in, and the floor also keys on the light
-// itself (EXCLUDE_LIGHTS_FLOOR), which survives any future rename; the old name is
-// dropped on purpose (it no longer exists on the bridge).
-const EXCLUDE_ROOMS_FLOOR = ['front room'];
-const EXCLUDE_LIGHTS_FLOOR = ['hue color lamp 3'];
-const isExcludedLight = (lightName, roomName) =>
-  EXCLUDE_ROOMS.includes((roomName || '').toLowerCase()) ||
-  EXCLUDE_LIGHTS_FLOOR.includes((lightName || '').toLowerCase());
-const EXCLUDE_ROOMS = [...new Set([
-  ...EXCLUDE_ROOMS_FLOOR,
-  ...(process.env.HUE_STREAM_EXCLUDE_ROOMS || '')
-    .split(',').map(s => s.trim().toLowerCase()).filter(Boolean),
-])];
+// The never list (~/.config/house/house.toml, [never] lights and rooms, by Hue
+// resource id) is the only hard rule. HUE_STREAM_EXCLUDE_ROOMS (comma-separated
+// room names) can add rooms on top of it and never remove any.
+const EXCLUDE_ROOMS = (process.env.HUE_STREAM_EXCLUDE_ROOMS || '')
+  .split(',').map(s => s.trim().toLowerCase()).filter(Boolean);
+const SETTINGS_FILE = path.join(os.homedir(), '.config/house/house.toml');
+const DRY = process.argv.includes('--dry');
+
+// Reads just the two arrays under [never]. Node has no TOML parser and the file
+// is ours, so this stays tiny: ids are hex and dashes, so a '#' always starts a
+// comment. Returns null when the file or the [never] table is missing, or when
+// [never] holds a line this reader doesn't understand: callers must read null
+// as "no list, so no writes".
+function readNeverList(file) {
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch { return null; }
+  const lists = { lights: [], rooms: [] };
+  let inNever = false;
+  let found = false;
+  let key = null;  // array being collected, since a TOML array can span lines
+  for (const raw of text.split('\n')) {
+    const line = raw.replace(/#.*$/, '').trim();
+    if (!line) continue;
+    const table = line.match(/^\[([^\]]+)\]$/);
+    if (table) {
+      inNever = table[1].trim() === 'never';
+      if (inNever) found = true;
+      key = null;
+      continue;
+    }
+    if (!inNever) continue;
+    let body = line;
+    const start = line.match(/^["']?(lights|rooms)["']?\s*=\s*(.*)$/);
+    if (start) { key = start[1]; body = start[2]; }
+    if (!key) return null;
+    for (const m of body.matchAll(/["']([^"']+)["']/g)) lists[key].push(m[1]);
+    if (body.includes(']')) key = null;
+  }
+  if (!found) return null;
+  return { lights: new Set(lists.lights), rooms: new Set(lists.rooms) };
+}
+const NEVER = readNeverList(SETTINGS_FILE);
+
 const POS_FILE = path.join(os.homedir(), '.local/share/hue/positions.json');
 const CONFIG_FILE = path.join(os.homedir(), '.config/hue-key/config.json');
 
@@ -82,6 +102,7 @@ class Bridge {
     this.appKey = appKey;
   }
   async api(method, pathStr, body) {
+    if (method !== 'GET') await checkWriteAllowed(method, pathStr);
     const res = await fetch(`https://${this.ip}/clip/v2${pathStr}`, {
       method,
       headers: { 'hue-application-key': this.appKey, 'Content-Type': 'application/json' },
@@ -111,6 +132,8 @@ function loadConfig() {
   catch { return { mode: 'uniform', targets: [], echo: { enabled: false, layers: [] } }; }
 }
 
+// null means no filter was asked for (all channels). A Set, even an empty one,
+// means a filter was asked for: an empty Set matched nothing and callers send nothing.
 function resolveTargets(patterns, state) {
   if (!patterns || patterns.length === 0) return null;
   const pats = patterns.map(p => String(p).toLowerCase());
@@ -121,7 +144,116 @@ function resolveTargets(patterns, state) {
     const roomHit = pats.some(p => (state.channelRooms[i] || '').includes(p));
     if (nameHit || roomHit) targetSet.add(i);
   }
-  return targetSet.size > 0 ? targetSet : null;
+  return targetSet;
+}
+
+// Log a target that matched nothing, once per distinct pattern list, so a
+// keystroke stream can't flood the log.
+const warnedTargets = new Set();
+function logNoMatch(kind, patterns) {
+  const key = `${kind}:${patterns.join('|')}`;
+  if (warnedTargets.has(key)) return;
+  warnedTargets.add(key);
+  console.log(`[daemon] ${kind} target [${patterns.join(', ')}] matched no channel; ignored`);
+}
+
+// ─── Never list, resolved against the bridge ──────────────────────────────
+// A room is blocked if it is listed or holds a listed light. Every light in a
+// blocked room is blocked, and so is its entertainment service (same owner
+// device). Ids only: names never decide.
+// HUE_STREAM_EXCLUDE_ROOMS is a scope, not a safety rule: rooms named there are
+// skipped when picking lights (new config, REST flash, embers), but an existing
+// config is never refused over them. screensync and hue-screen set it to rooms
+// the config already streams to.
+function buildGuard(lights, rooms) {
+  const listedDevices = new Set(lights.filter(l => NEVER.lights.has(l.id)).map(l => l.owner?.rid));
+  const blockedDevices = new Set(listedDevices);
+  const skippedDevices = new Set();
+  const roomOfDevice = {};
+  for (const room of rooms) {
+    const name = (room.metadata?.name || '').toLowerCase();
+    const devices = (room.children || []).filter(c => c.rtype === 'device').map(c => c.rid);
+    for (const d of devices) roomOfDevice[d] = name;
+    if (NEVER.rooms.has(room.id) || devices.some(d => listedDevices.has(d))) devices.forEach(d => blockedDevices.add(d));
+    if (EXCLUDE_ROOMS.includes(name)) devices.forEach(d => skippedDevices.add(d));
+  }
+  for (const id of NEVER.lights) {
+    if (!lights.some(l => l.id === id)) console.error('warning: a never-listed light id is not on the bridge');
+  }
+  const byId = new Map(lights.map(l => [l.id, l]));
+  return {
+    roomOfDevice,
+    deviceBlocked: (rid) => blockedDevices.has(rid),
+    deviceSkipped: (rid) => blockedDevices.has(rid) || skippedDevices.has(rid),
+    lightSkipped: (l) => NEVER.lights.has(l.id) || blockedDevices.has(l.owner?.rid) || skippedDevices.has(l.owner?.rid),
+    // An id the bridge doesn't list can't be checked, so it counts as blocked.
+    idBlocked: (id) => !byId.has(id) || NEVER.lights.has(id) || blockedDevices.has(byId.get(id).owner?.rid),
+  };
+}
+
+// Build the guard from lights and rooms a caller already fetched, and keep it
+// for the write check, so the first writes don't each fetch it again.
+function guardFrom(lights, rooms) {
+  const guard = buildGuard(lights, rooms);
+  guardCache = { at: Date.now(), guard };
+  return guard;
+}
+
+async function loadGuard() {
+  if (!NEVER) throw new Error(`refused: no never list at ${SETTINGS_FILE}`);
+  const lights = (await bridge.api('GET', '/resource/light')).data || [];
+  const rooms = (await bridge.api('GET', '/resource/room')).data || [];
+  return buildGuard(lights, rooms);
+}
+
+// Room membership can change in the Hue app while a process runs, so the guard
+// behind the write check is rebuilt after a minute.
+const GUARD_TTL_MS = 60_000;
+let guardCache = null;
+async function getGuard() {
+  if (guardCache && Date.now() - guardCache.at < GUARD_TTL_MS) return guardCache.guard;
+  const guard = await loadGuard();
+  guardCache = { at: Date.now(), guard };
+  return guard;
+}
+
+// Last line of defense, an allowlist: this tool only ever writes its
+// entertainment session and single lights by id. Any other write (groups,
+// scenes, smart scenes, zones) is refused.
+async function checkWriteAllowed(method, pathStr) {
+  if (/^\/resource\/entertainment_configuration(\/[^/?]+)?$/.test(pathStr)) return;
+  const m = pathStr.match(/^\/resource\/light\/([^/?]+)$/);
+  if (!m || method !== 'PUT') throw new Error(`refused: ${method} ${pathStr} (not a write this tool makes)`);
+  const guard = await getGuard();
+  if (guard.idBlocked(m[1])) throw new Error('refused: a write to a never-listed light was blocked');
+}
+
+// Throws if any channel of an existing config rides on a blocked light's
+// entertainment service. The config is reused by name, so this is the only
+// check that sees what is actually on the bridge now.
+async function assertConfigSafe(cfg) {
+  const guard = await loadGuard();
+  const ents = (await bridge.api('GET', '/resource/entertainment')).data || [];
+  const known = new Map(ents.map(e => [e.id, e]));
+  let bad = 0;
+  for (const ch of (cfg.channels || [])) {
+    for (const m of (ch.members || [])) {
+      const e = known.get(m.service?.rid);
+      if (!e || guard.deviceBlocked(e.owner?.rid)) bad++;
+    }
+  }
+  if (bad > 0) {
+    throw new Error(`refusing to stream: ${bad} channel member(s) of '${cfg.metadata?.name}' are never-listed or unknown. ` +
+      'Run `stop`, delete the config on the bridge, then run `setup`.');
+  }
+}
+
+function dryChannels(label, cfg, streamers) {
+  console.log(`[dry] ${label}: config ${cfg.id}, ${cfg.channels.length} channels, never list clear, nothing sent`);
+  cfg.channels.forEach((c, i) => {
+    const s = streamers[i] || {};
+    console.log(`[dry]   ch${c.channel_id} light ${s.lightId || '?'}  ${s.name || '?'} (${s.room || ''})`);
+  });
 }
 
 function ringPosition(i, n) {
@@ -130,13 +262,12 @@ function ringPosition(i, n) {
 }
 
 // Owns the named entertainment configuration ('ejfox-stream'): create-or-reuse
-// it — applying the exclusion floor so the excluded room can never be a channel —
+// it — leaving out never-listed lights so they can never be a channel —
 // and start/stop the streaming session the DTLS push rides on.
 class EntertainmentConfig {
-  constructor(bridge, configName, excludeRooms) {
+  constructor(bridge, configName) {
     this.bridge = bridge;
     this.configName = configName;
-    this.excludeRooms = excludeRooms;   // lowercased room names to never include
   }
 
   // Create the config if missing, else reuse the existing one by name.
@@ -146,28 +277,32 @@ class EntertainmentConfig {
     const lights = (await this.bridge.api('GET', '/resource/light')).data;
     const rooms = (await this.bridge.api('GET', '/resource/room')).data;
 
-    const deviceToRoom = {};
-    for (const room of rooms) {
-      for (const child of (room.children || [])) {
-        if (child.rtype === 'device') deviceToRoom[child.rid] = room.metadata.name;
-      }
-    }
-
-    // INVARIANT: excluded rooms/lights (incl. the hard code floor) are
-    // filtered out here, so they can never become entertainment channels.
+    // INVARIANT: never-listed lights and rooms are filtered out here, so they
+    // can never become entertainment channels of a NEW config. An existing
+    // config is checked below, because it is reused by name.
+    const guard = guardFrom(lights, rooms);
     const streamers = ent.map(e => {
       const ownerDeviceId = e.owner.rid;
       const light = lights.find(l => l.owner?.rid === ownerDeviceId);
       return {
         entId: e.id,
+        devId: ownerDeviceId,
         lightId: light?.id,
         name: light?.metadata?.name || '?',
-        room: deviceToRoom[ownerDeviceId] || '',
+        room: guard.roomOfDevice[ownerDeviceId] || '',
       };
-    }).filter(s => s.lightId && !this.excludeRooms.includes((s.room || '').toLowerCase()) && !isExcludedLight(s.name, s.room));
+    }).filter(s => s.lightId && !guard.deviceSkipped(s.devId));
 
     const configs = (await this.bridge.api('GET', '/resource/entertainment_configuration')).data;
     let cfg = configs.find(c => c.metadata?.name === this.configName);
+
+    if (cfg) await assertConfigSafe(cfg);
+
+    if (!cfg && DRY) {
+      console.log(`[dry] setup: config '${this.configName}' does not exist; would create it with ${streamers.length} channels:`);
+      for (const s of streamers) console.log(`[dry]   light ${s.lightId}  ${s.name} (${s.room})`);
+      process.exit(0);
+    }
 
     if (!cfg) {
       const positions = loadPositions();
@@ -210,7 +345,10 @@ class EntertainmentConfig {
   // it right before DTLS). Polls until the bridge confirms, then settles.
   async activate(cfgId) {
     const check = await this.bridge.api('GET', `/resource/entertainment_configuration/${cfgId}`);
-    if (check.data?.[0]?.status === 'active') {
+    // Re-check what is on the bridge right now, before any stream start.
+    if (!check.data?.[0]) throw new Error('activate: config not found on the bridge');
+    await assertConfigSafe(check.data[0]);
+    if (check.data[0].status === 'active') {
       console.log('[activate] stopping first for fresh activation...');
       await this.bridge.api('PUT', `/resource/entertainment_configuration/${cfgId}`, { action: 'stop' });
       await new Promise(r => setTimeout(r, ACTIVATE_RESTART_SETTLE_MS));
@@ -235,7 +373,7 @@ class EntertainmentConfig {
   }
 }
 
-const entConfig = new EntertainmentConfig(bridge, CONFIG_NAME, EXCLUDE_ROOMS);
+const entConfig = new EntertainmentConfig(bridge, CONFIG_NAME);
 // Compatibility aliases — existing callers (cmdFlash, cmdDaemon, cmdRun, cmdStop)
 // keep calling these free functions unchanged.
 const ensureConfig = () => entConfig.ensure();
@@ -469,9 +607,10 @@ async function cmdSetup() {
 }
 
 async function cmdRun(animName, durationSec) {
-  const { cfg } = await ensureConfig();
+  const { cfg, streamers } = await ensureConfig();
   const build = AMBIENT_FNS[animName];
   if (!build) { console.error('unknown animation'); process.exit(1); }
+  if (DRY) return dryChannels(animName, cfg, streamers);
   const colorAt = build(cfg.channels);
   console.log(`streaming ${animName} for ${durationSec}s...`);
   await activate(cfg.id);
@@ -544,7 +683,7 @@ function logFlash(mode, eventName) {
 }
 
 async function cmdFlash(eventName = 'done') {
-  logFlash('flash', eventName);
+  if (!DRY) logFlash('flash', eventName);
   // never fight a running daemon for the session — it renders flashes itself
   // (checked again here in case the caller didn't)
   const { rgb, peak, segs, scope } = new Grammar().event(eventName);
@@ -557,10 +696,12 @@ async function cmdFlash(eventName = 'done') {
 
   // DTLS wedge guard: min 8s between one-shot sessions, one at a time
   const stamp = '/tmp/hue-flash-once.last';
-  try {
-    if ((Date.now() - fs.statSync(stamp).mtimeMs) / 1000 < 8) return;
-  } catch {}
-  fs.writeFileSync(stamp, String(process.pid));
+  if (!DRY) {
+    try {
+      if ((Date.now() - fs.statSync(stamp).mtimeMs) / 1000 < 8) return;
+    } catch {}
+    fs.writeFileSync(stamp, String(process.pid));
+  }
 
   const env = (t) => {
     for (const [d, lit] of segs) {
@@ -571,6 +712,7 @@ async function cmdFlash(eventName = 'done') {
   };
 
   const { cfg, streamers } = await ensureConfig();
+  if (DRY) return dryChannels(`flash ${eventName} (whole room)`, cfg, streamers);
   // Snapshot the live color of every light this flash will touch, BEFORE the
   // entertainment session freezes their REST state — so we can restore exactly
   // what was showing (screen-sync color, scene, manual set) afterward.
@@ -617,24 +759,29 @@ function rgbToXy([r, g, b]) {
 // else in the house is touched.
 async function cmdFlashRest(rgb, peak, segs, patterns) {
   const stamp = '/tmp/hue-flash-rest.last';
-  try { if ((Date.now() - fs.statSync(stamp).mtimeMs) / 1000 < 2) return; } catch {}
-  fs.writeFileSync(stamp, String(process.pid));
+  if (!DRY) {
+    try { if ((Date.now() - fs.statSync(stamp).mtimeMs) / 1000 < 2) return; } catch {}
+    fs.writeFileSync(stamp, String(process.pid));
+  }
 
   const pats = patterns.map((p) => String(p).toLowerCase());
   const lights = (await api('GET', '/resource/light')).data || [];
   const rooms = (await api('GET', '/resource/room')).data || [];
-  const deviceToRoom = {};
-  for (const room of rooms)
-    for (const child of (room.children || []))
-      if (child.rtype === 'device') deviceToRoom[child.rid] = (room.metadata?.name || '').toLowerCase();
+  const guard = guardFrom(lights, rooms);
 
-  const ids = lights.filter((l) => {
+  const matched = lights.filter((l) => {
+    if (guard.lightSkipped(l)) return false;
     const name = (l.metadata?.name || '').toLowerCase();
-    const room = deviceToRoom[l.owner?.rid] || '';
-    if (isExcludedLight(name, room)) return false;
+    const room = guard.roomOfDevice[l.owner?.rid] || '';
     return pats.some((p) => name.includes(p) || room.includes(p));
-  }).map((l) => l.id);
-  if (!ids.length) return;
+  });
+  const ids = matched.map((l) => l.id);
+  if (DRY) {
+    console.log(`[dry] flash scope [${patterns.join(', ')}] -> ${ids.length} light(s), nothing sent`);
+    for (const l of matched) console.log(`[dry]   light ${l.id}  ${l.metadata?.name} (${guard.roomOfDevice[l.owner?.rid] || ''})`);
+    return;
+  }
+  if (!ids.length) { console.log(`[flash] scope [${patterns.join(', ')}] matched no allowed light; nothing sent`); return; }
 
   const snap = await snapshotLights(ids);
   const xy = rgbToXy(rgb);
@@ -678,8 +825,8 @@ async function cmdFlashRest(rgb, peak, segs, patterns) {
 // Settings come from the one room-bus JSON (desk-flash-patterns.json "embers").
 //   asleep  : snapshot the listed rooms' lights to EMBERS_SNAP, fade them off over fade_s
 //   wake    : paint the red scene's per-light actions at low brightness (recall by scene
-//             ID, read through the API, applied per light so the exclusion floor holds;
-//             a zone:Home recall would reach the excluded room)
+//             ID, read through the API, applied per light and only to lights in the
+//             configured rooms; a zone:Home recall would reach the never-listed room)
 //   morning : restore the snapshot (what was showing before ASLEEP), then delete it
 // --dry prints what WOULD happen (ids, scenes, brightness) and touches nothing.
 const EMBERS_SNAP = path.join(os.homedir(), '.local/state/embers-hue.json');
@@ -692,12 +839,9 @@ async function cmdEmbers(phase, dry) {
 
   const lights = (await api('GET', '/resource/light')).data || [];
   const roomList = (await api('GET', '/resource/room')).data || [];
-  const deviceToRoom = {};
-  for (const room of roomList)
-    for (const child of (room.children || []))
-      if (child.rtype === 'device') deviceToRoom[child.rid] = (room.metadata?.name || '').toLowerCase();
-  const roomOf = (l) => deviceToRoom[l.owner?.rid] || '';
-  const allowed = lights.filter(l => !isExcludedLight(l.metadata?.name, roomOf(l)));
+  const guard = guardFrom(lights, roomList);
+  const roomOf = (l) => guard.roomOfDevice[l.owner?.rid] || '';
+  const allowed = lights.filter(l => !guard.lightSkipped(l));
   const inRooms = allowed.filter(l => rooms.includes(roomOf(l)));
   const put = async (id, body) => { if (!dry) await api('PUT', `/resource/light/${id}`, body); await new Promise(r => setTimeout(r, LIGHT_PUT_GAP_MS)); };
 
@@ -713,7 +857,7 @@ async function cmdEmbers(phase, dry) {
       if (!dry) { fs.mkdirSync(path.dirname(EMBERS_SNAP), { recursive: true }); fs.writeFileSync(EMBERS_SNAP, JSON.stringify({ at: new Date().toISOString(), snap }, null, 1)); }
     }
     for (const l of inRooms) {
-      say(`fade off ${l.metadata?.name} (${roomOf(l)}) over ${fadeMs / 1000}s`);
+      say(`fade off ${l.id} ${l.metadata?.name} (${roomOf(l)}) over ${fadeMs / 1000}s`);
       await put(l.id, { on: { on: false }, dynamics: { duration: fadeMs } });
     }
     return;
@@ -723,17 +867,19 @@ async function cmdEmbers(phase, dry) {
     const scenes = (await api('GET', '/resource/scene')).data || [];
     const scene = scenes.find(s => s.id === sceneId);
     if (!scene) { say(`wake scene ${sceneId} not found on the bridge; nothing lit`); return; }
-    const byId = new Map(allowed.map(l => [l.id, l]));
-    say(`scene '${scene.metadata?.name}' ${sceneId} (${scene.actions.length} actions) at ${redBri}% brightness, excluded lights skipped`);
+    // Only the configured rooms, never the whole scene: the scene is zone-wide.
+    const byId = new Map(inRooms.map(l => [l.id, l]));
+    const inScene = scene.actions.filter(a => byId.has(a.target?.rid)).length;
+    say(`scene '${scene.metadata?.name}' ${sceneId}: ${inScene} of ${scene.actions.length} actions are in ${rooms.join('/')}, at ${redBri}% brightness; the rest are skipped`);
     for (const a of scene.actions) {
       const l = byId.get(a.target?.rid);
-      if (!l) continue;   // not a light we may touch (excluded room, or a non-light target)
+      if (!l) continue;   // outside the configured rooms, never-listed, or not a light
       const act = a.action || {};
       if (!act.on?.on) continue;
       const body = { on: { on: true }, dimming: { brightness: redBri }, dynamics: { duration: 2000 } };
       if (act.color?.xy) body.color = { xy: act.color.xy };
       else if (act.color_temperature?.mirek) body.color_temperature = { mirek: act.color_temperature.mirek };
-      say(`  ${l.metadata?.name} (${roomOf(l)}) <- ${JSON.stringify(body.color || body.color_temperature || {})}`);
+      say(`  ${l.id} ${l.metadata?.name} (${roomOf(l)}) <- ${JSON.stringify(body.color || body.color_temperature || {})}`);
       await put(l.id, body);
     }
     return;
@@ -744,7 +890,7 @@ async function cmdEmbers(phase, dry) {
     const byId = new Map(allowed.map(l => [l.id, l]));
     for (const s of snap) {
       const l = byId.get(s.id); if (!l) continue;
-      say(`restore ${l.metadata?.name}: on=${s.on} bri=${s.brightness ?? '-'}`);
+      say(`restore ${l.id} ${l.metadata?.name}: on=${s.on} bri=${s.brightness ?? '-'}`);
       await put(s.id, buildLightRestoreBody(s, 3000));
     }
     if (!dry) try { fs.unlinkSync(EMBERS_SNAP); } catch {}
@@ -755,8 +901,34 @@ async function cmdEmbers(phase, dry) {
 
 // ─── Daemon ────────────────────────────────────────────────────────────────
 
+function channelLabels(streamers) {
+  return {
+    channelNames: streamers.map(s => (s.name || '').toLowerCase()),
+    channelRooms: streamers.map(s => (s.room || '').toLowerCase()),
+  };
+}
+
+// `daemon --dry`: what the daemon would stream to, and which channels each
+// scoped event and the hue-key targets would hit. Opens nothing, sends nothing.
+function dryDaemon(ambient, cfg, streamers) {
+  dryChannels(`daemon ambient=${ambient}`, cfg, streamers);
+  const labels = channelLabels(streamers);
+  const show = (what, patterns) => {
+    const hits = [...resolveTargets(patterns, labels)];
+    const ids = hits.map(i => streamers[i]?.lightId || '?').join(' ');
+    console.log(`[dry] ${what} [${patterns.join(', ')}] -> ${hits.length} channel(s) ${ids}`);
+  };
+  const events = new Grammar().data.events || {};
+  for (const [name, ev] of Object.entries(events)) {
+    if (Array.isArray(ev.scope) && ev.scope.length) show(`event ${name}`, ev.scope);
+  }
+  const targets = loadConfig().targets;
+  if (Array.isArray(targets) && targets.length) show('hue-key targets', targets);
+}
+
 async function cmdDaemon(initialAmbient = 'dark', skipActivate = false) {
   const { cfg, streamers } = await ensureConfig();
+  if (DRY) return dryDaemon(initialAmbient, cfg, streamers);
   console.log(`[daemon] ambient=${initialAmbient}  channels=${cfg.channels.length}  port=${DAEMON_PORT}`);
 
   if (!skipActivate) {
@@ -793,8 +965,7 @@ async function cmdDaemon(initialAmbient = 'dark', skipActivate = false) {
     bursts: [],
     highlight: null,  // { targetSet: Set<channelIdx>, color: [r,g,b] } — overrides ambient+bursts on match
     screen: { zones: [], current: {} },  // screen-sync: live color bands + per-channel eased state
-    channelNames: streamers.map(s => (s.name || '').toLowerCase()),
-    channelRooms: streamers.map(s => (s.room || '').toLowerCase()),
+    ...channelLabels(streamers),
     config: loadConfig(),
     quit: false,
   };
@@ -869,6 +1040,7 @@ function handleMessage(msg, state, channels) {
       const gap = msg.gap != null ? msg.gap : 0.12;
       const targets = Array.isArray(msg.target) && msg.target.length ? msg.target : null;
       const targetSet = targets ? resolveTargets(targets, state) : null;
+      if (targetSet && targetSet.size === 0) { logNoMatch('flash', targets); break; }
       const now = Date.now() / 1000;
       for (let k = 0; k < count; k++) {
         state.bursts.push({
@@ -895,6 +1067,7 @@ function handleMessage(msg, state, channels) {
         // Echo mode: ripple outward through layers with increasing delay
         for (const layer of (kc.echo?.layers || [])) {
           const targetSet = resolveTargets(layer.targets, state);
+          if (targetSet && targetSet.size === 0) { logNoMatch('echo layer', layer.targets); continue; }
           const durMult = layer.duration || 1.0;
           state.bursts.push({
             pos: msg.position || [0, 0, 0],
@@ -910,6 +1083,7 @@ function handleMessage(msg, state, channels) {
         // Normal mode: single burst, targets from msg or config
         const targets = explicitTargets ? msg.target : (kc.targets || null);
         const targetSet = targets ? resolveTargets(targets, state) : null;
+        if (targetSet && targetSet.size === 0) { logNoMatch('pulse', targets); break; }
         state.bursts.push({
           pos: msg.position || [0, 0, 0],
           color: msg.color || [1, 1, 1],
@@ -932,14 +1106,8 @@ function handleMessage(msg, state, channels) {
       if (!Array.isArray(msg.target) || msg.target.length === 0) {
         state.highlight = null;
       } else {
-        const patterns = msg.target.map(p => String(p).toLowerCase());
-        const targetSet = new Set();
-        const N = (state.channelNames || []).length;
-        for (let i = 0; i < N; i++) {
-          const nameHit = patterns.some(p => state.channelNames[i].includes(p));
-          const roomHit = patterns.some(p => (state.channelRooms[i] || '').includes(p));
-          if (nameHit || roomHit) targetSet.add(i);
-        }
+        const targetSet = resolveTargets(msg.target, state);
+        if (targetSet.size === 0) logNoMatch('highlight', msg.target);
         state.highlight = { targetSet, color: msg.color || [1, 1, 1] };
       }
       break;
@@ -1025,6 +1193,13 @@ function cmdTrigger(args) {
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   const dur = parseFloat(rest[0]) || 15;
+  // `stop` and `trigger` never write to a light, so they work without the list.
+  // Everything else refuses to start without it.
+  const needsNeverList = ['setup', 'rainbow', 'matrix', 'flash', 'embers', 'daemon'];
+  if (!NEVER && needsNeverList.includes(cmd)) {
+    console.error(`refused: ${SETTINGS_FILE} is missing, or its [never] table is missing or unreadable, so there is no never list. Not touching the bridge.`);
+    process.exit(1);
+  }
   switch (cmd) {
     case 'setup':    return cmdSetup();
     case 'rainbow':  return cmdRun('rainbow', dur);
@@ -1034,7 +1209,7 @@ async function main() {
     case 'embers':   return cmdEmbers(rest[0], rest.includes('--dry'));
     case 'daemon': {
       const noActivate = rest.includes('--no-activate');
-      const ambient = rest.find(a => a !== '--no-activate') || 'dark';
+      const ambient = rest.find(a => a !== '--no-activate' && a !== '--dry') || 'dark';
       return cmdDaemon(ambient, noActivate);
     }
     case 'trigger':  return cmdTrigger(rest);
@@ -1048,6 +1223,8 @@ async function main() {
   trigger flash [r g b count dur] flash all lights then return to prior state
   trigger quit                   shut down daemon
   stop                           force-deactivate any active stream
+  --dry (setup, rainbow, matrix, flash, daemon, embers): print the lights it would
+                                 touch by id and send nothing
   flash [fyi|done|needs|error]   one-shot grammar flash: short session,
                                  play envelope, close — bridge state restored
   embers asleep|wake|morning [--dry]  night mode: snapshot+fade off / red at low

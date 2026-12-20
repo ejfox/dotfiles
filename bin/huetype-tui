@@ -103,10 +103,44 @@ _SSL = ssl.create_default_context()
 _SSL.check_hostname = False
 _SSL.verify_mode = ssl.CERT_NONE
 
+# The never list: ~/.config/house/house.toml, [never] lights and rooms, by Hue
+# resource id (the same file bin/hue reads). No file means no list, and this
+# cockpit can write to lights, so it won't start without one.
+SETTINGS = os.path.expanduser("~/.config/house/house.toml")
+
+
+def load_never():
+    """(light ids, room ids), or None when there is no file or no [never] table."""
+    import tomllib
+    try:
+        with open(SETTINGS, "rb") as f:
+            never = tomllib.load(f).get("never")
+    except FileNotFoundError:
+        return None
+    if never is None:
+        return None
+    return set(never.get("lights", [])), set(never.get("rooms", []))
+
+
+NEVER = load_never()
+if NEVER is None:
+    sys.exit(f"huetype-tui: {SETTINGS} is missing or has no [never] table, so there is no never list. Not starting.")
+
 
 # ─── Hue API ─────────────────────────────────────────────────────────────────
 
+def check_write(path: str) -> None:
+    """The only write this tool makes is PUT /resource/light/{id}. Refuse that
+    for a never-listed light, and refuse any write before the list has been
+    resolved against the bridge (first refresh_static)."""
+    prefix = "/resource/light/"
+    if not path.startswith(prefix) or not _cache["t"] or path[len(prefix):] in _cache["neverLightIds"]:
+        raise PermissionError("refused: not a write this tool may make")
+
+
 def api(path: str, method: str = "GET", body: dict | None = None):
+    if method != "GET":
+        check_write(path)
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(
         f"https://{BRIDGE}/clip/v2{path}",
@@ -227,7 +261,21 @@ def mirek_to_srgb(mirek: int | None, bri_pct: float) -> tuple[int, int, int]:
 
 # ─── State gathering ─────────────────────────────────────────────────────────
 
-_cache = {"t": 0.0, "devToRoom": {}, "entDev": {}, "streamLightIds": set(), "rooms_order": []}
+_cache = {"t": 0.0, "devToRoom": {}, "entDev": {}, "streamLightIds": set(), "rooms_order": [],
+          "neverLightIds": set()}
+
+
+def never_light_ids(rooms, lights) -> set:
+    """Ids of every light that is off limits: the listed lights, plus all lights
+    in a listed room or in a room that holds a listed light."""
+    never_lights, never_rooms = NEVER
+    listed = {l["owner"]["rid"] for l in lights if l["id"] in never_lights}
+    blocked = set(listed)
+    for r in rooms:
+        devices = {c["rid"] for c in r.get("children", []) if c["rtype"] == "device"}
+        if r["id"] in never_rooms or devices & listed:
+            blocked |= devices
+    return {l["id"] for l in lights if l["id"] in never_lights or l["owner"]["rid"] in blocked}
 
 
 def refresh_static():
@@ -264,6 +312,7 @@ def refresh_static():
         "devToRoom": dev_to_room,
         "streamLightIds": stream_light_ids,
         "rooms_order": rooms_order,
+        "neverLightIds": never_light_ids(rooms, lights),
     })
 
 
@@ -273,6 +322,8 @@ def fetch_lights():
     lights = api("/resource/light")["data"]
     out = []
     for l in lights:
+        if l["id"] in _cache["neverLightIds"]:
+            continue   # off limits: not shown, so it can't be selected
         dev = l.get("owner", {}).get("rid")
         room = _cache["devToRoom"].get(dev, "—")
         on = l.get("on", {}).get("on", False)
