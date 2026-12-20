@@ -53,6 +53,17 @@ if [ "$KIND" = embers ]; then
   exit 0
 fi
 
+# Flags for everything below (embers is handled above and unchanged): --dry prints and
+# sends nothing; --urgent (or DESK_URGENT=1) lights even in quiet hours.
+DRY=0; DETAIL=""
+for a in "$@"; do
+  case "$a" in
+    --dry) DRY=1 ;;
+    --urgent) export DESK_URGENT=1 ;;
+    *) DETAIL="${DETAIL:+$DETAIL }$a" ;;
+  esac
+done
+
 # Claude Code hooks pipe JSON with the session cwd — turn it into a repo name
 case "$KIND" in claude|needs)
   if [ -z "$DETAIL" ] && [ ! -t 0 ]; then
@@ -92,6 +103,19 @@ case " $FLASH_EVENTS " in *" $EVENT "*) SHOULD_FLASH=1 ;; esac
 # DESK_EVENT_FORCE=1 (set by the manual `flash` command) always lights, so a
 # hand-fired flash isn't swallowed by the automatic-event noise gate.
 [ "${DESK_EVENT_FORCE:-0}" = 1 ] && SHOULD_FLASH=1
+
+
+# Quiet hours (house.toml, default 23:00-10:00): no light, no tmux flash, nothing queued.
+# The caption below is not a flash and still paints. --urgent / DESK_URGENT=1 punches through.
+QH="$HOME/.dotfiles/bin/quiet-hours"; QH_ARG=""; [ "$DRY" = 1 ] && QH_ARG="--dry"
+if [ "$SHOULD_FLASH" = 1 ] && /usr/bin/python3 "$QH" $QH_ARG; then
+  SHOULD_FLASH=0
+  if [ "$DRY" = 1 ]; then echo "skipped: quiet hours ($EVENT)"
+  else "$HOME/.dotfiles/bin/flash-log" desk-event "skipped:quiet:$EVENT" "$DETAIL" 2>/dev/null || true; fi
+elif [ "$DRY" = 1 ]; then
+  if [ "$SHOULD_FLASH" = 1 ]; then echo "would flash: $EVENT"; else echo "no flash for $EVENT (caption only)"; fi
+fi
+[ "$DRY" = 1 ] && exit 0
 
 if [ "$SHOULD_FLASH" = 1 ]; then
   # 1) Lights — rgb-flash has its own debounce (needs/error punch through).

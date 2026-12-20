@@ -5,8 +5,25 @@
 # labels and emoji all come from the grammar (lib/flash-lib.sh), so this stays in
 # lockstep with the lights. Deduped 1.5s; announces when the bulbs are offline.
 set -u
-SRC="${1:-?}"; EV="${2:-}"; DETAIL="${3:-}"
+DRY=0; POS=()
+for a in "$@"; do
+  case "$a" in
+    --dry) DRY=1 ;;
+    --urgent) export DESK_URGENT=1 ;;   # on fire: toast even in quiet hours
+    *) POS+=("$a") ;;
+  esac
+done
+SRC="${POS[0]:-?}"; EV="${POS[1]:-}"; DETAIL="${POS[2]:-}"
 [ "$EV" = "rest" ] && exit 0                    # the resting state isn't a flash
+case "$EV" in skipped:*) exit 0 ;; esac         # flash-log lines for skipped flashes
+
+# Quiet hours (house.toml, default 23:00-10:00): no toast, no banner. --urgent / DESK_URGENT=1 punches through.
+QH="$HOME/.dotfiles/bin/quiet-hours"; QH_ARG=""; [ "$DRY" = 1 ] && QH_ARG="--dry"
+if /usr/bin/python3 "$QH" $QH_ARG; then
+  [ "$DRY" = 1 ] && echo "skipped: quiet hours ($EV)"
+  exit 0
+fi
+[ "$DRY" = 1 ] && echo "would toast: $EV" && exit 0
 
 . "$HOME/.dotfiles/lib/flash-lib.sh"
 

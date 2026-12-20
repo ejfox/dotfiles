@@ -1,0 +1,60 @@
+#!/usr/bin/python3
+"""quiet-hours [--dry] — exit 0 if it is quiet hours now (callers skip the flash), else 1.
+
+Window comes from [quiet_hours] start/end ("HH:MM") in ~/.config/house/house.toml.
+Missing file, missing table or a bad value falls back to 23:00-10:00 (fails closed:
+quiet). The window may cross midnight. DESK_URGENT=1 means "something is on fire":
+never quiet. With --dry, DESK_FAKE_NOW=HH:MM stands in for the clock (tests only).
+"""
+import os, re, sys, time
+
+SETTINGS = os.path.expanduser("~/.config/house/house.toml")
+DEFAULT = (23 * 60, 10 * 60)
+
+def minutes(text):
+    m = re.fullmatch(r"([01]?\d|2[0-3]):([0-5]\d)", text.strip())
+    if not m:
+        return None
+    return int(m[1]) * 60 + int(m[2])
+
+def read_window(text):
+    """start/end from [quiet_hours], for a Python without tomllib (3.9)."""
+    vals, inside = {}, False
+    for raw in text.splitlines():
+        line = raw.split("#")[0].strip()
+        table = re.fullmatch(r"\[([^\]]+)\]", line)
+        if table:
+            inside = table[1].strip() == "quiet_hours"
+            continue
+        kv = re.match(r"""["']?(start|end)["']?\s*=\s*["']([^"']+)["']""", line)
+        if inside and kv:
+            vals[kv[1]] = minutes(kv[2])
+    if vals.get("start") is None or vals.get("end") is None or vals["start"] == vals["end"]:
+        return DEFAULT
+    return vals["start"], vals["end"]
+
+def window():
+    try:
+        with open(SETTINGS) as f:
+            return read_window(f.read())
+    except Exception:
+        return DEFAULT
+
+def now_minutes(dry):
+    fake = os.environ.get("DESK_FAKE_NOW", "")
+    if dry and minutes(fake) is not None:
+        return minutes(fake)
+    t = time.localtime()
+    return t.tm_hour * 60 + t.tm_min
+
+def is_quiet(now, start, end):
+    if start < end:
+        return start <= now < end
+    return now >= start or now < end
+
+if os.environ.get("DESK_URGENT") == "1":
+    sys.exit(1)
+start, end = window()
+if is_quiet(now_minutes("--dry" in sys.argv[1:]), start, end):
+    sys.exit(0)
+sys.exit(1)
