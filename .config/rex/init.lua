@@ -13,9 +13,9 @@
 --   rex -C <client> do client.setting.interface.tabs.color value=never
 --   rex -C <client> do client.setting.interface.active_panes.active_border value=false
 --   rex -C <client> do client.setting.interface.inactive_panes.content_opacity value=100
--- Cursor: block, blinking (normal = 500ms, EJ 2026-12-19), trail "sweep" in the theme pink.
+-- Cursor: block, blinking (slow = 750ms; normal felt too fast, EJ 2026-12-19), trail "sweep" in the theme pink.
 -- blaze read as too red (it boosts saturation 1.5x). Rex can't load GLSL.
---   ...terminal.cursor.shaders value=true; cursor.shader value=sweep; cursor.blink value=normal
+--   ...terminal.cursor.shaders value=true; cursor.shader value=sweep; cursor.blink value=slow
 -- Agents that need you (blocked/error): Dock badge + macOS notification, no
 -- sound. Done/working only mark the tab. (2026-12-19, EJ's pick.)
 --   ...notifications.activity.{tab_activity,system_notifications,dock_badge} value=true, sounds value=false
