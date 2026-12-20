@@ -5,7 +5,11 @@
 -- vulpes.nvim extras) and themes/vulpes-light; re-import on a new machine with
 -- `rex -C <client> do client.theme.import path=$HOME/.config/rex/themes/vulpes`.
 -- Chrome (app settings, not init.lua; opacity is a percent), set 2026-12-19:
---   rex -C <client> do client.setting.interface.appearance.tint value=false
+--   rex -C <client> do client.setting.interface.appearance.tint value=true
+--   rex -C <client> do client.setting.interface.inactive_panes.surface_opacity value=100
+--   (WHY tint on: with it off the window behind the panes is macOS gray #323232,
+--   and an unfocused pane's surface is see-through, so it read #212121, not black.
+--   Tinting with the theme makes that backdrop the theme's #000. 2026-12-19)
 --   rex -C <client> do client.setting.interface.tabs.color value=never
 --   rex -C <client> do client.setting.interface.active_panes.active_border value=false
 --   rex -C <client> do client.setting.interface.inactive_panes.content_opacity value=100
