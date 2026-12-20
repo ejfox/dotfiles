@@ -51,6 +51,17 @@ bind("h", "pane.focus", { direction = "left" })
 bind("j", "pane.focus", { direction = "down" })
 bind("k", "pane.focus", { direction = "up" })
 bind("l", "pane.focus", { direction = "right" })
+-- Stock tmux keys, kept because the Talon "mux …" voice commands send them
+-- (talon-overrides/tmux.talon): arrows, o, % and ", &, and alt+n for "mux alert".
+bind("left", "pane.focus", { direction = "left" })
+bind("down", "pane.focus", { direction = "down" })
+bind("up", "pane.focus", { direction = "up" })
+bind("right", "pane.focus", { direction = "right" })
+bind("o", "pane.focus_next")
+bind("shift+5", "pane.split", { direction = "right" })
+bind("shift+'", "pane.split", { direction = "down" })
+bind("shift+7", "client.tab.close")
+bind("alt+n", "agent_next")
 -- Resize repeats like tmux's bind -r: after ctrl+a H, keep tapping HJKL with
 -- no prefix. Each tap restarts a 600ms window; when it runs out the "resize"
 -- mode exits. Rex modes have no timeout, so a detached sleep calls back in
