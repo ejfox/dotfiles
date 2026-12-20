@@ -11,11 +11,13 @@
 -- Programs that draw exact hex colors (nvim) handle FocusLost themselves.
 
 -- Each vulpes ANSI color as a neutral gray of the same perceived lightness,
--- scaled to 72% so unfocused panes recede (CIE L*; generated, see git log).
-local GRAY = { "0;#0a0a0a", "1;#525252", "2;#979797", "3;#838383", "4;#5e5e5e",
-  "5;#626262", "6;#989898", "7;#969696", "8;#454545", "9;#6c6c6c", "10;#9d9d9d",
-  "11;#929292", "12;#636363", "13;#676767", "14;#a1a1a1", "15;#b0b0b0" }
-local GRAY_FG = "#969696"
+-- scaled to 60% so unfocused panes recede (CIE L*; generated, see git log).
+-- Was 72% until the pane backgrounds went true black (2026-12-19); nvim uses
+-- the same factor in nvim/lua/config/autocmds.lua.
+local GRAY = { "0;#0a0a0a", "1;#444444", "2;#7c7c7c", "3;#6c6c6c", "4;#4e4e4e",
+  "5;#515151", "6;#7d7d7d", "7;#7b7b7b", "8;#3a3a3a", "9;#595959", "10;#818181",
+  "11;#787878", "12;#525252", "13;#555555", "14;#848484", "15;#909090" }
+local GRAY_FG = "#7b7b7b"
 
 local MONO = "\27]4;" .. table.concat(GRAY, ";") .. "\7\27]10;" .. GRAY_FG .. "\7"
 local RESET = "\27]104\7\27]110\7"

@@ -32,7 +32,7 @@ vim.api.nvim_create_autocmd("FileType", {
 -- Rex focus-mono: an unfocused nvim pane goes gray, like every other unfocused
 -- Rex pane (~/.config/rex/focus-mono.lua grays the 16-color palette, which
 -- nvim's hex colors ignore). Each color becomes a neutral gray of the same
--- lightness at 72%, the same math as the Rex script. Dark mode only.
+-- lightness at 60%, the same math as the Rex script. Dark mode only.
 if vim.env.REX_BLOCK and not vim.env.TMUX then
   local saved = nil
 
@@ -45,7 +45,7 @@ if vim.env.REX_BLOCK and not vim.env.TMUX then
     local y = 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b)
     local l = 903.3 * y
     if y > 0.008856 then l = 116 * y ^ (1 / 3) - 16 end
-    l = l * 0.72
+    l = l * 0.60
     local y2 = l / 903.3
     if l > 8 then y2 = ((l + 16) / 116) ^ 3 end
     local v = 12.92 * y2
