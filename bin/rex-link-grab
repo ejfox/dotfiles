@@ -56,8 +56,9 @@ pick=$(
     for b in $others; do items_in "$b"; done
     [ -f "$HISTORY" ] && tail -r "$HISTORY" | awk '{print $2}'
   } | sed -E 's/[.,;:]+$//' | awk 'NF && !seen[$0]++' |
-  fzf --reverse --no-sort --prompt='link > ' --expect=ctrl-y,ctrl-f \
-      --header='enter: open   ctrl-f: finder   ctrl-y: copy'
+  fzf --reverse --no-sort --no-info --prompt='link > ' --expect=ctrl-y,ctrl-f \
+      --bind 'j:down,k:up,space:accept,enter:accept' --color 'pointer:red' \
+      --header='↵/space: open · j/k: move · ctrl-f: finder · ctrl-y: copy'
 ) || exit 0
 
 key=$(sed -n 1p <<<"$pick")
