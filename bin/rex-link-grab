@@ -1,44 +1,92 @@
 #!/bin/bash
-# rex-link-grab: tmux-link-grab for Rex. ctrl+a s (init.lua) runs this in a popup.
-# URLs from the pane you were in come first (newest first), then the other
-# panes in the same tab, then history. Enter opens, ctrl-y copies.
-# usage: rex-link-grab <focused block id>
+# rex-link-grab: tmux-link-grab for Rex, plus file paths. ctrl+a s (init.lua)
+# runs this in a popup. Items from the pane you were in come first (newest
+# first), then the other panes in the same tab, then URL history.
+#   URL:  enter opens in the browser
+#   path: enter opens a new Rex tab (a dir: cd there; a file: nvim, at :line)
+#   ctrl-f reveals in Finder, ctrl-y copies
+# Only paths that exist are listed; relative ones resolve against the pane's dir.
+# usage: rex-link-grab <focused block id> [pane dir]
 set -o pipefail
 FOCUSED="$1"
+DIR="${2:-$HOME}"
 HISTORY="$HOME/.tmux-link-history"   # shared with the tmux plugin
 URL='https?://[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}[^][:space:]>"'\''<`)]*|https?://localhost(:[0-9]+)?[^][:space:]>"'\''<`)]*'
+PATHRE='(~|\.{1,2})?/[A-Za-z0-9._@%+~-]+(/[A-Za-z0-9._@%+~-]*)*(:[0-9]+)?|[A-Za-z0-9._@%+-]+(/[A-Za-z0-9._@%+~-]+)+(:[0-9]+)?'
 
-urls_in() { rex capture -b "$1" --unwrap 2>/dev/null | tail -n 400 | grep -oE "$URL" | tail -r; }
+# a path as written on screen -> absolute path, or nothing if it doesn't exist
+resolve() {
+  local p="${1%%:*}"
+  case "$p" in
+    "~"*) p="$HOME${p#\~}" ;;
+    /*) ;;
+    *) p="$DIR/$p" ;;
+  esac
+  case "$p" in /dev/*|/) return 1 ;; esac
+  p="${p//\/.\//\/}"
+  [ -e "$p" ] && printf '%s\n' "$p"
+}
 
-window=$(rex block ls --json --short=false 2>/dev/null | python3 -c "
+items_in() {
+  local text
+  text=$(rex capture -b "$1" --unwrap 2>/dev/null | tail -n 400)
+  {
+    grep -oE "$URL" <<<"$text"
+    sed -E 's#https?://[^[:space:]]*##g' <<<"$text" | grep -oE "$PATHRE" |
+      while read -r p; do
+        abs=$(resolve "$p") || continue
+        line="${p##*:}"
+        if [ "$line" != "$p" ]; then printf '%s:%s\n' "$abs" "$line"; else printf '%s\n' "$abs"; fi
+      done
+  } | tail -r
+}
+
+blocks=$(rex block ls --json --short=false 2>/dev/null)
+others=$(python3 -c "
 import json,sys
-b=json.load(sys.stdin)['blocks']
-w=[x['window_id'] for x in b if x['block_id']=='$FOCUSED']
-print(w[0] if w else '')")
-
-others=$(rex block ls --json --short=false 2>/dev/null | python3 -c "
-import json,sys
-for x in json.load(sys.stdin)['blocks']:
-    if x.get('window_id')=='$window' and x['block_id'] not in ('$FOCUSED','$REX_BLOCK'):
-        print(x['block_id'])")
+b=json.loads(sys.argv[1])['blocks']
+w=[x['window_id'] for x in b if x['block_id']==sys.argv[2]]
+for x in b:
+    if w and x.get('window_id')==w[0] and x['block_id'] not in (sys.argv[2], sys.argv[3]):
+        print(x['block_id'])" "$blocks" "$FOCUSED" "${REX_BLOCK:-}")
 
 pick=$(
   {
-    urls_in "$FOCUSED"
-    for b in $others; do urls_in "$b"; done
+    items_in "$FOCUSED"
+    for b in $others; do items_in "$b"; done
     [ -f "$HISTORY" ] && tail -r "$HISTORY" | awk '{print $2}'
   } | sed -E 's/[.,;:]+$//' | awk 'NF && !seen[$0]++' |
-  fzf --reverse --no-sort --prompt='link > ' --expect=ctrl-y \
-      --header='enter: open   ctrl-y: copy'
+  fzf --reverse --no-sort --prompt='link > ' --expect=ctrl-y,ctrl-f \
+      --header='enter: open   ctrl-f: finder   ctrl-y: copy'
 ) || exit 0
 
 key=$(sed -n 1p <<<"$pick")
-url=$(sed -n 2p <<<"$pick")
-[ -z "$url" ] && exit 0
-echo "$(date +%s) $url" >> "$HISTORY"
-tail -n 100 "$HISTORY" > "$HISTORY.tmp" && mv "$HISTORY.tmp" "$HISTORY"
+item=$(sed -n 2p <<<"$pick")
+[ -z "$item" ] && exit 0
+
 if [ "$key" = "ctrl-y" ]; then
-  printf %s "$url" | pbcopy
-else
-  open "$url"
+  printf %s "$item" | pbcopy
+  exit 0
 fi
+
+case "$item" in
+  http://*|https://*)
+    echo "$(date +%s) $item" >> "$HISTORY"
+    tail -n 100 "$HISTORY" > "$HISTORY.tmp" && mv "$HISTORY.tmp" "$HISTORY"
+    if [ "$key" = "ctrl-f" ]; then printf %s "$item" | pbcopy; else open "$item"; fi
+    ;;
+  *)
+    path="${item%%:*}"
+    line=""
+    [ "$path" != "$item" ] && line="${item##*:}"
+    if [ "$key" = "ctrl-f" ]; then
+      open -R "$path"
+    elif [ -d "$path" ]; then
+      rex window new -c "$path" >/dev/null
+    elif [ -n "$line" ]; then
+      rex window new -c "$(dirname "$path")" --shell zsh -- nvim "+$line" "$path" >/dev/null
+    else
+      rex window new -c "$(dirname "$path")" --shell zsh -- nvim "$path" >/dev/null
+    fi
+    ;;
+esac
