@@ -568,7 +568,7 @@
                 "height": 600,
                 "fps": 30,
                 "fps_custom": true,
-                "shutdown": false,
+                "shutdown": true,
                 "restart_when_active": false,
                 "webpage_control_level": 1,
                 "css": "",
@@ -888,7 +888,7 @@
                 "height": 420,
                 "fps": 30,
                 "fps_custom": true,
-                "shutdown": false,
+                "shutdown": true,
                 "restart_when_active": false,
                 "css": ""
             },
@@ -932,7 +932,7 @@
                 "height": 640,
                 "fps": 30,
                 "fps_custom": true,
-                "shutdown": false,
+                "shutdown": true,
                 "css": ""
             },
             "mixers": 255,
@@ -1382,7 +1382,7 @@
                 "url": "about:blank",
                 "width": 1920,
                 "height": 1080,
-                "shutdown": false,
+                "shutdown": true,
                 "css": "/* Discord StreamKit voice widget, restyled in the house look (show-starting-soon / guest.html):\n   Archivo Black caps, tracked Plex Mono kicker, halos not boxes, teal only for \"live\".\n   StreamKit marks the person running it .is_widget_owner (EJ: hidden) and the current talker\n   .wrapper_speaking. Pasted into the browser source's Custom CSS by discord-follow.js, which\n   also points the source at whatever voice channel EJ is in. */\n@font-face{font-family:\"Archivo Black\";src:local(\"Archivo Black\"),local(\"ArchivoBlack-Regular\");}\nhtml,body{background:transparent!important;margin:0!important;overflow:hidden!important;}\n.voice_container{position:absolute!important;}\n.voice_states{list-style:none!important;margin:0!important;padding:0!important;}\n.voice_state{display:grid!important;grid-template-columns:auto 1fr;column-gap:var(--g,22px);align-items:end;\n  height:auto!important;animation:gin .6s cubic-bezier(.2,.9,.2,1) both;}\n@keyframes gin{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}\n.voice_state.is_widget_owner{display:none!important;}\n/* avatar: round, grayscale while quiet; full color with a teal ring while talking */\n.voice_avatar{grid-column:1;grid-row:1 / span 2;align-self:end;width:var(--a,72px)!important;height:var(--a,72px)!important;\n  border-radius:50%!important;border:0!important;margin:0!important;object-fit:cover;\n  filter:grayscale(1) brightness(.85);box-shadow:0 0 0 2px rgba(255,255,255,.12),0 0 40px rgba(0,0,0,.55);\n  transition:filter .2s,box-shadow .2s;}\n.voice_state.wrapper_speaking .voice_avatar{filter:none;\n  box-shadow:0 0 0 3px #6eedf7,0 0 22px rgba(110,237,247,.55),0 0 40px rgba(0,0,0,.55);}\n.voice_state::before{grid-column:2;grid-row:1;justify-self:start;content:\"on the line\";font:600 var(--k,15px)/1 \"IBM Plex Mono\",ui-monospace,monospace;\n  letter-spacing:.34em;text-transform:uppercase;color:rgba(255,255,255,.62);padding-left:22px;margin:0 0 14px 3px;\n  text-shadow:0 0 70px rgba(0,0,0,.55),0 0 18px rgba(0,0,0,.35);\n  background:radial-gradient(circle at 4px 50%,rgba(110,237,247,.35) 3.5px,transparent 4.5px) no-repeat;\n  transition:color .2s;}\n.voice_state.wrapper_speaking::before{content:\"talking\";color:#fff;\n  background:radial-gradient(circle at 4px 50%,#6eedf7 3.5px,rgba(110,237,247,.35) 5px,transparent 8px) no-repeat;}\n.voice_username{grid-column:2;grid-row:2;background:none!important;padding:0!important;margin:0!important;}\n.voice_username span{all:unset;display:block;font-family:\"Archivo Black\",sans-serif!important;\n  font-size:var(--n,64px)!important;line-height:.82;letter-spacing:-.035em;text-transform:uppercase;\n  color:#fff!important;background:none!important;white-space:nowrap;\n  text-shadow:0 0 70px rgba(0,0,0,.55),0 0 18px rgba(0,0,0,.35)!important;-webkit-text-stroke:0!important;}\n.voice_state:not(.wrapper_speaking) .voice_username span{opacity:.5;transition:opacity .2s;}\n\n/* --- failure modes (2026-12-03) --- */\n/* Discord's own \"can't connect\" / authorize / error UI never reaches the stream: only the voice list is visible. */\nbody *{visibility:hidden!important;}\n.voice_container,.voice_container *{visibility:visible!important;}\n.voice_state.is_widget_owner,.voice_state.is_widget_owner *{visibility:hidden!important;}\n/* long names truncate instead of running off screen */\n.voice_username span{max-width:var(--w,12em);overflow:hidden!important;text-overflow:ellipsis;}\n/* crowded channel (5+ guests besides EJ): only the people talking are shown */\n.voice_states:has(> li:nth-child(6)) .voice_state:not(.wrapper_speaking){display:none!important;}\n\n/* Cam · Guest: the guest half of the frame */\n:root{--n:124px;--k:15px;}\n.voice_container{left:1024px;bottom:200px;max-width:860px;}\n.voice_state{margin:0 0 40px!important;}\n:root{--a:150px;--g:34px;}\n.voice_container{left:1000px;}\n:root{--w:6.5em;}\n"
             },
             "mixers": 255,
@@ -1421,7 +1421,7 @@
                 "url": "about:blank",
                 "width": 1920,
                 "height": 1080,
-                "shutdown": false,
+                "shutdown": true,
                 "css": "/* Discord StreamKit voice widget, restyled in the house look (show-starting-soon / guest.html):\n   Archivo Black caps, tracked Plex Mono kicker, halos not boxes, teal only for \"live\".\n   StreamKit marks the person running it .is_widget_owner (EJ: hidden) and the current talker\n   .wrapper_speaking. Pasted into the browser source's Custom CSS by discord-follow.js, which\n   also points the source at whatever voice channel EJ is in. */\n@font-face{font-family:\"Archivo Black\";src:local(\"Archivo Black\"),local(\"ArchivoBlack-Regular\");}\nhtml,body{background:transparent!important;margin:0!important;overflow:hidden!important;}\n.voice_container{position:absolute!important;}\n.voice_states{list-style:none!important;margin:0!important;padding:0!important;}\n.voice_state{display:grid!important;grid-template-columns:auto 1fr;column-gap:var(--g,22px);align-items:end;\n  height:auto!important;animation:gin .6s cubic-bezier(.2,.9,.2,1) both;}\n@keyframes gin{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:none}}\n.voice_state.is_widget_owner{display:none!important;}\n/* avatar: round, grayscale while quiet; full color with a teal ring while talking */\n.voice_avatar{grid-column:1;grid-row:1 / span 2;align-self:end;width:var(--a,72px)!important;height:var(--a,72px)!important;\n  border-radius:50%!important;border:0!important;margin:0!important;object-fit:cover;\n  filter:grayscale(1) brightness(.85);box-shadow:0 0 0 2px rgba(255,255,255,.12),0 0 40px rgba(0,0,0,.55);\n  transition:filter .2s,box-shadow .2s;}\n.voice_state.wrapper_speaking .voice_avatar{filter:none;\n  box-shadow:0 0 0 3px #6eedf7,0 0 22px rgba(110,237,247,.55),0 0 40px rgba(0,0,0,.55);}\n.voice_state::before{grid-column:2;grid-row:1;justify-self:start;content:\"on the line\";font:600 var(--k,15px)/1 \"IBM Plex Mono\",ui-monospace,monospace;\n  letter-spacing:.34em;text-transform:uppercase;color:rgba(255,255,255,.62);padding-left:22px;margin:0 0 14px 3px;\n  text-shadow:0 0 70px rgba(0,0,0,.55),0 0 18px rgba(0,0,0,.35);\n  background:radial-gradient(circle at 4px 50%,rgba(110,237,247,.35) 3.5px,transparent 4.5px) no-repeat;\n  transition:color .2s;}\n.voice_state.wrapper_speaking::before{content:\"talking\";color:#fff;\n  background:radial-gradient(circle at 4px 50%,#6eedf7 3.5px,rgba(110,237,247,.35) 5px,transparent 8px) no-repeat;}\n.voice_username{grid-column:2;grid-row:2;background:none!important;padding:0!important;margin:0!important;}\n.voice_username span{all:unset;display:block;font-family:\"Archivo Black\",sans-serif!important;\n  font-size:var(--n,64px)!important;line-height:.82;letter-spacing:-.035em;text-transform:uppercase;\n  color:#fff!important;background:none!important;white-space:nowrap;\n  text-shadow:0 0 70px rgba(0,0,0,.55),0 0 18px rgba(0,0,0,.35)!important;-webkit-text-stroke:0!important;}\n.voice_state:not(.wrapper_speaking) .voice_username span{opacity:.5;transition:opacity .2s;}\n\n/* --- failure modes (2026-12-03) --- */\n/* Discord's own \"can't connect\" / authorize / error UI never reaches the stream: only the voice list is visible. */\nbody *{visibility:hidden!important;}\n.voice_container,.voice_container *{visibility:visible!important;}\n.voice_state.is_widget_owner,.voice_state.is_widget_owner *{visibility:hidden!important;}\n/* long names truncate instead of running off screen */\n.voice_username span{max-width:var(--w,12em);overflow:hidden!important;text-overflow:ellipsis;}\n/* crowded channel (5+ guests besides EJ): only the people talking are shown */\n.voice_states:has(> li:nth-child(6)) .voice_state:not(.wrapper_speaking){display:none!important;}\n\n/* lower third on every scene (Part · Overlay Bus) */\n:root{--n:58px;--k:13px;}\n.voice_container{left:72px;bottom:150px;}\n.voice_state{margin:0 0 26px!important;}\n:root{--a:76px;--g:20px;}\n"
             },
             "mixers": 255,
@@ -1906,7 +1906,7 @@
                 "height": 1080,
                 "fps": 30,
                 "fps_custom": false,
-                "shutdown": false,
+                "shutdown": true,
                 "reroute_audio": false
             },
             "mixers": 255,
