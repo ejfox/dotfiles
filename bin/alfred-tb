@@ -1,0 +1,487 @@
+#!/usr/bin/env python3
+"""alfred-tb: the logic behind the Alfred workflow "EJ Toolbelt". Alfred stays a thin layer.
+
+Script Filters print Alfred JSON; every row's arg is "<verb>\t<what>..." and goes to `do`.
+  alfred-tb ss [query]        newest screenshots (enter: copy image, cmd path, alt Dell, ctrl computah, shift canvas)
+  alfred-tb rec [query]       start or stop a screen recording (query = slug; "audio" = with mic)
+  alfred-tb hue [query]       Hue rooms and scenes (enter toggle/recall, cmd off, alt on); raw `hue` words pass through
+  alfred-tb home [query]      office-lights looks and lights-out
+  alfred-tb obs [query]       Mac OBS: status, scenes, start/stop record, stop stream (never starts a stream)
+  alfred-tb pc [query]        computah: reachable, game, codex queue, OBS status, from-computah folder
+  alfred-tb pcq [query]       computah codex queue as rows
+  alfred-tb dell [query]      Dell: show newest, clear, look, organize
+  alfred-tb do "<arg>"        run a row
+  alfred-tb file <img|path|dell|computah|canvas|nvim> <path>...    file actions
+  alfred-tb audio speakers|foxpods | alfred-tb dellclear | alfred-tb sleepd
+ALFRED_DRY=1 prints what would run and changes nothing (used for every test).
+Never wakes computah, never starts a stream, only runs `status` against the PC's OBS.
+"""
+import glob, json, os, re, shutil, signal, subprocess, sys, tempfile, time
+
+HOME = os.path.expanduser("~")
+DRY = bool(os.environ.get("ALFRED_DRY"))
+os.environ["PATH"] = ":".join(["/opt/homebrew/bin", "/usr/local/bin", HOME + "/.local/bin", HOME + "/.dotfiles/bin", os.environ.get("PATH", "")])
+CACHE = os.path.join(HOME, ".cache/alfred-tb")
+PIDFILE = os.path.join(HOME, ".local/state/alfred-rec.pid")
+LAN, TS = "10.0.0.169", "100.106.221.70"
+IMG = (".png", ".jpg", ".jpeg", ".heic", ".gif", ".tiff", ".webp")
+
+
+def load_env():
+    # Alfred has no shell env. Values stay in this process; nothing is printed.
+    try:
+        for line in open(os.path.join(HOME, ".env")):
+            m = re.match(r"\s*(?:export\s+)?([A-Z_][A-Z0-9_]*)=(.*)$", line)
+            if m and m.group(1) not in os.environ:
+                os.environ[m.group(1)] = m.group(2).strip().strip("'\"")
+    except OSError:
+        pass
+
+
+def row(title, sub="", arg=None, **kw):
+    r = {"title": title, "subtitle": sub, "valid": arg is not None}
+    if arg is not None:
+        r["arg"] = arg
+    r.update(kw)
+    return r
+
+
+def emit(rows, query=""):
+    q = query.lower().strip()
+    if q:
+        rows = [r for r in rows if q in r["title"].lower() or q in r.get("match", "").lower()]
+    for r in rows:
+        r.pop("match", None)
+    print(json.dumps({"items": rows}))
+
+
+def notify(title, text):
+    text = (text or "done").replace('"', "'").replace("\\", "")[:200]
+    if DRY:
+        print("notify:", title, "-", text)
+        return
+    subprocess.run(["osascript", "-e", 'display notification "%s" with title "%s"' % (text, title)], capture_output=True)
+
+
+def run(cmd, **kw):
+    """Run, or in dry mode just say so. Returns (ok, last output line)."""
+    if DRY:
+        print("DRY:", " ".join(cmd))
+        return True, "dry"
+    p = subprocess.run(cmd, capture_output=True, text=True, **kw)
+    out = (p.stdout.strip() or p.stderr.strip()).splitlines()
+    return p.returncode == 0, (out[-1] if out else "")
+
+
+def age(path):
+    s = int(time.time() - os.path.getmtime(path))
+    for n, u in ((86400, "d"), (3600, "h"), (60, "m")):
+        if s >= n:
+            return "%d%s ago" % (s // n, u)
+    return "%ds ago" % s
+
+
+def newest(folder, exts, n):
+    fs = [f for f in glob.glob(os.path.join(folder, "*")) if f.lower().endswith(exts)]
+    return sorted(fs, key=os.path.getmtime, reverse=True)[:n]
+
+
+def pc_host():
+    for h in (LAN, TS):
+        if subprocess.run(["nc", "-z", "-G", "2", h, "22"], capture_output=True).returncode == 0:
+            return h
+    return None
+
+
+# ---------- file actions ----------
+
+def copy_image(path):
+    cls = {".png": "PNGf", ".jpg": "JPEG", ".jpeg": "JPEG"}.get(os.path.splitext(path)[1].lower())
+    tmp = None
+    if cls is None:
+        tmp = tempfile.mkdtemp()
+        png = os.path.join(tmp, "c.png")
+        if not DRY:
+            subprocess.run(["sips", "-s", "format", "png", path, "--out", png], capture_output=True)
+        path, cls = png, "PNGf"
+    scr = 'set the clipboard to (read (POSIX file "%s") as \u00abclass %s\u00bb)' % (path.replace('"', '\\"'), cls)
+    ok, out = run(["osascript", "-e", scr])
+    if tmp:
+        shutil.rmtree(tmp, ignore_errors=True)
+    return ok, "image copied" if ok else out
+
+
+def send_computah(p):
+    if not DRY and not pc_host():
+        return False, "computah unreachable or asleep (not woken)"
+    ssh = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=8"]
+    run(["ssh"] + ssh + ["computah", "if not exist C:\\Users\\ejfox\\Desktop\\from-mac mkdir C:\\Users\\ejfox\\Desktop\\from-mac"])
+    ok, m = run(["scp", "-q"] + ssh + [p, "computah:/C:/Users/ejfox/Desktop/from-mac/"])
+    return ok, "sent to Desktop/from-mac" if ok else m
+
+
+def to_canvas(p):
+    if DRY:
+        return run(["cld", "uploader", "upload", p, "...", "then", "send-to-canvas", "<url>"])
+    load_env()
+    out = subprocess.run(["cld", "uploader", "upload", p, "resource_type=image", "type=upload", "use_filename=true",
+                          "unique_filename=false"], capture_output=True, text=True)
+    try:
+        url = json.loads(out.stdout)["secure_url"]
+    except Exception:
+        return False, "upload failed"
+    ok, m = run(["send-to-canvas", url])
+    return ok, "on the canvas" if ok else m
+
+
+def act(verb, paths):
+    msgs = []
+    for p in paths:
+        if verb == "img":
+            ok, m = copy_image(p)
+        elif verb == "path":
+            ok, m = run(["pbcopy"], input=p)
+            m = "path copied"
+        elif verb == "dell":
+            ok, m = run(["show", "--tag", "alfred", p])
+        elif verb == "computah":
+            ok, m = send_computah(p)
+        elif verb == "canvas":
+            ok, m = to_canvas(p)
+        elif verb == "nvim":
+            if os.path.isdir(p):
+                ok, m = run(["rex", "window", "new", "-c", p])
+            else:
+                ok, m = run(["rex", "window", "new", "-c", os.path.dirname(p), "--shell", "zsh", "--", "nvim", p])
+            m = "opened in Rex" if ok else m
+        else:
+            ok, m = False, "unknown action " + verb
+        msgs.append("%s: %s" % (os.path.basename(p), m))
+    notify(verb, "; ".join(msgs))
+
+
+# ---------- ss ----------
+
+def ss(q):
+    d = os.path.expanduser(subprocess.run(["defaults", "read", "com.apple.screencapture", "location"], capture_output=True, text=True).stdout.strip() or "~/screenshots")
+    rows = []
+    for f in newest(d, IMG, 12):
+        n = os.path.basename(f)
+        rows.append(row(n, age(f), "img\t" + f, icon={"path": f}, quicklookurl=f, type="file", match=n,
+                        mods={"cmd": {"arg": "path\t" + f, "subtitle": "Copy path", "valid": True},
+                              "alt": {"arg": "dell\t" + f, "subtitle": "Show on the Dell", "valid": True},
+                              "ctrl": {"arg": "computah\t" + f, "subtitle": "Send to computah (Desktop/from-mac)", "valid": True},
+                              "shift": {"arg": "canvas\t" + f, "subtitle": "Upload to the tldraw canvas", "valid": True}}))
+    emit(rows or [row("No screenshots in " + d)])
+
+
+# ---------- rec ----------
+
+def rec_state():
+    try:
+        pid, path = open(PIDFILE).read().strip().split("\t")
+        os.kill(int(pid), 0)
+        if "screencapture" in subprocess.run(["ps", "-o", "command=", "-p", pid], capture_output=True, text=True).stdout:
+            return int(pid), path
+    except Exception:
+        pass
+    return None
+
+
+def rec_dir(slug):
+    return os.path.join(HOME, "Movies/lab", "%s-%s" % (time.strftime("%Y-%m-%d"), slug or "rec-" + time.strftime("%H%M")))
+
+
+def rec(q):
+    st = rec_state()
+    if st:
+        s = int(time.time() - os.path.getmtime(PIDFILE))
+        return emit([row("Stop recording (%02d:%02d)" % (s // 60, s % 60), st[1], "recstop")])
+    mic = "audio" in q.lower()
+    slug = re.sub(r"[^a-z0-9]+", "-", q.lower().replace("audio", "")).strip("-")
+    emit([row("Start screen recording" + (" with mic" if mic else ""), rec_dir(slug).replace(HOME, "~") + "/rec.mov, clicks shown",
+              "recstart\t%s\t%s" % (slug, "mic" if mic else "-")),
+          row("Start screen recording" + (" (no mic)" if mic else " with mic"), "same, " + ("silent" if mic else "default input"),
+              "recstart\t%s\t%s" % (slug, "-" if mic else "mic"))])
+
+
+def rec_start(slug, mic):
+    if rec_state():
+        return notify("rec", "already recording")
+    out = os.path.join(rec_dir(slug), "rec.mov")
+    cmd = ["screencapture", "-v", "-k", "-x"] + (["-g"] if mic else []) + [out]
+    if DRY:
+        return print("DRY:", " ".join(cmd))
+    os.makedirs(os.path.dirname(out), exist_ok=True)
+    os.makedirs(os.path.dirname(PIDFILE), exist_ok=True)
+    p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+    time.sleep(1.0)
+    if p.poll() is not None:
+        return notify("rec", "failed to start (Screen Recording permission for Alfred?)")
+    open(PIDFILE, "w").write("%d\t%s" % (p.pid, out))
+    notify("rec", "recording to " + out)
+
+
+def rec_stop():
+    st = rec_state()
+    if not st:
+        return notify("rec", "nothing running")
+    pid, path = st
+    if DRY:
+        return print("DRY: kill -INT", pid)
+    os.kill(pid, signal.SIGINT)
+    for _ in range(150):
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            break
+        time.sleep(0.2)
+    os.remove(PIDFILE)
+    ok = os.path.exists(path) and os.path.getsize(path) > 0
+    if ok:
+        subprocess.run(["pbcopy"], input=path, text=True)
+    notify("rec", ("saved, path copied: " + path) if ok else "stopped, but no file was written")
+
+
+# ---------- hue / home ----------
+
+HUE_WORDS = ("on", "off", "toggle", "dim", "brighter", "dimmer", "scene", "list")
+
+
+def hue(q):
+    load_env()
+    p = subprocess.run(["hue", "list"], capture_output=True, text=True)
+    if p.returncode != 0:
+        return emit([row("hue failed", (p.stderr.strip() or p.stdout.strip())[:120])])
+    rows, mode = [], None
+    for line in p.stdout.splitlines():
+        if line.startswith("rooms:"):
+            mode = "r"
+        elif line.startswith("scenes:"):
+            mode = "s"
+        elif mode == "r" and line.strip():
+            m = re.match(r"\s*(\S)\s+(.*?)\s*(\d+%)?$", line)
+            if m:
+                n = m.group(2)
+                rows.append(row("%s  %s %s" % (n, m.group(1), m.group(3) or ""), "enter toggle, cmd off, alt on", "hue\ttoggle\t" + n, match=n,
+                                mods={"cmd": {"arg": "hue\toff\t" + n, "subtitle": "Turn off", "valid": True},
+                                      "alt": {"arg": "hue\ton\t" + n, "subtitle": "Turn on", "valid": True}}))
+        elif mode == "s" and line.strip():
+            rows.append(row("Scene: " + line.strip(), "enter recalls it", "hue\tscene\t" + line.strip(), match=line.strip()))
+    words = q.strip().split()
+    if words and words[0].lower() in HUE_WORDS:
+        return emit([row("hue " + q.strip(), "raw hue command", "hue\t" + "\t".join(words))])
+    emit(rows, q)
+
+
+def hue_do(args):
+    load_env()
+    p = subprocess.run(["hue"] + (["--dry"] if DRY else []) + args, capture_output=True, text=True)
+    out = (p.stdout.strip() or p.stderr.strip()).splitlines()
+    if DRY:
+        print("\n".join(out))
+    notify("hue", out[-1] if out else "ok")
+
+
+HOME_ROWS = [("Office: on-air look", "office-lights onair"), ("Office: night look", "office-lights night"),
+             ("Office: restore what it was", "office-lights restore"), ("Office: spotlight toggle", "office-lights spotlight"),
+             ("Lights out: screens dark, PC monitor off", "lights-out")]
+
+
+# ---------- obs ----------
+
+def obs_client():
+    try:
+        import obsws_python as o
+    except ImportError:
+        for py in ("/usr/local/bin/python3", "/opt/homebrew/bin/python3"):
+            if os.path.exists(py) and subprocess.run([py, "-c", "import obsws_python"], capture_output=True).returncode == 0:
+                os.execv(py, [py] + sys.argv)
+        return None
+    try:
+        import logging
+        logging.disable(logging.CRITICAL)
+        cfg = json.load(open(HOME + "/Library/Application Support/obs-studio/plugin_config/obs-websocket/config.json"))
+        return o.ReqClient(host="127.0.0.1", port=cfg["server_port"], password=cfg["server_password"], timeout=3)
+    except Exception:
+        return None
+
+
+def obs(q):
+    if subprocess.run(["pgrep", "-x", "OBS"], capture_output=True).returncode != 0:
+        return emit([row("OBS is not running", "this never launches it")])
+    c = obs_client()
+    if c is None:
+        return emit([row("OBS websocket not reachable", "check OBS > Tools > WebSocket Server")])
+    cur = c.get_current_program_scene().current_program_scene_name
+    recording = c.get_record_status().output_active
+    rows = [row("Stop recording" if recording else "Start recording", "recording now" if recording else "idle", "obs\t" + ("recstop" if recording else "recstart"))]
+    if c.get_stream_status().output_active:
+        rows.append(row("Stop stream", "LIVE now", "obs\tstreamstop"))
+    else:
+        rows.append(row("Not streaming", "going live stays your click in OBS"))
+    for s in c.get_scene_list().scenes[::-1]:
+        n = s["sceneName"]
+        rows.append(row(("\u25c6 " if n == cur else "\u25c7 ") + n, "on program" if n == cur else "enter switches to it", "obs\tscene\t" + n, match=n))
+    emit(rows, q)
+
+
+def obs_do(args):
+    if DRY:
+        return print("DRY: obs", args)
+    c = obs_client()
+    if c is None:
+        return notify("obs", "OBS is not reachable")
+    if args[0] == "scene":
+        c.set_current_program_scene(args[1])
+        notify("obs", "scene " + args[1])
+    elif args[0] == "recstart":
+        c.start_record()
+        notify("obs", "recording started")
+    elif args[0] == "recstop":
+        notify("obs", "recording stopped: " + str(getattr(c.stop_record(), "output_path", "")))
+    elif args[0] == "streamstop":
+        c.stop_stream()
+        notify("obs", "stream stopped")
+
+
+# ---------- pc ----------
+
+def cached(cmd, ttl=20):
+    """Read-only computah calls, cached so typing in Alfred does not hammer ssh."""
+    os.makedirs(CACHE, exist_ok=True)
+    f = os.path.join(CACHE, re.sub(r"\W+", "_", " ".join(cmd)))
+    if os.path.exists(f) and time.time() - os.path.getmtime(f) < ttl:
+        return open(f).read()
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=45).stdout
+    except subprocess.TimeoutExpired:
+        out = ""
+    open(f, "w").write(out)
+    return out
+
+
+def codex_rows():
+    raw = cached(["computah", "codex", "ls"])
+    try:
+        st = json.loads(raw.splitlines()[0])
+    except Exception:
+        return [row("codex queue: no state", raw[:100])]
+    q = st.get("queue") or []
+    rows = [row("Running: " + (st.get("running") or "nothing"), "codex queue" if st.get("running") else "idle since " + str(st.get("idle_since", "?")).replace("T", " ")),
+            row("Queued: %d" % len(q), ", ".join(str(x) for x in q)[:100] if q else "empty")]
+    if st.get("gate"):
+        rows.append(row("Gate: " + str(st["gate"]), "queue is held"))
+    rows.append(row("Last done: " + str(st.get("last_done", "?")), "%s done, %s failed" % (st.get("done", "?"), st.get("failed", "?"))))
+    return rows
+
+
+def pcq(q):
+    emit(codex_rows() if pc_host() else [row("computah unreachable or asleep", "not woken from here")], q)
+
+
+def pc(q):
+    h = pc_host()
+    hour = int(time.strftime("%H"))
+    folder = row("Open from-computah", "~/Desktop/from-computah, in the background", "pc\tfolder")
+    if not h:
+        quiet = hour >= 23 or hour < 10
+        return emit([row("computah unreachable or asleep", "not woken from here"),
+                     row("Waking now would be " + ("NOT ok: quiet hours 23:00-10:00" if quiet else "ok by the clock"), "wake it yourself: computah wake"),
+                     folder], q)
+    gpu = cached(["computah", "gpu"]).splitlines()
+    game = next((l for l in gpu if l.startswith("game:")), "game: ?")
+    rows = [row("computah up via " + ("LAN" if h == LAN else "Tailscale"), h),
+            row(game.replace("game:", "Game:", 1), next((l for l in gpu if l.startswith("vram:")), ""))]
+    rows += codex_rows()
+    if "on=True" not in game:
+        line = (cached(["computah", "obs", "status"], 30).strip().splitlines() or ["?"])[-1]
+        rows.append(row("PC OBS: " + line[:60], "status only, never started from here"))
+    emit(rows + [folder], q)
+
+
+# ---------- dell ----------
+
+def dell(q):
+    n = newest(os.path.join(HOME, "screenshots"), IMG, 1)
+    rows = [row("Show newest screenshot on the Dell", os.path.basename(n[0]), "dx\tshow\t" + n[0])] if n else []
+    rows += [row("Clear the Alfred batch", "show --close --session alfred", "dx\tclear"),
+             row("Clear everything show put up", "show --close", "dx\tclearall"),
+             row("Look at the Dell", "what is on it (read-only)", "dx\tlook"),
+             row("Organize the Dell", "fix overlaps, leave the rest", "dx\torganize")]
+    emit(rows, q)
+
+
+def dell_do(args):
+    if args[0] == "show":
+        return act("dell", args[1:])
+    cmd = {"clear": ["show", "--close", "--session", "alfred"], "clearall": ["show", "--close"],
+           "look": ["dell-mcp", "look"], "organize": ["dell-mcp", "place"]}[args[0]]
+    if args[0] == "look":
+        p = subprocess.run(cmd, capture_output=True, text=True)
+        return print(p.stdout[:800]) if DRY else notify("dell", " ".join(p.stdout.split())[:200])
+    ok, m = run(cmd)
+    notify("dell", m or args[0])
+
+
+# ---------- main ----------
+
+def do(arg):
+    p = arg.split("\t")
+    v = p[0]
+    if v in ("img", "path", "dell", "computah", "canvas", "nvim"):
+        act(v, p[1:])
+    elif v == "recstart":
+        rec_start(p[1], p[2] == "mic")
+    elif v == "recstop":
+        rec_stop()
+    elif v == "hue":
+        hue_do(p[1:])
+    elif v == "home":
+        ok, m = run(p[1].split(" "))
+        notify("home", m or p[1])
+    elif v == "obs":
+        obs_do(p[1:])
+    elif v == "dx":
+        dell_do(p[1:])
+    elif v == "pc":
+        run(["open", "-g", HOME + "/Desktop/from-computah"])
+    else:
+        notify("toolbelt", "unknown " + arg)
+
+
+def audio(which):
+    outs = subprocess.run(["SwitchAudioSource", "-a", "-t", "output"], capture_output=True, text=True).stdout.splitlines()
+    if which == "foxpods":
+        want = next((o for o in outs if "foxpods" in o.lower()), None)
+    else:
+        want = next((o for o in outs if re.search(r"(MacBook|iMac|Mac)[^()]*Speakers", o)), None)
+    if not want:
+        return notify(which, "no matching output device")
+    ok, m = run(["SwitchAudioSource", "-t", "output", "-s", want])
+    notify(which, ("output: " + want) if ok else m)
+
+
+def main(a):
+    c, q = (a[0] if a else ""), " ".join(a[1:])
+    simple = {"ss": ss, "rec": rec, "hue": hue, "obs": obs, "pc": pc, "pcq": pcq, "dell": dell,
+              "home": lambda q: emit([row(t, c2, "home\t" + c2, match=t) for t, c2 in HOME_ROWS], q)}
+    if c in simple:
+        simple[c](q)
+    elif c == "do":
+        do(a[1])
+    elif c == "file":
+        act(a[1], a[2:])
+    elif c == "audio":
+        audio(a[1])
+    elif c == "dellclear":
+        ok, m = run(["show", "--close", "--session", "alfred"])
+        notify("dell", m or "cleared")
+    elif c == "sleepd":
+        run(["pmset", "displaysleepnow"])
+    else:
+        sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
