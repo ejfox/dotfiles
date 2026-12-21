@@ -4,16 +4,21 @@
 # ///
 """share: put files on media.ejfox.com behind a page whose link preview is a picture of what's inside.
 
-  share [--title "Jennings carousel"] [--zip name.zip] FILE...
+  share [--title "Jennings clips"] [--zip name] [--note "one line"] [--version N] [--dry] FILE...
 
-Uploads to ejfox-media/share/<random>/ : the files (or one uncompressed zip of them with --zip),
+Uploads to ejfox-media/share/<random>/ : the files, with --zip also one uncompressed zip of them,
 card.png (1200x630 og:image) and index.html. Prints the page URL; send that, not the file URL.
+Every published name is stamped with the date and a version: clip-1-reel-9x16.mp4 goes up as
+clip-1-reel-9x16-2026-12-21-v8.mp4. The version counts sends of the same title (LOG below), so it
+goes up on its own; --version N overrides it. Local files keep their own names.
+The page is for the person downloading: one big button for everything, then each file with an
+in-page player, a contact sheet and its own download button, videos grouped by shape.
 The card is a chart of the contents: videos are time-aligned filmstrips with their loudness under
 them, on one shared time axis (length = duration); audio is the waveform alone; images are
 thumbnails; anything else is a bar whose length is its size. A .zip argument is charted by its members.
 Always a new random path: the media.ejfox.com edge caches, so overwriting a key keeps serving the old file.
 """
-import html, json, math, os, secrets, subprocess, sys, tempfile, zipfile
+import datetime, html, json, math, os, re, secrets, subprocess, sys, tempfile, zipfile
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -29,6 +34,9 @@ FG, DIM, FAINT = (242, 242, 242), (150, 150, 150), (70, 70, 70)
 VID = {'.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi'}
 AUD = {'.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.aif', '.aiff'}
 IMG = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.tif', '.tiff'}
+LOG = Path.home() / '.local/share/share/log.jsonl'   # one line per send: slug, version, date, url, files
+SHAPES = [(9 / 16, '9:16', 'Reels, Stories, TikTok, Shorts'), (4 / 5, '4:5', 'Instagram feed posts and carousels'),
+          (1, '1:1', 'square posts'), (4 / 3, '4:3', ''), (16 / 9, '16:9', 'YouTube and wide screens')]
 
 
 def probe(p):
@@ -57,6 +65,16 @@ def frame(p, t, h):
     return Image.open(BytesIO(r)).convert('RGB') if r else None
 
 
+def frames(p, n, span, fw, fh):
+    """n frames at fw x fh, one ffmpeg pass: the frame at the middle of each of n equal steps of `span` seconds"""
+    step = span / n
+    b = subprocess.run(['ffmpeg', '-v', 'error', '-threads', '2', '-ss', f'{step / 2:.3f}', '-t', f'{span:.3f}', '-i', str(p), '-an',
+                        '-vf', f'tpad=stop_mode=clone:stop_duration={step:.3f},fps=1/{step:.4f},scale={fw}:{fh}', '-frames:v', str(n), '-f', 'rawvideo', '-pix_fmt', 'rgb24', '-'],
+                       capture_output=True).stdout
+    k = fw * fh * 3
+    return [Image.frombytes('RGB', (fw, fh), b[j * k:(j + 1) * k]) for j in range(len(b) // k)]
+
+
 def human(n):
     for u in ('B', 'KB', 'MB', 'GB'):
         if n < 1000 or u == 'GB': return f'{n:.0f} {u}' if u in ('B', 'KB') else f'{n:.1f} {u}'
@@ -67,18 +85,56 @@ def clock(s):
     s = round(s); return f'{s // 3600}:{s % 3600 // 60:02d}:{s % 60:02d}' if s >= 3600 else f'{s // 60}:{s % 60:02d}'
 
 
-def card(items, title, out):
-    """items: [(label, path)]; draws the 1200x630 chart"""
-    im = Image.new('RGB', (W, H), 'black'); d = ImageDraw.Draw(im)
+def describe(items):
+    """items: [(label, path)] -> what each file is, measured once for the card and the page"""
     info = []
     for label, p in items:
         dur, vdim, has_a = probe(p) if p.suffix.lower() in VID | AUD else (0, None, False)
         kind = 'video' if p.suffix.lower() in VID and vdim else 'audio' if p.suffix.lower() in AUD | VID and has_a else \
                'image' if p.suffix.lower() in IMG else 'file'
         info.append(dict(label=label, p=p, dur=dur, vdim=vdim, audio=has_a, kind=kind, size=p.stat().st_size))
+    return info
+
+
+def grid(im, d, i, left, top, gw, gh):
+    """timestamped contact sheet of video i inside the box: the largest frames that still give 8 or more. Returns its bottom y."""
+    ar = i['vdim'][0] / i['vdim'][1]; best = None
+    for rws in range(1, 7):
+        fh = min((gh - 8 * (rws - 1)) / rws, 10000); cols = max(1, int((gw + 8) // (fh * ar + 8)))
+        if best is None or fh * (rws * cols >= 8) > best[0]: best = (fh * (rws * cols >= 8), rws, cols, fh)
+    _, rws, cols, fh = best; fh = int(fh); fw = int(fh * ar); n = rws * cols
+    x0 = left + (gw - (cols * (fw + 8) - 8)) // 2
+    shots = frames(i['p'], n, i['dur'], fw, fh)
+    for j in range(n):
+        t = (j + 0.5) / n * i['dur']
+        x, y = x0 + j % cols * (fw + 8), top + j // cols * (fh + 8)
+        if j < len(shots): im.paste(shots[j], (x, y))
+        lab = clock(t); tw = d.textlength(lab, font=SMALL)
+        d.rectangle((x, y + fh - 20, x + tw + 10, y + fh), fill='black'); d.text((x + 5, y + fh - 19), lab, font=SMALL, fill=FG)
+    return top + rws * (fh + 8) - 8
+
+
+def sheet(i, out):
+    """the page's contact sheet for one video: 1200 wide, as tall as its grid"""
+    im = Image.new('RGB', (W, 640), 'black')
+    bottom = grid(im, ImageDraw.Draw(im), i, 0, 0, W, 640)
+    im.crop((0, 0, W, bottom)).save(out, quality=82)
+
+
+def shape(vdim):
+    """(name, what it's for) of a frame size: (1080, 1920) -> ('9:16', 'Reels, Stories, TikTok, Shorts')"""
+    ar = vdim[0] / vdim[1]
+    for r, name, use in SHAPES:
+        if abs(ar - r) / r < 0.03: return name, use
+    return f'{vdim[0]}x{vdim[1]}', ''
+
+
+def card(info, title, stamp, out):
+    """info: describe() rows; draws the 1200x630 chart"""
+    im = Image.new('RGB', (W, H), 'black'); d = ImageDraw.Draw(im)
     total = sum(i['size'] for i in info); tdur = sum(i['dur'] for i in info)
     d.text((M, M - 8), title, font=HEAD, fill=FG)
-    sub = f"{len(info)} file{'s' * (len(info) != 1)} · {human(total)}" + (f' · {clock(tdur)} total' if tdur else '')
+    sub = f"{stamp} · {len(info)} file{'s' * (len(info) != 1)} · {human(total)}" + (f' · {clock(tdur)} total' if tdur else '')
     d.text((M, M + 54), sub, font=MONO, fill=DIM)
     top, bot = M + 104, H - M
     timed = [i for i in info if i['kind'] in ('video', 'audio')]
@@ -86,19 +142,8 @@ def card(items, title, out):
     rest = [i for i in info if i['kind'] == 'file']
     rows = timed[:6]
     if len(info) == 1 and info[0]['kind'] == 'video':   # one video: a contact sheet, timestamped, loudness under it
-        i = info[0]; ar = i['vdim'][0] / i['vdim'][1]; wave_h = 50; gh = bot - top - wave_h - 34; gw = W - 2 * M
-        best = None
-        for rws in range(1, 7):   # the grid with the largest frames that fits
-            fh = min((gh - 8 * (rws - 1)) / rws, 10000); cols = max(1, int((gw + 8) // (fh * ar + 8)))
-            if best is None or fh * (rws * cols >= 8) > best[0]: best = (fh * (rws * cols >= 8), rws, cols, fh)
-        _, rws, cols, fh = best; fh = int(fh); fw = int(fh * ar); n = rws * cols
-        x0 = M + (gw - (cols * (fw + 8) - 8)) // 2
-        for j in range(n):
-            t = (j + 0.5) / n * i['dur']; f = frame(i['p'], t, fh)
-            x, y = x0 + j % cols * (fw + 8), top + j // cols * (fh + 8)
-            if f: im.paste(f.resize((fw, fh)), (x, y))
-            lab = clock(t); tw = d.textlength(lab, font=SMALL)
-            d.rectangle((x, y + fh - 20, x + tw + 10, y + fh), fill='black'); d.text((x + 5, y + fh - 19), lab, font=SMALL, fill=FG)
+        i = info[0]; wave_h = 50; gh = bot - top - wave_h - 34; gw = W - 2 * M
+        grid(im, d, i, M, top, gw, gh)
         cy = bot - 28 - wave_h / 2
         env = envelope(i['p'], gw // 3) if i['audio'] else np.zeros(gw // 3)
         for j, v in enumerate(env):
@@ -122,9 +167,8 @@ def card(items, title, out):
             yy = int(y + lab_h)
             if strip_h > 8:   # filmstrip: each frame sits at the moment it shows
                 fw = max(1, round(strip_h * i['vdim'][0] / i['vdim'][1])); n = max(1, math.ceil(w / fw))
-                for j in range(n):
-                    f = frame(i['p'], min(i['dur'] - 0.05, (j + 0.5) * fw / w * i['dur']), strip_h)
-                    if f: im.paste(f.crop((0, 0, min(f.width, w - j * fw), f.height)), (M + j * fw, yy))
+                for j, f in enumerate(frames(i['p'], n, n * fw / w * i['dur'], fw, strip_h)):
+                    im.paste(f.crop((0, 0, min(f.width, w - j * fw), f.height)), (M + j * fw, yy))
             # loudness: mirrored peak envelope, one bar per 3 px; silence reads as a flat hairline
             env = envelope(i['p'], max(1, w // 3)) if i['audio'] else np.zeros(max(1, w // 3))
             cy = yy + strip_h + 4 + wave_h / 2
@@ -162,20 +206,76 @@ def card(items, title, out):
     im.save(out)
 
 
-def page(title, sub, files, url):
-    links = '\n'.join(f'<li><a href="{html.escape(n)}" download>{html.escape(n)}</a> <small>{human(s)}</small></li>' for n, s in files)
-    t, s = html.escape(title), html.escape(sub)
+CSS = '''h1{margin-bottom:1rem} h2{margin:4rem 0 0} .page{padding-top:3rem}
+.btn{min-height:3rem} .btn.big{font-size:1.15rem;padding:1.1rem 1.75rem}
+.clip{display:grid;grid-template-columns:13rem 1fr;gap:1.5rem;align-items:start;padding:1.5rem 0;border-bottom:1px solid var(--rule)}
+.clip.flat{grid-template-columns:1fr} .clip p{margin-bottom:0} .clip .sheet{grid-column:1/-1;display:block} .clip>*{min-width:0}
+.clip video,.clip img{width:100%;height:auto;background:#000} .clip audio{width:100%}
+.name{font-family:var(--font-mono);color:var(--text-bright);overflow-wrap:anywhere}
+@media(max-width:43.75rem){.page{padding:2rem 1rem 4rem} .clip{grid-template-columns:1fr} .clip>video{max-width:16rem} .btn{display:block;text-align:center}}'''
+TYPES = {'.zip': 'application/zip', '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4'}
+
+
+def row(i):
+    """one file on the page: preview on the left; name, facts, download button and contact sheet on the right"""
+    n = html.escape(i['name']); stem = html.escape(Path(i['name']).stem)
+    facts = [human(i['size'])]; media = ''; extra = ''; cls = 'clip flat'
+    if i['kind'] == 'video':
+        w, h = i['vdim']; facts = [f'{w}x{h}', clock(i['dur']), human(i['size'])]
+        media = f'<video controls playsinline preload="none" poster="{stem}.poster.jpg" src="{n}" style="aspect-ratio:{w}/{h}"></video>'
+        extra = f'<a class="sheet" href="{stem}.sheet.jpg"><img loading="lazy" src="{stem}.sheet.jpg" alt="frames from {n}"></a>'
+        if w < h: cls = 'clip'
+    if i['kind'] == 'audio':
+        facts = [clock(i['dur']), human(i['size'])]; media = f'<audio controls preload="none" src="{n}"></audio>'
+    if i['kind'] == 'image':
+        media = f'<a href="{n}"><img loading="lazy" src="{n}" alt="{n}"></a>'; cls = 'clip'
+    return (f'<article class="{cls}">{media}<div class="stack"><p class="name">{n}</p><p class="mono muted">{" · ".join(facts)}</p>'
+            f'<p><a class="btn" href="{n}" download>Download</a></p></div>{extra}</article>')
+
+
+NEWER = '''<p id="newer" hidden><a class="btn big" href="#"></a></p>
+<script>fetch("../_latest/%s.json?" + Date.now()).then(r => r.json()).then(j => { if (j.version > %d) { const p = document.getElementById("newer"), a = p.firstChild;
+a.href = j.url; a.textContent = "This is v%d. v" + j.version + " is newer: open it"; p.hidden = false } }).catch(() => {})</script>'''
+
+
+def page(title, stamp, note, info, zipped, url, version, token, history):
+    """info: describe() rows with 'name' = the published name; zipped: (name, size) of the zip, or None.
+    history: earlier log rows for this title, shown under the files. The page asks _latest/<token>.json whether a newer send exists."""
+    t = html.escape(title)
+    sub = f"{stamp} · {len(info)} file{'s' * (len(info) != 1)} · {human(sum(i['size'] for i in info))}"
+    top = ''
+    if zipped:
+        top = f'<p><a class="btn big" href="{html.escape(zipped[0])}" download>Download all {len(info)} · zip · {human(zipped[1])}</a></p>'
+    lead = ''
+    if note: lead = f'<p class="lead">{html.escape(note)}</p>'
+    groups = {}   # videos by shape in first-seen order, so the right shape is one heading away
+    for i in info:
+        key = ('Files', '')
+        if i['kind'] == 'video': key = shape(i['vdim'])
+        groups.setdefault(key, []).append(i)
+    body = ''
+    for (name, use), rows in groups.items():
+        head = html.escape(name)
+        if use: head += f' <span class="muted">for {html.escape(use)}</span>'
+        if len(groups) > 1 or use: body += f'<h2>{head}</h2>\n'
+        body += '\n'.join(row(i) for i in rows) + '\n'
+    past = ''
+    for j in reversed(history):
+        past += f'<tr><td class="mono"><a href="{html.escape(j["url"])}">v{j["version"]}</a></td><td class="mono">{j["date"]}</td><td>{html.escape(j.get("note") or "")}</td></tr>\n'
+    if past:
+        mine = f'<tr><td class="mono">◆ v{version}</td><td class="mono">{stamp.split(" · ")[1]}</td><td>{html.escape(note or "")} (this page)</td></tr>\n'
+        body += f'<h2>Versions</h2>\n<table>{mine}{past}</table>\n'
+    top = NEWER % (token, version, version) + top
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{t}</title>
-<meta property="og:title" content="{t}"><meta property="og:description" content="{s}">
+<meta property="og:title" content="{t}"><meta property="og:description" content="{html.escape(sub)}">
 <meta property="og:image" content="{url}card.png"><meta property="og:image:width" content="{W}"><meta property="og:image:height" content="{H}">
 <meta property="og:type" content="website"><meta property="og:url" content="{url}"><meta name="twitter:card" content="summary_large_image">
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ejfox/academic.css@1/academic.css">
-<style>body{{background:#000;color:#f2f2f2}} a{{color:#f2f2f2}} img{{max-width:100%;height:auto}}</style></head>
-<body><main><h1>{t}</h1><p>{s}</p><img src="card.png" alt="what's inside: {t}" width="{W}" height="{H}"><ul>
-{links}
-</ul></main></body></html>'''
+<style>{CSS}</style></head>
+<body><main class="page"><p class="eyebrow">{html.escape(sub)}</p><h1>{t}</h1>{lead}{top}
+{body}</main></body></html>'''
 
 
 def put(key, path, ctype):
@@ -184,45 +284,84 @@ def put(key, path, ctype):
     if r.returncode: sys.exit(f'upload failed: {key}\n{r.stderr[-800:]}')
 
 
+def mime(p):
+    known = TYPES.get(p.suffix.lower())
+    if known: return known
+    return subprocess.run(['file', '-b', '--mime-type', str(p.resolve())], capture_output=True, text=True).stdout.strip()
+
+
+def stamped(name, tail):
+    """clip.mp4 -> clip-2026-12-21-v8.mp4; an old stamp on the name is replaced, not stacked"""
+    p = Path(name); stem = re.sub(r'-\d{4}-\d{2}-\d{2}-v\d+$', '', p.stem)
+    return f'{stem}-{tail}{p.suffix.lower()}'
+
+
+def sends(slug):
+    """earlier log rows for this title, oldest first"""
+    if not LOG.exists(): return []
+    rows = [json.loads(line) for line in LOG.read_text().splitlines() if line.strip()]
+    return sorted((j for j in rows if j['slug'] == slug), key=lambda j: j['version'])
+
+
 def main():
-    a = sys.argv[1:]; title = zipname = None; dry = False
+    a = sys.argv[1:]; title = zipname = note = version = None; dry = False
     while a and a[0].startswith('--'):
         o = a.pop(0)
         if o == '--title': title = a.pop(0)
         elif o == '--zip': zipname = a.pop(0)
-        elif o == '--dry': dry = True   # build card.png + index.html locally, upload nothing
+        elif o == '--note': note = a.pop(0)
+        elif o == '--version': version = int(a.pop(0))
+        elif o == '--dry': dry = True   # build everything locally and print the folder, upload nothing, log nothing
         else: sys.exit(__doc__)
     paths = [Path(x).expanduser().resolve() for x in a]
     if not paths or not all(p.is_file() for p in paths): sys.exit(__doc__)
     tmp = Path(tempfile.mkdtemp(prefix='share-'))
-    uploads = paths
-    if zipname:
-        z = tmp / (zipname if zipname.endswith('.zip') else zipname + '.zip')
-        with zipfile.ZipFile(z, 'w', zipfile.ZIP_STORED) as zf:
-            for p in paths: zf.write(p, p.name)
-        uploads = [z]
-    # chart the contents: a lone zip argument is opened and its members charted
-    items = [(p.name, p) for p in paths]
-    if len(paths) == 1 and paths[0].suffix.lower() == '.zip':
-        x = tmp / 'members'; x.mkdir()
+    if len(paths) == 1 and paths[0].suffix.lower() == '.zip':   # a lone zip is opened: its members get the page, and it is zipped again
+        x = tmp / 'members'; x.mkdir(); zipname = zipname or paths[0].stem; members = []
         with zipfile.ZipFile(paths[0]) as zf:
             for n in zf.namelist():
-                q = (x / Path(n).name)
                 if n.endswith('/') or not Path(n).name: continue
-                q.write_bytes(zf.read(n)); items.append((Path(n).name, q))
-        items = items[1:] or items
-    title = title or (Path(zipname).stem if zipname else paths[0].stem if len(paths) == 1 else paths[0].parent.name)
-    card(items, title, tmp / 'card.png')
-    tdur = 0
-    sub = ' · '.join(filter(None, [f'{len(items)} file' + 's' * (len(items) != 1), human(sum(p.stat().st_size for _, p in items))]))
+                q = x / Path(n).name; q.write_bytes(zf.read(n)); members.append(q)
+        paths = members or paths
+    if not title:
+        title = paths[0].parent.name
+        if len(paths) == 1: title = paths[0].stem
+        if zipname: title = Path(zipname).stem
+    slug = re.sub(r'[^a-z0-9]+', '-', title.lower()).strip('-')
+    history = sends(slug); token = secrets.token_hex(8)
+    if history:
+        token = history[-1]['token']
+        version = version or history[-1]['version'] + 1
+    version = version or 1
+    today = datetime.date.today().isoformat(); tail = f'{today}-v{version}'; stamp = f'v{version} · {today}'
+    info = describe([(stamped(p.name, tail), p) for p in paths])
+    for i in info: i['name'] = i['label']
+    if len({i['name'] for i in info}) < len(info): sys.exit('two files would publish under the same name')
+    out = tmp / 'out'; out.mkdir()   # everything that goes up, under its published name
+    for i in info:
+        os.symlink(i['p'], out / i['name'])
+        if i['kind'] != 'video': continue
+        stem = Path(i['name']).stem
+        sheet(i, out / f'{stem}.sheet.jpg')
+        frame(i['p'], 0, min(960, i['vdim'][1])).save(out / f'{stem}.poster.jpg', quality=85)   # frame 1 is the thumbnail
+    zipped = None
+    if zipname:
+        z = out / stamped(Path(zipname).stem + '.zip', tail)
+        with zipfile.ZipFile(z, 'w', zipfile.ZIP_STORED) as zf:
+            for i in info: zf.write(i['p'], i['name'])
+        zipped = (z.name, z.stat().st_size)
+    card(info, title, stamp, out / 'card.png')
     url = f'{BASE}/share/{secrets.token_hex(6)}/'
-    (tmp / 'index.html').write_text(page(title, sub, [(p.name, p.stat().st_size) for p in uploads], url))
-    if dry: print(tmp); return
+    (out / 'index.html').write_text(page(title, stamp, note, info, zipped, url, version, token, history))
+    if dry: print(out); return
     key = url[len(BASE) + 1:]
-    for p in uploads: put(key + p.name, p, 'application/zip' if p.suffix == '.zip' else
-                          subprocess.run(['file', '-b', '--mime-type', str(p)], capture_output=True, text=True).stdout.strip())
-    put(key + 'card.png', tmp / 'card.png', 'image/png')
-    put(key + 'index.html', tmp / 'index.html', 'text/html; charset=utf-8')
+    for f in sorted(out.iterdir(), key=lambda f: f.name == 'index.html'):   # the page goes up last, once everything it links exists
+        put(key + f.name, f.resolve(), mime(f))
+    latest = tmp / 'latest.json'; latest.write_text(json.dumps(dict(version=version, url=url + 'index.html')))
+    put(f'share/_latest/{token}.json', latest, 'application/json')   # pages of this title fetch it (cache-busted) and point to the newest
+    LOG.parent.mkdir(parents=True, exist_ok=True)
+    with LOG.open('a') as f:
+        f.write(json.dumps(dict(slug=slug, version=version, date=today, title=title, note=note, token=token, url=url + 'index.html', files=sorted(x.name for x in out.iterdir()))) + '\n')
     print(url + 'index.html')
 
 
