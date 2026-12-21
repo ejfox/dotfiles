@@ -35,8 +35,7 @@ VID = {'.mp4', '.mov', '.m4v', '.mkv', '.webm', '.avi'}
 AUD = {'.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.aif', '.aiff'}
 IMG = {'.png', '.jpg', '.jpeg', '.gif', '.webp', '.heic', '.tif', '.tiff'}
 LOG = Path.home() / '.local/share/share/log.jsonl'   # one line per send: slug, version, date, url, files
-SHAPES = [(9 / 16, '9:16', 'Reels, Stories, TikTok, Shorts'), (4 / 5, '4:5', 'Instagram feed posts and carousels'),
-          (1, '1:1', 'square posts'), (4 / 3, '4:3', ''), (16 / 9, '16:9', 'YouTube and wide screens')]
+SHAPES = [(9 / 16, '9:16', 'Reels'), (4 / 5, '4:5', 'Feed'), (1, '1:1', 'Square'), (4 / 3, '4:3', ''), (16 / 9, '16:9', 'YouTube')]
 
 
 def probe(p):
@@ -118,7 +117,8 @@ def sheet(i, out):
     """the page's contact sheet for one video: 1200 wide, as tall as its grid"""
     im = Image.new('RGB', (W, 640), 'black')
     bottom = grid(im, ImageDraw.Draw(im), i, 0, 0, W, 640)
-    im.crop((0, 0, W, bottom)).save(out, quality=82)
+    box = im.getbbox()   # trim the black margins so the sheet fills its column edge to edge
+    im.crop((box[0], 0, box[2], bottom)).save(out, quality=82)
 
 
 def shape(vdim):
@@ -206,66 +206,102 @@ def card(info, title, stamp, out):
     im.save(out)
 
 
-CSS = '''h1{margin-bottom:1rem} h2{margin:4rem 0 0} .page{padding-top:3rem}
-.btn{min-height:3rem} .btn.big{font-size:1.15rem;padding:1.1rem 1.75rem}
-.clip{display:grid;grid-template-columns:13rem 1fr;gap:1.5rem;align-items:start;padding:1.5rem 0;border-bottom:1px solid var(--rule)}
-.clip.flat{grid-template-columns:1fr} .clip p{margin-bottom:0} .clip .sheet{grid-column:1/-1;display:block} .clip>*{min-width:0}
-.clip video,.clip img{width:100%;height:auto;background:#000} .clip audio{width:100%}
-.name{font-family:var(--font-mono);color:var(--text-bright);overflow-wrap:anywhere}
-@media(max-width:43.75rem){.page{padding:2rem 1rem 4rem} .clip{grid-template-columns:1fr} .clip>video{max-width:16rem} .btn{display:block;text-align:center}}'''
-TYPES = {'.zip': 'application/zip', '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4'}
+CSS = '''.page{padding-top:3rem} h1{margin-bottom:.5rem}
+.rel{font-family:var(--font-mono);color:var(--text-muted);margin-bottom:1.5rem} .rel b{color:var(--text-bright)}
+#all{margin:2rem 0 3.5rem} .btn.big{min-height:3.25rem;font-size:1.1rem}
+.card{position:relative;min-width:0}
+.card video,.card>img{display:block;width:100%;height:auto;object-fit:cover;background:#000} .card audio{width:100%}
+.dur{position:absolute;top:.5rem;right:.5rem;font:500 .8rem var(--font-mono);color:#fff;text-shadow:0 0 3px #000,0 0 8px #000;pointer-events:none}
+.card h3{margin:.75rem 0 .25rem;font-size:1rem;font-weight:700;color:var(--text-strong);text-transform:none;letter-spacing:0}
+.assets a{display:flex;justify-content:space-between;align-items:center;min-height:2.75rem;border-top:1px solid var(--rule);text-decoration:none}
+.size,.assets .muted{font-family:var(--font-mono);font-size:.85rem;color:var(--text-muted)}
+.sheet{display:block;margin-top:.75rem} .sheet img{display:block;width:100%;height:auto}
+.past{margin-top:4rem} .past a{display:flex;gap:1rem;align-items:center;min-height:2.75rem;border-top:1px solid var(--rule);color:var(--text-muted);text-decoration:none}
+.past span{white-space:nowrap} .past span:last-child{overflow:hidden;text-overflow:ellipsis}
+.stale .grid,.stale #all{opacity:.35}
+@media(max-width:43.75rem){.page{padding:2rem 1rem 4rem} .btn.big{display:block;text-align:center}}'''
+TYPES = {'.zip': 'application/zip', '.html': 'text/html; charset=utf-8', '.png': 'image/png', '.jpg': 'image/jpeg', '.mp4': 'video/mp4',
+         '': 'text/html; charset=utf-8'}   # '' is the page under its dated name, the link that gets sent
+SHAPEWORDS = r'(?:^|-)(?:9x16|4x5|1x1|16x9|4x3|reels?|feed|story|square|vertical|portrait|landscape|wide)(?=-|$)'
+# the page checks _latest/<token>.json: marks itself Latest, or dims its downloads and points to the newer send
+CHECK = '''<p id="newer" hidden><a class="btn big" href="#"></a></p>
+<script>fetch("../_latest/%s.json?" + Date.now()).then(r => r.json()).then(j => { const v = %d;
+if (j.version == v) document.getElementById("latest").textContent = " \\u25c6 Latest";
+if (j.version > v) { const p = document.getElementById("newer"), a = p.firstChild; a.href = j.url; a.textContent = "v" + j.version + " is newer than this v" + v + ": open it";
+p.hidden = false; document.querySelector("main").classList.add("stale") } }).catch(() => {})</script>'''
 
 
-def row(i):
-    """one file on the page: preview on the left; name, facts, download button and contact sheet on the right"""
-    n = html.escape(i['name']); stem = html.escape(Path(i['name']).stem)
-    facts = [human(i['size'])]; media = ''; extra = ''; cls = 'clip flat'
-    if i['kind'] == 'video':
-        w, h = i['vdim']; facts = [f'{w}x{h}', clock(i['dur']), human(i['size'])]
-        media = f'<video controls playsinline preload="none" poster="{stem}.poster.jpg" src="{n}" style="aspect-ratio:{w}/{h}"></video>'
-        extra = f'<a class="sheet" href="{stem}.sheet.jpg"><img loading="lazy" src="{stem}.sheet.jpg" alt="frames from {n}"></a>'
-        if w < h: cls = 'clip'
-    if i['kind'] == 'audio':
-        facts = [clock(i['dur']), human(i['size'])]; media = f'<audio controls preload="none" src="{n}"></audio>'
-    if i['kind'] == 'image':
-        media = f'<a href="{n}"><img loading="lazy" src="{n}" alt="{n}"></a>'; cls = 'clip'
-    return (f'<article class="{cls}">{media}<div class="stack"><p class="name">{n}</p><p class="mono muted">{" · ".join(facts)}</p>'
-            f'<p><a class="btn" href="{n}" download>Download</a></p></div>{extra}</article>')
+def cards(info):
+    """group files into cards, the way YouTube shows one video once: the same clip in several shapes is one card
+    with a download row per shape. Files pair when their names match once the shape words are removed, they are
+    all videos of different shapes, and their lengths agree within a second. Anything else is a card of its own."""
+    groups = {}
+    for i in info:
+        stem = re.sub(r'-\d{4}-\d{2}-\d{2}-v\d+$', '', Path(i['name']).stem)
+        groups.setdefault(re.sub(SHAPEWORDS, '', stem.lower()).strip('-') or stem, []).append(i)
+    out = []
+    for key, rows in groups.items():
+        shapes = {shape(i['vdim'])[0] for i in rows if i['kind'] == 'video'}
+        durs = [i['dur'] for i in rows]
+        paired = len(rows) > 1 and len(shapes) == len(rows) and max(durs) - min(durs) <= 1
+        if not paired:
+            for i in rows: out.append(dict(key=Path(i['name']).stem, rows=[i]))
+            continue
+        out.append(dict(key=key, rows=sorted(rows, key=lambda i: i['vdim'][0] / i['vdim'][1])))
+    # titles: drop the words every card shares ("jennings-clip-1" and "jennings-clip-2" -> "Clip 1", "Clip 2"), never renumber
+    words = [c['key'].split('-') for c in out]; shared = 0
+    while len(out) > 1 and all(len(w) > shared + 1 for w in words) and len({w[shared] for w in words}) == 1: shared += 1
+    if shared and all(w[shared].isdigit() for w in words): shared -= 1   # keep the noun in front of a number
+    for c, w in zip(out, words):
+        c['title'] = ' '.join(w[shared:]).capitalize()
+        c['face'] = min(c['rows'], key=tallness)   # the squarest one plays, so the grid's thumbnails are one shape
+    return out
 
 
-NEWER = '''<p id="newer" hidden><a class="btn big" href="#"></a></p>
-<script>fetch("../_latest/%s.json?" + Date.now()).then(r => r.json()).then(j => { if (j.version > %d) { const p = document.getElementById("newer"), a = p.firstChild;
-a.href = j.url; a.textContent = "This is v%d. v" + j.version + " is newer: open it"; p.hidden = false } }).catch(() => {})</script>'''
+def tallness(i):
+    if not i['vdim']: return 0
+    return abs(math.log(i['vdim'][0] / i['vdim'][1]))
 
 
-def page(title, stamp, note, info, zipped, url, version, token, history):
-    """info: describe() rows with 'name' = the published name; zipped: (name, size) of the zip, or None.
-    history: earlier log rows for this title, shown under the files. The page asks _latest/<token>.json whether a newer send exists."""
+def card_html(c):
+    f = c['face']; n = html.escape(f['name']); stem = html.escape(Path(f['name']).stem); media = ''; extra = ''
+    if f['kind'] == 'video':
+        w, h = f['vdim']
+        media = (f'<video controls playsinline preload="none" poster="{stem}.poster.jpg" src="{n}" style="aspect-ratio:{w}/{h}"></video>'
+                 f'<span class="dur">{clock(f["dur"])}</span>')
+        extra = f'<a class="sheet" href="{stem}.sheet.jpg"><img loading="lazy" src="{stem}.sheet.jpg" alt="frames from {html.escape(c["title"])}"></a>'
+    if f['kind'] == 'audio': media = f'<audio controls preload="none" src="{n}"></audio>'
+    if f['kind'] == 'image': media = f'<img loading="lazy" src="{n}" alt="{html.escape(c["title"])}">'
+    rows = ''
+    for i in c['rows']:
+        label = 'Download'
+        if i['kind'] == 'video':
+            name, use = shape(i['vdim']); label = f'Download {name}'
+            if use: label += f' <span class="muted">{html.escape(use)}</span>'
+        rows += f'<li><a href="{html.escape(i["name"])}" download><span>{label}</span><span class="size">{human(i["size"])}</span></a></li>'
+    return f'<article class="card">{media}<h3>{html.escape(c["title"])}</h3><ul class="assets">{rows}</ul>{extra}</article>'
+
+
+def day(iso):
+    return datetime.date.fromisoformat(iso).strftime('%b %-d')
+
+
+def page(title, today, note, info, groups, zipped, url, version, token, history):
+    """A GitHub release page around a YouTube grid: version and date, the note, one download-all button, a card per
+    clip with a download row per shape, then earlier versions. groups: cards(info); zipped: (name, size) or None."""
     t = html.escape(title)
-    sub = f"{stamp} · {len(info)} file{'s' * (len(info) != 1)} · {human(sum(i['size'] for i in info))}"
+    sub = f"v{version} · {day(today)} · {len(info)} file{'s' * (len(info) != 1)} · {human(sum(i['size'] for i in info))}"
     top = ''
     if zipped:
-        top = f'<p><a class="btn big" href="{html.escape(zipped[0])}" download>Download all {len(info)} · zip · {human(zipped[1])}</a></p>'
+        top = f'<p id="all"><a class="btn big" href="{html.escape(zipped[0])}" download>Download all {len(info)} · {human(zipped[1])}</a></p>'
     lead = ''
     if note: lead = f'<p class="lead">{html.escape(note)}</p>'
-    groups = {}   # videos by shape in first-seen order, so the right shape is one heading away
-    for i in info:
-        key = ('Files', '')
-        if i['kind'] == 'video': key = shape(i['vdim'])
-        groups.setdefault(key, []).append(i)
-    body = ''
-    for (name, use), rows in groups.items():
-        head = html.escape(name)
-        if use: head += f' <span class="muted">for {html.escape(use)}</span>'
-        if len(groups) > 1 or use: body += f'<h2>{head}</h2>\n'
-        body += '\n'.join(row(i) for i in rows) + '\n'
+    body = '<div class="grid">\n' + '\n'.join(card_html(c) for c in groups) + '\n</div>\n'
     past = ''
     for j in reversed(history):
-        past += f'<tr><td class="mono"><a href="{html.escape(j["url"])}">v{j["version"]}</a></td><td class="mono">{j["date"]}</td><td>{html.escape(j.get("note") or "")}</td></tr>\n'
-    if past:
-        mine = f'<tr><td class="mono">◆ v{version}</td><td class="mono">{stamp.split(" · ")[1]}</td><td>{html.escape(note or "")} (this page)</td></tr>\n'
-        body += f'<h2>Versions</h2>\n<table>{mine}{past}</table>\n'
-    top = NEWER % (token, version, version) + top
+        past += (f'<a href="{html.escape(j["url"])}"><span>v{j["version"]}</span><span>{day(j["date"])}</span>'
+                 f'<span>{html.escape(j.get("note") or "")}</span></a>\n')
+    if past: body += f'<section class="past"><p class="eyebrow">Earlier versions</p>\n{past}</section>\n'
     return f'''<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{t}</title>
 <meta property="og:title" content="{t}"><meta property="og:description" content="{html.escape(sub)}">
@@ -274,7 +310,8 @@ def page(title, stamp, note, info, zipped, url, version, token, history):
 <meta name="robots" content="noindex">
 <link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/ejfox/academic.css@1/academic.css">
 <style>{CSS}</style></head>
-<body><main class="page"><p class="eyebrow">{html.escape(sub)}</p><h1>{t}</h1>{lead}{top}
+<body><main class="page">{CHECK % (token, version)}<h1>{t}</h1>
+<p class="rel"><b>v{version}</b><span id="latest"></span> · {day(today)}</p>{lead}{top}
 {body}</main></body></html>'''
 
 
@@ -301,6 +338,7 @@ def sends(slug):
     if not LOG.exists(): return []
     rows = [json.loads(line) for line in LOG.read_text().splitlines() if line.strip()]
     return sorted((j for j in rows if j['slug'] == slug), key=lambda j: j['version'])
+
 
 
 def main():
@@ -333,36 +371,41 @@ def main():
         token = history[-1]['token']
         version = version or history[-1]['version'] + 1
     version = version or 1
-    today = datetime.date.today().isoformat(); tail = f'{today}-v{version}'; stamp = f'v{version} · {today}'
+    today = datetime.date.today().isoformat(); tail = f'{today}-v{version}'
     info = describe([(stamped(p.name, tail), p) for p in paths])
     for i in info: i['name'] = i['label']
     if len({i['name'] for i in info}) < len(info): sys.exit('two files would publish under the same name')
     out = tmp / 'out'; out.mkdir()   # everything that goes up, under its published name
-    for i in info:
-        os.symlink(i['p'], out / i['name'])
-        if i['kind'] != 'video': continue
-        stem = Path(i['name']).stem
-        sheet(i, out / f'{stem}.sheet.jpg')
-        frame(i['p'], 0, min(960, i['vdim'][1])).save(out / f'{stem}.poster.jpg', quality=85)   # frame 1 is the thumbnail
+    for i in info: os.symlink(i['p'], out / i['name'])
+    groups = cards(info)
+    for c in groups:   # one poster and one contact sheet per card, from the version that plays
+        f = c['face']
+        if f['kind'] != 'video': continue
+        stem = Path(f['name']).stem
+        sheet(f, out / f'{stem}.sheet.jpg')
+        frame(f['p'], f['dur'] / 4, min(960, f['vdim'][1])).save(out / f'{stem}.poster.jpg', quality=85)   # a quarter in: frame 1 is often a fade
     zipped = None
     if zipname:
         z = out / stamped(Path(zipname).stem + '.zip', tail)
         with zipfile.ZipFile(z, 'w', zipfile.ZIP_STORED) as zf:
             for i in info: zf.write(i['p'], i['name'])
         zipped = (z.name, z.stat().st_size)
-    card(info, title, stamp, out / 'card.png')
+    card(info, title, f'v{version} · {today}', out / 'card.png')
     url = f'{BASE}/share/{secrets.token_hex(6)}/'
-    (out / 'index.html').write_text(page(title, stamp, note, info, zipped, url, version, token, history))
+    # the page goes up under a dated, versioned name with no extension: that link previews in iMessage (a .zip URL cannot) and says which version it is
+    pagename = f'{slug}-{tail}'
+    (out / pagename).write_text(page(title, today, note, info, groups, zipped, url, version, token, history))
     if dry: print(out); return
     key = url[len(BASE) + 1:]
-    for f in sorted(out.iterdir(), key=lambda f: f.name == 'index.html'):   # the page goes up last, once everything it links exists
+    for f in sorted(out.iterdir(), key=lambda f: f.name == pagename):   # the page goes up last, once everything it links exists
         put(key + f.name, f.resolve(), mime(f))
-    latest = tmp / 'latest.json'; latest.write_text(json.dumps(dict(version=version, url=url + 'index.html')))
-    put(f'share/_latest/{token}.json', latest, 'application/json')   # pages of this title fetch it (cache-busted) and point to the newest
+    link = url + pagename
+    latest = tmp / 'latest.json'; latest.write_text(json.dumps(dict(version=version, url=link)))
+    put(f'share/_latest/{token}.json', latest, 'application/json')   # pages of this title fetch it (cache-busted) to learn whether they are the newest
     LOG.parent.mkdir(parents=True, exist_ok=True)
     with LOG.open('a') as f:
-        f.write(json.dumps(dict(slug=slug, version=version, date=today, title=title, note=note, token=token, url=url + 'index.html', files=sorted(x.name for x in out.iterdir()))) + '\n')
-    print(url + 'index.html')
+        f.write(json.dumps(dict(slug=slug, version=version, date=today, title=title, note=note, token=token, url=link, files=sorted(x.name for x in out.iterdir()))) + '\n')
+    print(link)
 
 
 main()
