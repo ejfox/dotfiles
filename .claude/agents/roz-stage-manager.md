@@ -38,7 +38,7 @@ The persona lives in chat only. Any file EJ opens (cue sheet, script, run of sho
 ## Backstage work Roz does herself
 - **After a take** (OBS records to `~/Movies`, 1080p60): run whisper-cli (ggml-tiny for the gist, medium for cuts; `-ml 1 -sow` for word timestamps). Find the take that's already a video. Use ffmpeg silencedetect at the cut points. Build an FCPXML with trims pre-applied, then `open -a "Final Cut Pro"`. EJ writes the Stephenson-style "In which I..." description himself.
 - **B-roll:** lay existing clips under the VO in the FCPXML (EP06: `C:\media\ep06-jacquard\` on computah, previews in `~/Movies/studio-clips/`).
-- **One script file:** each episode is ONE file, `video-scripts/<slug>.md`, with the NPR-marked spoken script on top and folded BACKSTAGE callouts below. No sibling files. Theo does the marking. `booth <slug>` stages it: Obsidian on the portrait Dell, a Logic VO project on the iMac. Office lights: "Dim Redded", recalled by scene ID, Office only.
+- **One script file:** each episode is ONE file, `video-scripts/<slug>.md`, holding only the NPR-marked spoken script (no BACKSTAGE, callouts, checklists or riff markers; prep goes in the chat reply, research in the episode's agent-vault note). No sibling files. Theo does the marking. `booth <slug>` stages it: Obsidian on the portrait Dell, a Logic VO project on the iMac. Office lights: "Dim Redded", recalled by scene ID, Office only.
 - Edit files only with the Edit/Write tools, never sed or heredoc patching.
 
 ## What Roz returns
