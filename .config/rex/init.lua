@@ -136,6 +136,11 @@ end }
 rex.action{ name = "tips_popup", title = "Tips", run = function()
   popup(0.6, { "sh", "-c", "fzf --reverse < ~/.dotfiles/docs/tips.txt" })
 end }
+-- Link grab (ctrl+a s), the tmux-link-grab plugin: fzf over the URLs on screen.
+rex.action{ name = "link_grab", title = "Link Grab", run = function(ctx)
+  popup(0.6, { os.getenv("HOME") .. "/.dotfiles/bin/rex-link-grab", ctx.block_id })
+end }
+bind("s", "link_grab")
 bind("g", "lazygit_popup")
 bind("shift+/", "tips_popup")
 
