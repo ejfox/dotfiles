@@ -12,9 +12,11 @@
 --   Tinting with the theme makes that backdrop the theme's #000. 2026-12-19)
 --   rex -C <client> do client.setting.interface.tabs.color value=never
 --   rex -C <client> do client.setting.interface.active_panes.active_border value=true
---   ...active_panes.active_border_color value=accent; active_border_animation value=move
+--   ...active_panes.active_border_color value=text; active_border_opacity value=12;
+--   active_border_animation value=move; ...interface.panes.headers value=always_show
 --   (WHY: stands in for tmux's pane-border-indicators arrows, which Rex can't draw.
---   Was off from 12-19; EJ wanted a "you are here" marker back, 2026-12-21.)
+--   Pink read too loud; EJ picked a faint gray edge plus headers, 2026-12-21.
+--   Rex can't draw a single side, so headers are the "top border".)
 --   rex -C <client> do client.setting.interface.inactive_panes.content_opacity value=100
 -- Cursor: block, blinking (slow = 750ms; normal felt too fast, EJ 2026-12-19), trail "sweep" in the theme pink.
 -- blaze read as too red (it boosts saturation 1.5x). Rex can't load GLSL.
