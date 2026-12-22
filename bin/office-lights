@@ -162,20 +162,24 @@ def back_body(s, l, ms):
     return body
 
 # Stream cues (2026-12-21): the room answers an event, then goes back to exactly how it was.
-# Color and pulse count come from lib/desk-flash-patterns.json (the one grammar); which lights
-# join is the tier here. A lamp that can show color takes the color and keeps its brightness
-# (the fill stays the fill); a white-only lamp dips instead. Lights that are off stay off.
+# Pulse count comes from lib/desk-flash-patterns.json (the one grammar); which lights join is
+# the tier here. A lamp that can show color goes to the cue color at full brightness (a saturated
+# color at 100% still puts out less light than the white fill at 45%, so the shot does not blow
+# out); a white-only lamp dips instead. Lights that are off stay off.
 # No strobes: slow swells, more pulses for more urgency.
+# Colors are the camera's, not the desk grammar's: yellow at fill brightness did not read on cam
+# (EJ, 2026-12-21: "you can't really see it on cam", "red/blue might be more visible").
+CUE_COLOR = {"needs": [0, 70, 255], "error": [255, 0, 0], "needs-house": [255, 0, 0]}
 GRAMMAR = os.path.expanduser("~/.dotfiles/lib/desk-flash-patterns.json")
 QUIET = os.path.expanduser("~/.dotfiles/bin/quiet-hours")
 LOCK = os.path.expanduser("~/.cache/office-lights/cue.lock")
-CUE_LIGHTS = {"done": ["DJ Light"],
-              "needs": ["DJ Light", "Desk Lamp"],
-              "error": ["DJ Light", "Desk Lamp"],
-              "needs-house": ["DJ Light", "Desk Lamp"]}   # plus every Bedroom light that is on
+# The key ("Office Show Light") has to join: with it left white, the color was a faint cast on cam.
+CUE_ROOM = ["DJ Light", "Desk Lamp", "Desk Underlight", "Office Show Light"]
+CUE_LIGHTS = {"done": ["DJ Light"], "needs": CUE_ROOM, "error": CUE_ROOM,
+              "needs-house": CUE_ROOM}                    # plus every Bedroom light that is on
 CUE_GAP = 30                              # seconds between "done" cues: agents finish in bursts
 CUE_DIP = 0.3                             # a white-only lamp dips to this share of its brightness
-UP, HOLD, DOWN, REST = 0.4, 0.7, 0.6, 0.5  # seconds: fade in, stay, fade back, wait before the next pulse
+UP, HOLD, DOWN, REST = 0.4, 1.5, 0.6, 0.5  # seconds: fade in, stay, fade back, wait before the next pulse
 
 def rgb_xy(rgb):
     """sRGB 0-255 to the bridge's xy (same matrix as hue-stream.js rgbToXy)."""
@@ -235,7 +239,10 @@ def cue(event, dry=False):
     names = list(CUE_LIGHTS[event])
     if event == "needs-house":
         names += sorted(set(both) - set(office()))
-    xy = rgb_xy(grammar["palette"][spec["color"]])
+    rgb = CUE_COLOR.get(event)
+    if rgb is None:
+        rgb = grammar["palette"][spec["color"]]
+    xy = rgb_xy(rgb)
     pulses = sum(1 for seg in spec["segs"] if seg[1])
     plan = []
     for n in names:
@@ -244,7 +251,7 @@ def cue(event, dry=False):
             continue
         s = snap(l)
         if "color" in l:
-            there = {"color": {"xy": xy}}
+            there = {"color": {"xy": xy}, "dimming": {"brightness": 100}}
         elif s["bri"] is not None:
             there = {"dimming": {"brightness": round(s["bri"] * CUE_DIP, 1)}}
         else:
@@ -252,7 +259,7 @@ def cue(event, dry=False):
         there["dynamics"] = {"duration": int(UP * 1000)}
         plan.append((n, l, there, back_body(s, l, int(DOWN * 1000))))
     if dry:
-        print(f"cue {event}: {spec['color']}, {pulses} pulse(s), about {pulses * (UP + HOLD + DOWN + REST):.1f} s (dry run, nothing sent)")
+        print(f"cue {event}: rgb {rgb}, {pulses} pulse(s), about {pulses * (UP + HOLD + DOWN + REST):.1f} s (dry run, nothing sent)")
         for n, _, there, back in plan:
             print(f"  {n:20} there {json.dumps(there)}")
             print(f"  {'':20} back  {json.dumps(back)}")
