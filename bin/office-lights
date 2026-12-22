@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """office-lights onair | night | restore | status | json | set "<light>" [on|off] [bri=N] [k=N]
               | spotlight | spotlight-dry   (toggle: key 95% coldest white, rest of Office + Bedroom out)
+              | cue done|needs|error|needs-house [--dry]   (the room answers an event, then goes back)
 On-air look for the iPhone cam (matches obs/luts/ejfox-iphone-onair.cube, tuned 2026-10-26):
 key "Office Show Light" 5000K 50%, fill "Desk Lamp" 4500K 45% + "Desk Underlight" 4000K 30%.
 `onair` saves the Office's current state first (once; a pending save is never overwritten),
 `restore` puts it back. Called by hammerspoon/obs-lights.lua on OBS launch/quit.
 Only the Office room is ever touched; anything on the never list is refused outright."""
-import json, os, ssl, sys, urllib.request
+import fcntl, json, os, signal, ssl, subprocess, sys, time, urllib.request
 
 ONAIR = {"Office Show Light": {"k": 5000, "bri": 50},
          "Desk Lamp": {"k": 4500, "bri": 45},
@@ -146,8 +147,9 @@ SPOT = os.path.expanduser("~/.cache/office-lights/spot.json")
 KEY_LIGHT = "Office Show Light"
 
 def snap(l):
+    # mirek is null while a lamp shows a color; then xy is what brings it back
     return {"on": l["on"]["on"], "bri": l.get("dimming", {}).get("brightness"),
-            "mirek": l.get("color_temperature", {}).get("mirek")}
+            "mirek": l.get("color_temperature", {}).get("mirek"), "xy": l.get("color", {}).get("xy")}
 
 def back_body(s, l, ms):
     body = {"on": {"on": s["on"]}, "dynamics": {"duration": ms}}
@@ -155,7 +157,126 @@ def back_body(s, l, ms):
         body["dimming"] = {"brightness": s["bri"]}
     if s["on"] and s.get("mirek") and "color_temperature" in l:
         body["color_temperature"] = {"mirek": s["mirek"]}
+    elif s["on"] and s.get("xy") and "color" in l:
+        body["color"] = {"xy": s["xy"]}
     return body
+
+# Stream cues (2026-12-21): the room answers an event, then goes back to exactly how it was.
+# Color and pulse count come from lib/desk-flash-patterns.json (the one grammar); which lights
+# join is the tier here. A lamp that can show color takes the color and keeps its brightness
+# (the fill stays the fill); a white-only lamp dips instead. Lights that are off stay off.
+# No strobes: slow swells, more pulses for more urgency.
+GRAMMAR = os.path.expanduser("~/.dotfiles/lib/desk-flash-patterns.json")
+QUIET = os.path.expanduser("~/.dotfiles/bin/quiet-hours")
+LOCK = os.path.expanduser("~/.cache/office-lights/cue.lock")
+CUE_LIGHTS = {"done": ["DJ Light"],
+              "needs": ["DJ Light", "Desk Lamp"],
+              "error": ["DJ Light", "Desk Lamp"],
+              "needs-house": ["DJ Light", "Desk Lamp"]}   # plus every Bedroom light that is on
+CUE_GAP = 30                              # seconds between "done" cues: agents finish in bursts
+CUE_DIP = 0.3                             # a white-only lamp dips to this share of its brightness
+UP, HOLD, DOWN, REST = 0.4, 0.7, 0.6, 0.5  # seconds: fade in, stay, fade back, wait before the next pulse
+
+def rgb_xy(rgb):
+    """sRGB 0-255 to the bridge's xy (same matrix as hue-stream.js rgbToXy)."""
+    lin = []
+    for c in rgb:
+        c = c / 255
+        if c > 0.04045:
+            lin.append(((c + 0.055) / 1.055) ** 2.4)
+        else:
+            lin.append(c / 12.92)
+    r, g, b = lin
+    x = r * 0.664511 + g * 0.154324 + b * 0.162028
+    y = r * 0.283881 + g * 0.668433 + b * 0.047685
+    z = r * 0.000088 + g * 0.072310 + b * 0.986039
+    total = x + y + z
+    if total == 0:
+        return {"x": 0.3127, "y": 0.329}
+    return {"x": round(x / total, 4), "y": round(y / total, 4)}
+
+def lock(wait):
+    """One light writer at a time. A cue that snapshots another cue's color would restore to that
+    color for good, and an OBS-quit restore must not land in the middle of one. None = busy."""
+    os.makedirs(os.path.dirname(LOCK), exist_ok=True)
+    held = open(LOCK, "a")
+    flags = fcntl.LOCK_EX
+    if not wait:
+        flags |= fcntl.LOCK_NB
+    try:
+        fcntl.flock(held, flags)
+    except OSError:
+        return None
+    return held
+
+def cue(event, dry=False):
+    if event not in CUE_LIGHTS:
+        sys.exit("office-lights: cue is one of " + " | ".join(CUE_LIGHTS))
+    grammar = json.load(open(GRAMMAR))
+    spec = grammar["events"][event]
+    quiet = [QUIET]
+    if dry:
+        quiet.append("--dry")
+    if subprocess.run(quiet, check=False).returncode == 0:
+        print(f"cue {event}: skipped, quiet hours")
+        return
+    recent = os.path.exists(LOCK) and time.time() - os.path.getmtime(LOCK) < CUE_GAP
+    if event == "done" and recent:
+        print(f"cue done: skipped, one fired in the last {CUE_GAP} s")
+        return
+    held = None
+    if not dry:
+        held = lock(wait=event != "done")      # done is droppable; the others wait their turn
+        if held is None:
+            print(f"cue {event}: skipped, another cue is running")
+            return
+        os.utime(LOCK)
+    both = office(SPOT_ROOMS)
+    names = list(CUE_LIGHTS[event])
+    if event == "needs-house":
+        names += sorted(set(both) - set(office()))
+    xy = rgb_xy(grammar["palette"][spec["color"]])
+    pulses = sum(1 for seg in spec["segs"] if seg[1])
+    plan = []
+    for n in names:
+        l = both.get(n)
+        if l is None or not l["on"]["on"]:
+            continue
+        s = snap(l)
+        if "color" in l:
+            there = {"color": {"xy": xy}}
+        elif s["bri"] is not None:
+            there = {"dimming": {"brightness": round(s["bri"] * CUE_DIP, 1)}}
+        else:
+            continue
+        there["dynamics"] = {"duration": int(UP * 1000)}
+        plan.append((n, l, there, back_body(s, l, int(DOWN * 1000))))
+    if dry:
+        print(f"cue {event}: {spec['color']}, {pulses} pulse(s), about {pulses * (UP + HOLD + DOWN + REST):.1f} s (dry run, nothing sent)")
+        for n, _, there, back in plan:
+            print(f"  {n:20} there {json.dumps(there)}")
+            print(f"  {'':20} back  {json.dumps(back)}")
+        return
+    def stop(*_):
+        sys.exit(143)
+    signal.signal(signal.SIGTERM, stop)        # killed mid-cue: the finally below still puts the room back
+    try:
+        for i in range(pulses):
+            if i:
+                for _, l, _, back in plan:
+                    put(l, back)
+                time.sleep(DOWN + REST)
+            for _, l, there, _ in plan:
+                put(l, there)
+            time.sleep(UP + HOLD)
+    finally:
+        for n, l, _, back in plan:
+            try:
+                put(l, back)
+            except OSError as e:
+                print(f"office-lights: could not put {n} back: {e}", file=sys.stderr)
+        time.sleep(DOWN)
+    print(f"cue {event}: {len(plan)} light(s), {pulses} pulse(s)")
 
 def spotlight(dry=False):
     lights = office(SPOT_ROOMS)
@@ -255,7 +376,11 @@ def set_light(name, args):
     print("set", name)
 
 if __name__ == "__main__":
-    if len(sys.argv) > 2 and sys.argv[1] == "set":
+    if len(sys.argv) > 1 and sys.argv[1] in ("onair", "night", "restore", "set", "spotlight"):
+        _held = lock(wait=True)                # a cue in progress finishes and puts the room back first
+    if len(sys.argv) > 2 and sys.argv[1] == "cue":
+        cue(sys.argv[2], dry="--dry" in sys.argv[3:])
+    elif len(sys.argv) > 2 and sys.argv[1] == "set":
         set_light(sys.argv[2], sys.argv[3:])
     elif len(sys.argv) > 1 and sys.argv[1] in ("spotlight", "spotlight-dry"):
         spotlight(dry=sys.argv[1] == "spotlight-dry")
