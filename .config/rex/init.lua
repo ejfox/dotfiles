@@ -13,14 +13,16 @@
 --   rex -C <client> do client.setting.interface.tabs.color value=never
 --   rex -C <client> do client.setting.interface.active_panes.active_border value=true
 --   ...active_panes.active_border_color value=cyan; active_border_opacity value=45;
---   active_border_animation value=move; ...interface.panes.headers value=always_show
+--   active_border_animation value=off; ...interface.panes.headers value=always_show
 --   (WHY: stands in for tmux's pane-border-indicators arrows, which Rex can't draw.
 --   Pink read too loud, gray too faint; EJ picked vulpes teal at 45% plus headers, 2026-12-21.
 --   Rex can't draw a single side, so headers are the "top border".)
 --   rex -C <client> do client.setting.interface.inactive_panes.content_opacity value=100
--- Cursor: block, blinking (slow = 750ms; normal felt too fast, EJ 2026-12-19), trail "sweep" in the theme pink.
--- blaze read as too red (it boosts saturation 1.5x). Rex can't load GLSL.
---   ...terminal.cursor.shaders value=true; cursor.shader value=sweep; cursor.blink value=slow
+-- Cursor: block, no blink, no trail. All motion is off (EJ 2026-12-21: "get rid of all
+-- fancypants graphics junk"; it didn't change OBS's frame rate, 42 fps before and after).
+--   ...terminal.cursor.shaders value=false; cursor.blink value=off; scrolling.smooth value=false;
+--   selection.play_animation_on_copy value=false; ...interface.animation.style value=off
+--   Before: shaders on with "sweep" (blaze read as too red), blink slow (750ms; normal felt too fast).
 -- Agents that need you (blocked/error): Dock badge + macOS notification, no
 -- sound. Done/working only mark the tab. (2026-12-19, EJ's pick.)
 --   ...notifications.activity.{tab_activity,system_notifications,dock_badge} value=true, sounds value=false
