@@ -1,0 +1,54 @@
+#!/bin/bash
+# gh-bundle: a full offline copy of every GitHub repo you own, WITH history, as one file per repo.
+# Each <name>.bundle holds every branch and tag. A single file suits an exFAT drive far better than
+# a bare repo's thousands of small ones.
+#
+#   gh-bundle <dir>            e.g. gh-bundle "/Volumes/X10 Pro/backups/github-history-$(date +%F)"
+#   gh-bundle <dir> <name>...  only these repos
+#
+# Get a repo back:  git clone <name>.bundle <name>
+# Forks are skipped. A repo already in <dir> is skipped, so a stopped run can be started again.
+# Uses your `gh` login. Git LFS objects are not included. For the no-history version see gh-snapshot.
+set -uo pipefail
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+out=${1:?usage: gh-bundle <dir> [name ...]}
+shift
+mkdir -p "$out" || exit 1
+log="$out/bundle.log"
+me=$(gh api user -q .login) || exit 1
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+if [ $# -gt 0 ]; then
+  names=$(printf '%s\n' "$@")
+else
+  names=$(gh repo list "$me" --limit 2000 --source --json name -q '.[].name' | sort)
+fi
+
+ok=0; skipped=0; empty=0; failed=0
+while IFS= read -r name; do
+  [ -z "$name" ] && continue
+  file="$out/$name.bundle"
+  if [ -s "$file" ]; then skipped=$((skipped + 1)); continue; fi
+  clone="$work/$name.git"
+  if ! gh repo clone "$me/$name" "$clone" -- --mirror --quiet < /dev/null 2>/dev/null; then
+    echo "FAIL   $name clone" >> "$log"; failed=$((failed + 1)); rm -rf "$clone"; continue
+  fi
+  if [ -z "$(git -C "$clone" for-each-ref --count=1)" ]; then
+    echo "empty  $name" >> "$log"; empty=$((empty + 1)); rm -rf "$clone"; continue
+  fi
+  if git -C "$clone" bundle create "$file.part" --all --quiet 2>/dev/null && git bundle verify --quiet "$file.part" 2>/dev/null; then
+    mv "$file.part" "$file"
+    echo "ok     $name $(du -k "$file" | cut -f1) KB" >> "$log"; ok=$((ok + 1))
+  else
+    rm -f "$file.part"
+    echo "FAIL   $name bundle" >> "$log"; failed=$((failed + 1))
+  fi
+  rm -rf "$clone"
+done <<< "$names"
+
+total=$(du -sh "$out" | cut -f1)
+line="$(date '+%F %T') done: $ok saved, $skipped already there, $empty empty, $failed failed, $total in $out"
+echo "$line" | tee -a "$log"
+[ "$failed" -eq 0 ]
