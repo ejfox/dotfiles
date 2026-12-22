@@ -1,0 +1,56 @@
+#!/bin/bash
+# gh-snapshot: a small offline copy of every GitHub repo you own, as one .tar.gz per repo.
+# Each is the default branch as it is now: no git history, no node_modules.
+#
+#   gh-snapshot <dir>            e.g. gh-snapshot "/Volumes/X10 Pro/backups/github-snapshot-$(date +%F)"
+#   gh-snapshot <dir> <name>...  only these repos
+#
+# Forks are skipped. A repo already in <dir> is skipped, so a stopped run can be started again.
+# Uses your `gh` login. Git LFS objects are not included (GitHub's tarballs leave them out).
+# Not a full backup: for branches, tags and history see gh2gl.
+set -uo pipefail
+export PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"
+
+out=${1:?usage: gh-snapshot <dir> [name ...]}
+shift
+mkdir -p "$out" || exit 1
+log="$out/snapshot.log"
+me=$(gh api user -q .login) || exit 1
+
+if [ $# -gt 0 ]; then
+  names=$(printf '%s\n' "$@")
+else
+  names=$(gh repo list "$me" --limit 2000 --source --json name -q '.[].name' | sort)
+fi
+
+ok=0; skipped=0; empty=0; failed=0; trimmed=0
+while IFS= read -r name; do
+  [ -z "$name" ] && continue
+  file="$out/$name.tar.gz"
+  if [ -s "$file" ]; then skipped=$((skipped + 1)); continue; fi
+  tmp="$file.part"
+  if ! gh api "repos/$me/$name/tarball" > "$tmp" 2>/dev/null || [ ! -s "$tmp" ]; then
+    rm -f "$tmp"
+    if [ "$(gh api "repos/$me/$name" -q .size 2>/dev/null)" = "0" ]; then
+      echo "empty  $name" >> "$log"; empty=$((empty + 1))
+    else
+      echo "FAIL   $name" >> "$log"; failed=$((failed + 1))
+    fi
+    continue
+  fi
+  # a repo that committed its node_modules: repack without them
+  if tar -tzf "$tmp" 2>/dev/null | grep -q -m1 '/node_modules/'; then
+    work=$(mktemp -d)
+    if tar -xzf "$tmp" -C "$work" --exclude='*/node_modules' && tar -czf "$tmp" -C "$work" .; then
+      trimmed=$((trimmed + 1))
+    fi
+    rm -rf "$work"
+  fi
+  mv "$tmp" "$file"
+  echo "ok     $name $(du -k "$file" | cut -f1) KB" >> "$log"; ok=$((ok + 1))
+done <<< "$names"
+
+total=$(du -sh "$out" | cut -f1)
+line="$(date '+%F %T') done: $ok saved, $skipped already there, $empty empty, $failed failed, $trimmed had node_modules removed, $total in $out"
+echo "$line" | tee -a "$log"
+[ "$failed" -eq 0 ]
