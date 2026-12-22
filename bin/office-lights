@@ -168,7 +168,7 @@ def back_body(s, l, ms):
 # out); a white-only lamp dips instead. Lights that are off stay off.
 # No strobes: slow swells, more pulses for more urgency.
 # Colors are the camera's, not the desk grammar's: yellow at fill brightness did not read on cam
-# (EJ, 2026-12-21: "you can't really see it on cam", "red/blue might be more visible").
+# (2026-12-21); blue and red do.
 CUE_COLOR = {"needs": [0, 70, 255], "error": [255, 0, 0], "needs-house": [255, 0, 0]}
 GRAMMAR = os.path.expanduser("~/.dotfiles/lib/desk-flash-patterns.json")
 QUIET = os.path.expanduser("~/.dotfiles/bin/quiet-hours")
