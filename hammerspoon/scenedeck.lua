@@ -1,5 +1,5 @@
--- scenedeck.lua : floating scene switcher for OBS, a virtual stream deck: floating at the
--- bottom of the screen, resizable, like the clip trigger window, only the scenes used for
+-- scenedeck.lua : scene switcher for OBS, a virtual stream deck: a slim strip docked along the
+-- bottom of the Dell with the CLIP button (vclip.lua) at its right end, only the scenes used for
 -- streaming (not the part scenes), color coded, with little diagrams. Under the tiles, one control row (record + 1080p60/4K30,
 -- overlay toggles with presets, Office lights) so the OBS window can stay buried.
 -- One tile per main-canvas scene (no "Part ·", no vertical "V "), in OBS's own order. Color =
@@ -7,14 +7,17 @@
 -- JSON: solid = camera, outlined = everything else. The filled tile is on air.
 -- Click a tile -> SetCurrentProgramScene over obs-websocket. The window never takes keyboard
 -- focus, so clicking it mid-stream leaves the terminal alone. Shown while OBS runs; a normal
--- window (it doesn't float over others): drag it by the title bar, resize from any edge, the
--- spot is remembered.
+-- window (it doesn't float over others). It docks itself every time it shows and when the screens
+-- change. Windows it would cover are moved up, and go back when OBS quits; snaps, bin/show and
+-- bin/dell-mcp keep clear of it through M.inset. Drag it off the bottom and that room is free again.
 -- Console: scenedeck.show() / scenedeck.hide()
 local M = {}
 local OBS_DIR = os.getenv("HOME") .. "/Library/Application Support/obs-studio/"
 local WSCFG = OBS_DIR .. "plugin_config/obs-websocket/config.json"
 local SCENES = OBS_DIR .. "basic/scenes/EJ_Live_2026.json"
-local KEY = "scenedeck.frame"
+local DOCK_H, CLIP_W = 172, 200   -- the strip's height, and the CLIP button's share of its width
+-- the same apps bin/dell-mcp never moves
+local HANDS_OFF = { ["OBS"] = true, ["OBS Studio"] = true, ["1Password"] = true, ["Deskflow"] = true, ["Hammerspoon"] = true }
 local CW, CH = 1920, 1080
 local view, ws, retry
 local names, live   -- names = OBS's scene list once the websocket answers; until then the JSON's
@@ -172,6 +175,16 @@ M.HTML = [[
   .cap{display:flex;align-items:baseline;gap:.5em;line-height:1.1;white-space:nowrap;font-size:min(9cqw,13cqh);}
   .sub{font-weight:700;overflow:hidden;text-overflow:ellipsis;flex:1;}
   .lane,.key{font-size:.7em;letter-spacing:.12em;text-transform:uppercase;opacity:.6;}
+  /* the docked strip: diagram on the left, name on the right, one line of controls */
+  .slim .t{flex-direction:row;align-items:center;gap:9px;padding:6px 9px;container-type:normal;}
+  .slim svg{flex:none;width:64px;height:36px;}
+  .slim svg text{display:none;}
+  .slim .cap{display:grid;grid-template-columns:1fr auto;flex:1;min-width:0;gap:2px 6px;font-size:13px;}
+  .slim .sub{grid-area:2/1/3/3;}
+  .slim .lane,.slim .key{font-size:9px;}
+  .slim #ctl{flex-wrap:nowrap;justify-content:space-between;gap:12px;padding:5px 9px;font-size:10px;}
+  .slim .g{flex-wrap:nowrap;gap:4px;}
+  .slim .tip{display:none;}
 </style></head><body class="off"><div id="deck"></div><div id="ctl"></div>
 <script>
   const deck = document.getElementById("deck");
@@ -179,9 +192,13 @@ M.HTML = [[
   // pick the column count that makes the tiles biggest for this window shape
   function fit(){
     const n = deck.children.length;
+    const slim = innerHeight < 260;
+    document.body.classList.toggle("slim", slim);
+    let shape = 1.3;   // a tile's width over its height
+    if (slim) shape = 4;
     let best = 1, size = 0;
     for (let c = 1; c <= n; c++) {
-      const s = Math.min(deck.clientWidth / c, deck.clientHeight / Math.ceil(n / c) * 1.3);
+      const s = Math.min(deck.clientWidth / c, deck.clientHeight / Math.ceil(n / c) * shape);
       if (s > size) { size = s; best = c; }
     }
     deck.style.gridTemplateColumns = "repeat(" + best + ",1fr)";
@@ -245,6 +262,7 @@ M.HTML = [[
     for (const l of ["onair", "night", "restore", "spotlight"]) button(li, l, false, { light: l }, false);
     // a reminder, not a control
     const tip = group("CHAT");
+    tip.classList.add("tip");
     const how = document.createElement("b");
     how.textContent = "!goal … changes the title";
     tip.appendChild(how);
@@ -400,36 +418,97 @@ connect = function()
   end)
 end
 
-local function build()
-  local f = hs.settings.get(KEY)
-  local frame
-  if f then
-    frame = hs.geometry.rect(f.x, f.y, f.w, f.h)
-  else
-    local s = hs.screen.primaryScreen():frame()
-    frame = hs.geometry.rect(s.x + (s.w - 1500) / 2, s.y + s.h - 190, 1500, 180)
+local function dell()
+  for _, s in ipairs(hs.screen.allScreens()) do
+    if (s:name() or ""):find("DELL") then return s end
   end
+end
+
+-- the strip: the bottom of the Dell, or of the main screen when the Dell is away
+local function strip()
+  local f = (dell() or hs.screen.primaryScreen()):frame()
+  return hs.geometry.rect(f.x, f.y + f.h - DOCK_H, f.w, DOCK_H)
+end
+
+-- Usable area for window snaps: f minus the strip, while the deck is docked there.
+function M.inset(screen, f)
+  local s = dell()
+  if not (view and view:isVisible() and s and screen and screen:id() == s:id()) then return f end
+  local top = strip().y
+  if math.abs(view:frame().y - top) > 2 then return f end   -- dragged somewhere else
+  return hs.geometry.rect(f.x, f.y, f.w, top - f.y)
+end
+
+local pushed = {}   -- window id -> { from, to }: what makeRoom moved
+
+local function same(a, b)
+  return math.abs(a.x - b.x) <= 2 and math.abs(a.y - b.y) <= 2 and math.abs(a.w - b.w) <= 2 and math.abs(a.h - b.h) <= 2
+end
+
+-- A window reaching into the strip gets a shorter bottom; one that would lose too much height
+-- moves up whole instead.
+local function makeRoom()
+  local s = dell()
+  if not (s and view and view:isVisible()) then return end
+  local top = strip().y
+  for _, w in ipairs(hs.window.orderedWindows()) do
+    local ws, app, name = w:screen(), w:application(), ""
+    if app then name = app:name() or "" end
+    if ws and ws:id() == s:id() and w:isStandard() and not w:isFullScreen() and not HANDS_OFF[name] then
+      local f = w:frame()
+      if f.y + f.h > top + 1 then
+        local to = hs.geometry.rect(f.x, f.y, f.w, top - f.y)
+        if to.h < math.max(300, f.h * 0.6) then
+          to.y = math.max(s:frame().y, top - f.h)
+          to.h = math.min(f.h, top - to.y)
+        end
+        w:setFrame(to, 0)
+        pushed[w:id()] = { from = f, to = w:frame() }
+      end
+    end
+  end
+end
+
+-- a window nobody has moved since goes back to where it was
+local function giveBack()
+  for id, p in pairs(pushed) do
+    local w = hs.window.get(id)
+    if w and same(w:frame(), p.to) then w:setFrame(p.from, 0) end
+  end
+  pushed = {}
+end
+
+-- put the deck and the CLIP button side by side on the strip
+function M.dock()
+  local r = strip()
+  if view then view:frame(hs.geometry.rect(r.x, r.y, r.w - CLIP_W, r.h)) end
+  if type(_G.vclip) == "table" and _G.vclip.place then
+    _G.vclip.place(hs.geometry.rect(r.x + r.w - CLIP_W, r.y, CLIP_W, r.h))
+  end
+end
+
+local function build()
   local uc = hs.webview.usercontent.new("scenedeck")
   uc:setCallback(function(msg) onPage(msg.body) end)
-  view = hs.webview.new(frame, { developerExtrasEnabled = false }, uc)
+  view = hs.webview.new(strip(), { developerExtrasEnabled = false }, uc)
     :windowStyle({ "titled", "resizable", "nonactivating" })   -- a normal window, not always-on-top
     :windowTitle("SCENES")
     :deleteOnClose(false)
     :closeOnEscape(false)
     :html(M.HTML)
-  view:windowCallback(function(action, _, fr)
-    if action == "frameChange" and fr then hs.settings.set(KEY, { x = fr.x, y = fr.y, w = fr.w, h = fr.h }) end
-  end)
 end
 
 function M.show()
   if not view then build() end
   view:show()
+  M.dock()
+  M.roomTimer = hs.timer.doAfter(0.5, makeRoom)   -- never during a config load
   connect()
 end
 
 function M.hide()
   if view then view:hide() end
+  giveBack()
 end
 
 -- visible while OBS runs; no focus is taken on show
@@ -437,6 +516,9 @@ M.watcher = hs.application.watcher.new(function(name, ev)
   if name ~= "OBS" and name ~= "OBS Studio" then return end
   if ev == hs.application.watcher.launched then hs.timer.doAfter(3, M.show) end
   if ev == hs.application.watcher.terminated then M.hide() end
+end):start()
+M.screens = hs.screen.watcher.new(function()
+  M.screenTimer = hs.timer.doAfter(1, function() M.dock() makeRoom() end)
 end):start()
 if obsRunning() then M.show() end
 

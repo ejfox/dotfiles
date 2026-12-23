@@ -1,13 +1,10 @@
--- vclip.lua : big floating CLIP button for the vertical canvas backtrack: a big floating
--- button that can sit anywhere on either screen; when the window is focused, Enter
--- triggers it. Click it, or focus it and press Enter -> ~/.dotfiles/bin/vclip
--- (Aitum Vertical save_backtrack over obs-websocket). Floats above everything on every space,
--- drag it by its title bar to either screen; the spot is remembered. Shown while OBS runs.
+-- vclip.lua : CLIP button for the vertical canvas backtrack, docked at the right end of the scene
+-- strip (scenedeck.lua places it); when the window is focused, Enter triggers it. Click it, or focus it and press Enter -> ~/.dotfiles/bin/vclip
+-- (Aitum Vertical save_backtrack over obs-websocket). Shown while OBS runs.
 -- Console: vclip.show() / vclip.hide()
 local M = {}
 local VCLIP = os.getenv("HOME") .. "/.dotfiles/bin/vclip"
 local VCFG = os.getenv("HOME") .. "/Library/Application Support/obs-studio/plugin_config/vertical-canvas/config.json"
-local KEY = "vclip.frame"
 local view, busy = nil, false
 
 local function seconds()
@@ -28,7 +25,7 @@ local HTML = [[
   button:focus-visible{outline:none;box-shadow:inset 0 0 0 2px rgba(255,255,255,.35);}
   /* type scales with the window (it's resizable): whichever of width/height is tighter wins */
   .big{font-family:"Archivo Black",Impact,sans-serif;font-size:min(42vh,21vw);letter-spacing:.06em;line-height:1;}
-  .sub{font-size:min(8vh,4.4vw);letter-spacing:.28em;text-transform:uppercase;color:rgba(255,255,255,.5);
+  .sub{font-size:min(8vh,5.4vw);letter-spacing:.2em;text-transform:uppercase;color:rgba(255,255,255,.5);
     max-width:92%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:center;}
   body.busy .big{opacity:.4;}
   body.ok button{background:#fff;color:#000;} body.ok .sub{color:rgba(0,0,0,.6);}
@@ -81,14 +78,8 @@ local function run(wv)
 end
 
 local function build()
-  local f = hs.settings.get(KEY)
-  local frame
-  if f then
-    frame = hs.geometry.rect(f.x, f.y, f.w, f.h)
-  else
-    local s = (hs.screen.find("DELL") or hs.screen.primaryScreen()):frame()
-    frame = hs.geometry.rect(s.x + s.w - 300, s.y + s.h - 220, 260, 150)
-  end
+  local s = (hs.screen.find("DELL") or hs.screen.primaryScreen()):frame()
+  local frame = hs.geometry.rect(s.x + s.w - 200, s.y + s.h - 172, 200, 172)   -- scenedeck.dock() has the last word
   local uc = hs.webview.usercontent.new("vclip")
   uc:setCallback(function() run(view) end)
   view = hs.webview.new(frame, { developerExtrasEnabled = false }, uc)
@@ -99,15 +90,19 @@ local function build()
     :closeOnEscape(false)
     :html((HTML:gsub("__S__", tostring(seconds()))))
   view:windowCallback(function(action, _, fr)
-    if action == "frameChange" and fr then hs.settings.set(KEY, { x = fr.x, y = fr.y, w = fr.w, h = fr.h }) end
     if action == "focusChange" and view then view:evaluateJavaScript("setArmed(" .. tostring(fr == true) .. ")") end
   end)
+end
+
+function M.place(r)
+  if view then view:frame(r) end
 end
 
 function M.show()
   if not view then build() end
   view:html((HTML:gsub("__S__", tostring(seconds()))))   -- picks up a changed backtrack length
   view:show()
+  if type(_G.scenedeck) == "table" and _G.scenedeck.dock then _G.scenedeck.dock() end
 end
 
 function M.hide()

@@ -92,8 +92,10 @@ local function place()
   end
 end
 
--- Usable area for window snaps: the screen frame minus the strip, when it's up.
+-- Usable area for window snaps: the screen frame minus the strip, when it's up, and minus the
+-- OBS scene strip at the bottom (scenedeck.lua), when that is up.
 function M.inset(screen, f)
+  if type(_G.scenedeck) == "table" and _G.scenedeck.inset then f = _G.scenedeck.inset(screen, f) end
   if view and view:isVisible() and screen and (screen:name() or ""):find("DELL") then
     return hs.geometry.rect(f.x, f.y + HEIGHT, f.w, f.h - HEIGHT)
   end
