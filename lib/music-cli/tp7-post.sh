@@ -160,7 +160,26 @@ r2_put() {   # $1 local mp3, $2 key. wrangler's existing Cloudflare login; no ex
   local f="${1:A}"
   ( cd "$HOME/.local/share/music-cli" && wrangler r2 object put "ejfox-personal/$2" --file "$f" --content-type audio/mpeg --remote ) >/dev/null 2>>"$LOG"
 }
+# Two inputs = one 4-channel wav: 1+2 are the first input's L/R, 3+4 the second's. ffmpeg guesses "4.0"
+# surround and folds the second input to mono, so mix the pairs evenly. Kept outside ~/tp7 so the
+# archive doesn't upload it. Prints the path to use; other files pass straight through.
+MIXDIR="$HOME/Music/tp7-multitrack"
+both_mix() {   # $1 wav
+  [[ "$(ffprobe -v error -select_streams a:0 -show_entries stream=channels -of csv=p=0 "$1")" == 4 ]] || { print -r -- "$1"; return 0; }
+  local out="$MIXDIR/${1:t:r}-both.wav"
+  if [[ ! -s "$out" ]]; then
+    mkdir -p "$MIXDIR"
+    nice -n 19 ffmpeg -loglevel error -y -i "$1" -af 'pan=stereo|c0=0.5*c0+0.5*c2|c1=0.5*c1+0.5*c3' \
+      -c:a pcm_s24le -f wav "$out.partial" </dev/null 2>>"$LOG" && mv "$out.partial" "$out" || { rm -f "$out.partial"; return 1; }
+  fi
+  print -r -- "$out"
+}
 if [[ -x "$MUSIC" && -n "${before:-}" ]]; then
+  # every new two-input recording gets a mix to listen to, published or not
+  for base in ${(f)"$(tail -n +$((before+1)) "$MLEDGER" | cut -f1)"}; do
+    [[ -f "$TP7_ROOT/latest/recordings/$base" ]] || continue
+    both_mix "$TP7_ROOT/latest/recordings/$base" >/dev/null || log "MIX FAILED $base"
+  done
   PENDING="$HOME/.local/share/music-cli/publish-pending.txt"   # failed uploads, retried every run
   touch "$PLEDGER" "$PENDING"
   HELD="$HOME/.local/share/music-cli/publish-held.tsv"   # wav <TAB> words heard <TAB> when; never auto-retried
@@ -217,7 +236,7 @@ if [[ -x "$MUSIC" && -n "${before:-}" ]]; then
     url="https://r2.ejfox.com/$key"
     len=$(printf '%d:%02d' $((secs / 60)) $((secs % 60)))
     mp3="/tmp/tp7-publish-$$.mp3"
-    if ffmpeg -loglevel error -y -i "$wav" -codec:a libmp3lame -b:a 320k "$mp3" </dev/null && r2_put "$mp3" "$key"; then
+    if src=$(both_mix "$wav") && ffmpeg -loglevel error -y -i "$src" -codec:a libmp3lame -b:a 320k "$mp3" </dev/null && r2_put "$mp3" "$key"; then
       now=$(date '+%F %H:%M')
       printf '%s\t%s\t%s\n' "$base" "$key" "$now" >> "$PLEDGER"
       if [[ ! -f "$PUBLOG" ]]; then
