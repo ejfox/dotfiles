@@ -1,18 +1,49 @@
 #!/usr/bin/env bash
 # computah-check — one-shot health check of everything we run on the Windows PC.
 #   computah-check          ◆ ok / ◇ problem lines, exit 1 if anything is down
-# Covers: svc services (wrapper + process), web endpoints, kiosk windows, tiler, Tailscale,
-# studio + wall actually producing. Built for the 2026-10-03 reboot test; safe any time.
+# Covers: mode=always svc services (services.json registry), web endpoints, the netrunner kiosk,
+# tiler, Tailscale. Built for the 2026-10-03 reboot test; safe any time.
 # Remember: after a reboot nothing in EJ's session starts until he logs in (PIN, no autologon),
 # and some things are deliberately delayed (embed-server 60 s, studio 90 s, kiosks via
 # gui-keeper after a 3-min login grace) — give it ~6 min after login before trusting a ◇.
 set -uo pipefail
-PC=10.0.0.169
+PC=${COMPUTAH_CHECK_IP:-10.0.0.169}   # override only to test the unreachable path
 fail=0
 ok()  { printf '  ◆ %s\n' "$*"; }
 bad() { printf '  ◇ %s\n' "$*"; fail=1; }
 
-if ! nc -z -G 3 "$PC" 22 2>/dev/null; then echo "◇ PC unreachable on LAN ($PC)"; exit 1; fi
+# Unreachable: say WHY from what's off the box. The last power request from the Mac (computah
+# sleep/wake), the last thing the PC shipped to Loki, Tailscale last-seen. No sleep request = unknown,
+# never a guess (2026-12-04: a deliberate sleep read as a crash).
+why_dark() {
+  ssh -o ConnectTimeout=5 -o BatchMode=yes vps 'S=$(( $(date +%s) - 172800 )); for q in "{job=\"computah_mac\",app=\"power\"} != \"dry-run\"" "{host=\"computah\",job!=\"computah_mac\"}"; do curl -s -m 8 -G localhost:3100/loki/api/v1/query_range --data-urlencode "query=$q" --data-urlencode "start=${S}000000000" --data-urlencode limit=1 --data-urlencode direction=backward; echo; done' 2>/dev/null \
+  | /usr/bin/python3 -c '
+import sys, json, datetime
+rows = [json.loads(l) for l in sys.stdin if l.strip()]
+def last(i):
+    try:
+        v = max((x for s in rows[i]["data"]["result"] for x in s["values"]), key=lambda x: int(x[0]))
+        return datetime.datetime.fromtimestamp(int(v[0]) / 1e9), v[1]
+    except Exception:
+        return None, None
+pt, pl = last(0); lt, _ = last(1)
+if lt: print(f"  last log from the PC: {lt:%m-%d %H:%M}")
+if pt and pl:
+    try: p = json.loads(pl)
+    except Exception: p = {}
+    ev = p.get("event", "?").replace("_requested", "")
+    src = p.get("from", "?"); via = p.get("via", "?")
+    if ev == "sleep" and lt and abs((pt - lt).total_seconds()) <= 180:
+        print(f"  ◆ probably asleep: `computah sleep` at {pt:%m-%d %H:%M} from {src} ({via}), and its logs stopped within 3 min of that. Confirmed in logs\\power.jsonl on wake")
+    else:
+        print(f"  ◇ cause unknown: last power request was `computah {ev}` at {pt:%m-%d %H:%M}, earlier than the logs stop. Asleep, off or crashed; it writes logs\\power.jsonl on wake")
+elif lt:
+    print("  ◇ cause unknown: no `computah sleep` on record. Asleep, off or crashed; it writes logs\\power.jsonl on wake")
+' 2>/dev/null
+  tailscale status 2>/dev/null | awk '/ computah / && /offline/ {sub(/.*offline, /,""); print "  tailscale: " $0}'
+}
+
+if ! nc -z -G 3 "$PC" 22 2>/dev/null; then echo "◇ PC unreachable on LAN ($PC)"; why_dark; exit 1; fi
 
 echo "── PC session + services"
 out=$(pcps <<'EOF'
@@ -23,6 +54,7 @@ $reg = Get-Content C:\dev\computah\bin\services.json -Raw | ConvertFrom-Json
 $procs = Get-CimInstance Win32_Process
 foreach ($p in $reg.PSObject.Properties) {
   if ($p.Name -eq '_doc' -or -not $p.Value.restart) { continue }          # one-shots aren't long-running
+  if ($p.Value.mode -ne 'always') { continue }                             # on-demand/off (retired 2026-11-24) aren't expected up
   $m = @($procs | Where-Object { $_.CommandLine -and $_.CommandLine -match $p.Value.match -and $_.Name -ne 'powershell.exe' }).Count
   "SVC $($p.Name) $m"
 }
@@ -42,7 +74,7 @@ while read -r _ name n; do
   [ "${n:-0}" -gt 0 ] && ok "$name running" || bad "$name NOT running"
 done < <(grep '^SVC' <<<"$out")
 kiosks=$(awk '/^KIOSK/{print $2}' <<<"$out")
-for k in wall netrunner taste ops studio; do
+for k in netrunner; do                  # wall/taste/ops/studio kiosks retired 2026-11-24
   [[ ",$kiosks," == *",$k,"* ]] && ok "kiosk $k" || bad "kiosk $k missing (gui-keeper relaunches after 3 min login grace)"
 done
 [ "$(awk '/^TILER/{print $2}' <<<"$out")" -gt 0 ] && ok "komorebi tiler" || bad "komorebi not running"
@@ -52,20 +84,9 @@ grep -q '^TS .*100\.' <<<"$out" && ok "tailscale up" || bad "tailscale not up"
 
 echo "── endpoints"
 code() { curl -s -m 6 -o /dev/null -w '%{http_code}' "$1"; }
-[ "$(code http://$PC:7861/taste.html)" = 200 ] && ok "preview-server :7861 (wall/taste/ops/studio pages)" || bad "preview-server :7861 down"
-[ "$(code http://$PC:1234/sdapi/v1/sd-models)" = 200 ] && ok "sd-server :1234 (FLUX)" || bad "sd-server :1234 down"
+[ "$(code http://$PC:7861/)" != 000 ] && ok "preview-server :7861" || bad "preview-server :7861 down"
 [ "$(code http://$PC:8842/feed.json)" = 200 ] && ok "netrunner :8842" || bad "netrunner :8842 down"
-
-echo "── producing"
-sys=$(curl -s -m 5 "http://$PC:7861/taste/sys.json")
-age=$(/usr/local/bin/python3 -c 'import json,sys,datetime as d; t=json.loads(sys.argv[1])["ts"]; print(int((d.datetime.now()-d.datetime.fromisoformat(t)).total_seconds()))' "$sys" 2>/dev/null || echo 999)
-[ "$age" -lt 60 ] && ok "taste-telemetry fresh (${age}s)" || bad "taste-telemetry stale (${age}s)"
-now=$(curl -s -m 5 "http://$PC:7861/studio/now.json"); echo "  · studio: $(/usr/local/bin/python3 -c 'import json,sys; print(json.loads(sys.argv[1]).get("state","?"))' "$now" 2>/dev/null || echo '?')"
-last=$(curl -s -m 5 "http://$PC:7861/studio/latest.json" | /usr/local/bin/python3 -c 'import json,sys; print(json.load(sys.stdin)["finished"])' 2>/dev/null)
-echo "  · studio newest piece: ${last:-none}"
-cells=$(tail -60 /tmp/muse-loop.log 2>/dev/null | grep -c '^── #'); hic=$(tail -60 /tmp/muse-loop.log 2>/dev/null | grep -c 'render hiccup')
-echo "  · wall (Mac loop, recent window): ${cells} cells, ${hic} hiccups"
-launchctl list | grep -q 'com.ejfox.muse$' && ok "wall loop (Mac LaunchAgent) running" || bad "wall loop LaunchAgent not running"
+# sd-server is on-demand (`computah imagine` starts it); the FLUX wall, studio, taste and muse loop were retired 2026-11-24.
 
 [ $fail = 0 ] && echo "◆ all good" || echo "◇ problems above"
 exit $fail
