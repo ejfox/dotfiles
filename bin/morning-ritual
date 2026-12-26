@@ -378,6 +378,7 @@ WHY: [observation]
 ...continue through POMODORO_12...
 
 Rules:
+- $MOTD_PRIVATE_RULE
 - Mix quick wins (15-25min tasks) with deep work blocks
 - Include at least one task they are avoiding
 - Match task complexity to current energy state
@@ -449,7 +450,8 @@ main() {
     fi
 
     # Gather context
-    local context=$(gather_all_context)
+    source "$HOME/.dotfiles/lib/motd-private.sh" || return 1
+    local context=$(gather_all_context | strip_private)
 
     # Save context for debugging
     echo -e "$context" > "$CACHE_DIR/last_context.txt"

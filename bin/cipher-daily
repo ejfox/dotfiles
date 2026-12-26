@@ -144,6 +144,9 @@ GitHub:
 $gh_signal
 Mastodon: $mastodon_recent"
 
+source "$HOME/.dotfiles/lib/motd-private.sh" || exit 1
+context=$(strip_private <<<"$context")
+
 # Cache context blob so the .startup.sh mirror function can reuse it.
 # The mirror is ambient/observational; sharing context keeps it grounded.
 echo "$context" > "$CACHE_DIR/context.txt" 2>/dev/null
@@ -154,6 +157,7 @@ Based on today's context, give 3 focus priorities. Rules:
 - 6-10 words each, no corporate speak
 - Dry observations welcome ('Ship it or delete it')
 - Be specific to the actual tasks, not generic
+- $MOTD_PRIVATE_RULE
 - No 'optimize' 'leverage' 'maximize' bullshit
 - PLAIN TEXT ONLY. No markdown, no asterisks, no bold, no backticks, no headers. This is rendered in a terminal MOTD.
 

@@ -265,6 +265,9 @@ make_oracle() {
   local focus=$(safe_read "$CACHE_DIR/tasks" | sed 's/^ *//' | head -3)
   local sched=$(safe_read "$CACHE_DIR/calendar" | sed 's/^ *//')
 
+  source "$HOME/.dotfiles/lib/motd-private.sh" || return 0
+  focus=$(strip_private <<<"$focus")
+  sched=$(strip_private <<<"$sched")
   local prompt="You write the message of the day in a hacker-journalist's terminal: a tiny poem he sees every time he opens a shell. Weave his actual life into it. It should feel organic and natural, never clinical, never a to-do list.
 
 NOW: $(date '+%A %B %-d, %-I:%M %p'), moon $moon, hexagram $hex $hex_name ($hex_wisdom)
@@ -273,12 +276,13 @@ $focus
 STILL ON TODAY'S CALENDAR:
 $sched
 HIS DAY (tasks, carry-overs, recent notes, what shipped, his Mastodon posts):
-$(safe_read "$ctx_file")
+$(safe_read "$ctx_file" | strip_private)
 
 Write 2-4 short lines of poetry. Rules:
 - Concrete beats mystical: name real things from above (a repo, a commit, a task, a note title, a phrase from his posts, the hour, the moon). At least two specifics.
 - The hexagram and moon are seasoning, not the subject.
 - Tasks are still undone: never describe one as finished. Only the SHIPPED list happened.
+- $MOTD_PRIVATE_RULE
 - No advice, no imperatives, no pep talk, no moralizing, no rhyming couplets.
 - Plain text only: no markdown, no quotation marks, no title. One poem line per output line."
 
@@ -338,7 +342,8 @@ make_mirror() {
   local claude_bin=$(command -v claude || echo "$HOME/.claude/local/claude")
   [ -x "$claude_bin" ] || return 0
 
-  local rich_context=$(safe_read "$cipher_context_file")
+  source "$HOME/.dotfiles/lib/motd-private.sh" || return 0
+  local rich_context=$(safe_read "$cipher_context_file" | strip_private)
   local prompt="You are CIPHER, the ambient voice in this terminal. Think Spider Jerusalem with a Unix shell: gonzo, observant, allergic to bullshit, weirdly affectionate toward the human at the keyboard.
 
 The user is a hacker-journalist. Below is a snapshot of his digital life right now. Surface ONE specific weird true observation. 8-12 words. Plain text only (no markdown, no asterisks, no backticks).
@@ -346,6 +351,8 @@ The user is a hacker-journalist. Below is a snapshot of his digital life right n
 The good ones notice something OTHERS would miss — a contradiction, a small pattern, a juxtaposition between two unrelated signals. Specific beats clever. No fortune cookies. No moralizing. No advice. No invented trends.
 
 $rich_context
+
+$MOTD_PRIVATE_RULE
 
 ONE line. Land it."
 
