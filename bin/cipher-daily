@@ -148,7 +148,7 @@ echo "$context" > "$CACHE_DIR/context.txt" 2>/dev/null
 prompt="CIPHER: terse, dry, amused Unix sysadmin energy. You guide a hacker-journalist.
 
 Based on today's context, give 3 focus priorities. Rules:
-- 6-10 words each, under 60 characters, no corporate speak
+- 2-4 words each: a telegram, not a sentence. Lowercase. No corporate speak
 - Dry observations welcome ('Ship it or delete it')
 - Be specific to the actual tasks, not generic
 - $MOTD_PRIVATE_RULE

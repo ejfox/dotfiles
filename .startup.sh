@@ -151,11 +151,32 @@ fetch_stats() {
   local mt rt stats
   # TODO: ejfox.com/api/monkeytype returns {"typingStats":null} — upstream broken (May 2026)
   mt=$(timeout 2 curl -fsSL https://ejfox.com/api/monkeytype 2>/dev/null | jq -r '.typingStats.bestWPM // empty' 2>/dev/null)
-  rt=$(timeout 2 curl -fsSL https://ejfox.com/api/rescuetime 2>/dev/null | jq -r '.week.categories[]? | select(.productivity == 2) | .time.hoursDecimal' 2>/dev/null | awk '{s+=$1; n++} END {if (n) printf "%.1fh", s}')
+  rt=$(timeout 2 curl -fsSL https://ejfox.com/api/rescuetime 2>/dev/null | jq -r '.week.summary.productive | "\(.time.hoursDecimal | round)h"' 2>/dev/null | grep '^[0-9]')
 
   [ -n "$mt" ] && mt=$(printf '%.0f' "$mt")
-  stats="${rt:+$rt productive}${mt:+${rt:+, }best $mt wpm}"
+  stats="${rt:+$rt productive   }${mt:+$mt wpm}"
   [ -n "$stats" ] && atomic_write "$CACHE_DIR/stats" "$stats"
+}
+
+# My commits per day for 14 days, all local repos: one bar a day, then today's count.
+# Local git, because ejfox.com/api/github stops at 15 commits per repo.
+fetch_commits() {
+  cache_ok "$CACHE_DIR/commits" $TTL_STATS && return 0
+  local g line
+  line=$(for g in "$HOME"/code/*/.git "$HOME/.dotfiles/.git"; do
+    [ -d "$g" ] && git --git-dir="$g" log --branches --since="14 days ago" --author='ejfox\|EJ Fox' \
+      --invert-grep --grep='^live-snapshot' --date=format:%Y-%m-%d --format=%cd
+  done | awk -v days="$(for i in 13 12 11 10 9 8 7 6 5 4 3 2 1 0; do /bin/date -v-${i}d +%F; done | tr '\n' ' ')" '
+    { n[$1]++ }
+    END { split("▁ ▂ ▃ ▄ ▅ ▆ ▇ █", bar, " "); c = split(days, d, " ")
+          for (i = 1; i <= c; i++) if (n[d[i]] > max) max = n[d[i]]
+          if (!max) exit
+          for (i = 1; i <= c; i++) {
+            if (n[d[i]]) printf "%s", bar[1 + int(7 * n[d[i]] / max + 0.5)]
+            else printf "·"
+          }
+          printf " %d\n", n[d[c]] }')
+  [ -n "$line" ] && atomic_write "$CACHE_DIR/commits" "$line"
 }
 
 fetch_tasks() {
@@ -225,6 +246,7 @@ fetch_mirror_data() {
 # Launch all fetchers in parallel
 if [ -z "$PANE" ]; then
   fetch_stats &
+  [ -n "$PRECACHE" ] && fetch_commits &   # ~5s of git: background job only
   fetch_tasks &
   fetch_calendar &
   fetch_mirror_data &
@@ -232,7 +254,7 @@ fi
 
 # Bounded wait: poll children until done or 5s deadline, then kill stragglers.
 # (Plain `timeout 5 wait` is a no-op — `wait` runs in a child shell with no jobs.)
-deadline=$(($(date +%s) + 5))
+deadline=$(($(date +%s) + ${PRECACHE:+2}5))   # 25s in the background job
 while [ -n "$(jobs -rp)" ]; do
   [ "$(date +%s)" -ge "$deadline" ] && {
     kill $(jobs -rp) 2>/dev/null
@@ -250,16 +272,19 @@ wait 2>/dev/null || true
 show_day() {
   local now=$(date +%H:%M)
   cache_ok "$CACHE_DIR/tasks" 90 && sed 's/^ *//; s/ *$//' "$CACHE_DIR/tasks" | row "" focus
-  # "13:30 - 14:30 Lunch" -> "13:30    Lunch"; finished events drop off.
+  # One line: ● happening now, 13:30 coming up, ○ all day. Finished events drop off.
   cache_ok "$CACHE_DIR/calendar" 90 && sed 's/^ *//' "$CACHE_DIR/calendar" | awk -v now="$now" '
     /^[0-9]+:[0-9]+ - / { start = $1; end = $3; if (end > start && end <= now) next
                           sub(/^[^ ]+ - [^ ]+ +/, "")
-                          if (start <= now && now < end) $0 = $0 ", now"
-                          printf "%-7s  %s\n", start, $0; next }
-    { sub(/^all day +/, ""); allday = allday "all day  " $0 "\n" }
-    END { printf "%s", allday }' | row "" today
+                          if (start <= now) start = "●"
+                          timed = timed start " " $0 "   "; next }
+    { sub(/^all day +/, ""); allday = allday "○ " $0 "   " }
+    END { if (timed allday != "") print timed allday }' | row "" today
   echo ""
-  cache_ok "$CACHE_DIR/stats" 90 && row "" week "$DIM" < "$CACHE_DIR/stats"
+  local stats="" commits=""
+  cache_ok "$CACHE_DIR/stats" 90 && stats=$(safe_read "$CACHE_DIR/stats")
+  cache_ok "$CACHE_DIR/commits" 90 && commits="$(safe_read "$CACHE_DIR/commits") commits today"
+  [ -n "$stats$commits" ] && echo "$commits${commits:+   }$stats" | row "" week "$DIM"
 }
 
 ################################################################################
@@ -431,7 +456,7 @@ fi
 
 # Display if available
 if [ -z "$PRECACHE" ] && [ -s "$cipher_file" ] && [ "$(safe_read "$cipher_date")" = "$today" ]; then
-  sed -E 's/^[0-9]+[.)] *//' "$cipher_file" | row "" cipher "$DIM"
+  sed -E 's/^[0-9]+[.)] *//; s/\.$//' "$cipher_file" | awk '{ printf "%s%s", sep, $0; sep = ", " } END { print "" }' | row "" cipher "$DIM"
 fi
 
 # Precache mode stops here: everything below is for a human at a terminal.
