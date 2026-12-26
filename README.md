@@ -634,7 +634,7 @@ About 130 scripts on PATH, plus 30 scene scripts in `bin/pixel-scenes/`. Run any
 | `tmux-reading-mode` / `tmux-focus-color` | Center the active pane (prefix+Z) / status color by time in the window |
 | `nvp` | Launch the experimental `nvim-pack` config |
 | `obs` | Obsidian CLI wrapper (not OBS) |
-| `pub` / `send-to-canvas` | Publishing / send to Canvas |
+| `pub` / `send-to-canvas` | Publishing / leave a session's pictures on the private tldraw board |
 | `connectology-push` | Create a Connectology network from a d3-style JSON graph |
 | `music` | Music helper (TP-7 pipeline) |
 | `cheatsheets` | Cheatsheet panel + standalone sheets |
