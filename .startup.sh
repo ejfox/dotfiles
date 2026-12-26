@@ -432,7 +432,7 @@ fi
 # TIP
 ################################################################################
 [ -f "$HOME/.dotfiles/docs/tips.txt" ] && {
-  TIP=$(shuf -n 1 "$HOME/.dotfiles/docs/tips.txt" 2>/dev/null)
+  TIP=$(sort -R "$HOME/.dotfiles/docs/tips.txt" 2>/dev/null | head -1)
   [ -n "$TIP" ] && echo -e "\033[38;5;240m TIP: $TIP\033[0m" && echo ""
 }
 

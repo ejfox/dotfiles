@@ -175,7 +175,7 @@ case "$cmd" in
           find "$SCENES_DIR" -maxdepth 1 -type f -perm -u+x ! -name '.*'
           [ -f "$SCENES_DIR/.favorites" ] && grep -Ev '^#|^[[:space:]]*$' "$SCENES_DIR/.favorites" \
             | while IFS= read -r f; do [ -f "$SCENES_DIR/$f" ] && [ -x "$SCENES_DIR/$f" ] && echo "$SCENES_DIR/$f"; done
-        } | shuf -n 1 )
+        } | awk -v seed="$RANDOM" 'BEGIN { srand(seed) } rand() * NR < 1 { pick = $0 } END { print pick }' )
       fi
       [ -n "$scene" ] || exit 0
       "$scene"; rc=$?

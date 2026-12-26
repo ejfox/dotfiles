@@ -11,6 +11,12 @@ function '??' {
 #   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
 # fi
 
+# Random tip from tips.txt, in plain zsh (macOS has no shuf)
+function tip {
+  local tips=("${(@f)$(<~/.dotfiles/docs/tips.txt)}")
+  print -r -- "${tips[RANDOM % $#tips + 1]}"
+}
+
 # Startup script (execute as subprocess to avoid job control noise)
 # Outside tmux: full MOTD (~0.6s warm, already ends with a random tip).
 # Inside tmux or Rex: skip the heavy banner (splits/panes shouldn't pay ~300ms), but
@@ -19,8 +25,7 @@ function '??' {
 if [ -z "$TMUX" ] && [ -z "$REX_BLOCK" ]; then
   [ -f ~/.startup.sh ] && ~/.startup.sh
 else
-  [ -f ~/.dotfiles/docs/tips.txt ] && \
-    print -r -- "$(printf '\033[38;5;240m TIP: %s\033[0m' "$(shuf -n 1 ~/.dotfiles/docs/tips.txt)")"
+  [ -f ~/.dotfiles/docs/tips.txt ] && { printf '\033[38;5;240m TIP: '; tip; printf '\033[0m' }
 fi
 
 # OLD caching mechanism (backup reference):
@@ -411,9 +416,6 @@ alias deactivate='echo "💡 No deactivation needed with uv!"'
 # fuck it, zoxide is cd now
 alias cd='z'
 alias stream-motd='rm -rf /tmp/startup_cache/* && ~/.startup.sh'
-
-# Random tip from tips.txt (video game loading screen style)
-alias tip='shuf -n 1 ~/.dotfiles/docs/tips.txt'
 
 # Nvim fuzzy finder aliases
 alias v='nvim'
