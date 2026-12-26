@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+"""Sends this Mac's half of the tools.ejfox.com index to the VPS: projects and local tools.
+
+Projects describe themselves: frontmatter in the agent vault's projects/ notes, plus GitHub repos.
+A local tool describes itself with a tool.json in its own folder:
+    {"name": "...", "what": "...", "url": "http://localhost:8787/", "start": "make serve"}
+Notes with `private: true` in their frontmatter are never sent. Runs nightly from the memory sync.
+"""
+import glob, json, os, re, subprocess, sys, time
+
+HOME = os.path.expanduser("~")
+VAULT = f"{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/agent-vault/projects"
+FOLDERS = ["code", "lab", "Movies/lab", "house", ".dotfiles"]
+# Topics kept in private memory notes stay on this Mac; only their filenames are read.
+PRIVATE = [os.path.basename(p)[:-3].lower() for p in glob.glob(f"{HOME}/.claude/projects/-Users-ejfox/memory/*.md") if not p.endswith("MEMORY.md")]
+os.environ["PATH"] = f"/usr/local/bin:/opt/homebrew/bin:{HOME}/.local/bin:" + os.environ.get("PATH", "/usr/bin:/bin")
+
+
+def private(item):
+    text = json.dumps(item).lower()
+    return any(word in text for word in PRIVATE)
+
+
+def notes():
+    for path in glob.glob(f"{VAULT}/*.md") + glob.glob(f"{VAULT}/*/README.md"):
+        with open(path, errors="ignore") as f:
+            text = f.read()
+        front = re.match(r"---\n(.*?)\n---\n(.*)", text, re.S)
+        if not front:
+            continue
+        meta = dict(re.findall(r"^(\w+): *(.+)$", front.group(1), re.M))
+        if meta.get("private", "").strip().lower() == "true":
+            continue
+        slug = os.path.relpath(path, VAULT)[:-3]
+        title = re.search(r"^# +(.+)$", front.group(2), re.M)
+        repo = os.path.basename(meta.get("repo", "").strip("\"' []").split(",")[0].rstrip("/"))
+        yield {"name": title.group(1).lstrip("◆ ") if title else slug, "note": slug, "status": meta.get("status", ""),
+               "updated": (meta.get("modified") or meta.get("date", ""))[:10], "repo": repo}
+
+
+def repos():
+    out = subprocess.run(["gh", "repo", "list", "--limit", "1000", "--no-archived", "--json", "name,description,isPrivate,pushedAt,url"],
+                         capture_output=True, text=True, timeout=90)
+    if out.returncode:
+        sys.exit("index-push: gh failed, nothing sent: " + out.stderr.strip()[:200])
+    return {r["name"]: r for r in json.loads(out.stdout)}
+
+
+def tools():
+    for folder in FOLDERS:
+        for path in sorted(glob.glob(f"{HOME}/{folder}/*/tool.json") + glob.glob(f"{HOME}/{folder}/tool.json")):
+            with open(path) as f:
+                found = json.load(f)
+            if isinstance(found, dict):
+                found = [found]
+            for tool in found:
+                tool["folder"] = os.path.dirname(path).replace(HOME, "~")
+                yield tool
+
+
+def main():
+    github = repos()
+    projects = list(notes())
+    if len(projects) < 20:
+        sys.exit("index-push: fewer than 20 project notes, iCloud may not have synced; nothing sent")
+    used = set()
+    for p in projects:
+        r = github.get(p["repo"])
+        if r:
+            used.add(p["repo"])
+            p["url"], p["what"] = r["url"], r["description"] or ""
+            p["updated"] = max(p["updated"], r["pushedAt"][:10])
+    for name, r in github.items():
+        if name not in used:
+            projects.append({"name": name, "repo": name, "url": r["url"], "what": r["description"] or "", "status": "", "updated": r["pushedAt"][:10]})
+    projects.sort(key=lambda p: p["updated"], reverse=True)
+    projects = [p for p in projects if not private(p)]
+    data = json.dumps({"pushed": int(time.time()), "tools": [t for t in tools() if not private(t)], "projects": projects})
+    if "--dry-run" in sys.argv:
+        print(data)
+        return
+    subprocess.run(["ssh", "-o", "ConnectTimeout=15", "vps", "umask 077; cat > /data2/smallweb-db/www/mac.json.part && mv /data2/smallweb-db/www/mac.json.part /data2/smallweb-db/www/mac.json"],
+                   input=data, text=True, check=True, timeout=60)
+    print(f"index-push: {len(projects)} projects sent")
+
+
+main()
