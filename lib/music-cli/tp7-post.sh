@@ -127,9 +127,19 @@ if [[ -x "$MUSIC" ]]; then
       grep -q '^## In my own words' "$week" || print -- $'\n## In my own words (TP-7 memos)\n' >> "$week"
       print -- "$embed" >> "$week"
     fi
-    log "memos: ${n:t} -> week-notes/$wk.md"
-    jlog memos_ok week="$wk"
+    # read it back: macOS can refuse the vault to launchd, and this used to log success anyway (2026-12-24)
+    if grep -qF "$embed" "$week"; then
+      log "memos: ${n:t} -> week-notes/$wk.md"
+      jlog memos_ok week="$wk"
+    else
+      memo_fails=$(( ${memo_fails:-0} + 1 ))
+      log "memos: FAILED to embed ${n:t} in week-notes/$wk.md"
+      jlog memos_embed_fail week="$wk"
+    fi
   done
+  if (( ${memo_fails:-0} )); then
+    osascript -e "display notification \"$memo_fails memo(s) transcribed but not added to the week note. Tell Claude.\" with title \"TP-7 import\" sound name \"Basso\"" 2>/dev/null
+  fi
 else
   log "memos skipped: $MUSIC missing"
 fi
@@ -165,7 +175,9 @@ r2_put() {   # $1 local mp3, $2 key. wrangler's existing Cloudflare login; no ex
 # archive doesn't upload it. Prints the path to use; other files pass straight through.
 MIXDIR="$HOME/Music/tp7-multitrack"
 both_mix() {   # $1 wav
-  [[ "$(ffprobe -v error -select_streams a:0 -show_entries stream=channels -of csv=p=0 "$1")" == 4 ]] || { print -r -- "$1"; return 0; }
+  local ch=$(ffprobe -v error -select_streams a:0 -show_entries stream=channels -of csv=p=0 "$1" 2>>"$LOG")
+  [[ "$ch" == <1-> ]] || return 1   # can't tell how many inputs: fail, never upload a guess
+  [[ "$ch" == 4 ]] || { print -r -- "$1"; return 0; }
   local out="$MIXDIR/${1:t:r}-both.wav"
   if [[ ! -s "$out" ]]; then
     mkdir -p "$MIXDIR"
@@ -191,7 +203,6 @@ if [[ -x "$MUSIC" && -n "${before:-}" ]]; then
     # --- privacy layers (never leak private notes and voice memos) ---
     [[ -e "$TP7_ROOT/cli-memo/$base" ]] && continue                          # TP-7 memo folder: never
     awk -F'\t' -v b="$base" '$1==b && $2!="instrumental"{f=1} END{exit !f}' "$MLEDGER" && continue  # ever judged speech/noise
-    grep -rqF -- "${base%.wav}" "$VAULT/voicememos" 2>/dev/null && continue  # has a transcript note
     awk -F'\t' -v b="$base" '$1==b{f=1} END{exit !f}' "$HELD" && continue     # held for EJ: never auto-retry
     awk -F'\t' -v b="$base" '$1==b{f=1} END{exit !f}' "$PLEDGER" && continue  # already published
     [[ "$base" =~ '^([0-9]{4}-[0-9]{2}-[0-9]{2})_([0-9]{2})([0-9]{2})' ]] || continue
@@ -199,6 +210,16 @@ if [[ -x "$MUSIC" && -n "${before:-}" ]]; then
     secs=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$wav" 2>/dev/null)
     secs=${secs%.*}
     (( ${secs:-0} >= 30 )) || continue
+    grep -rqF -- "${base%.*}" "$VAULT/voicememos" 2>>"$LOG"
+    case $? in
+      0) continue ;;   # has a transcript note
+      1) ;;            # read every note, no match
+      *) log "PUBLISH DEFERRED $base: couldn't read voicememos/ to check it's private (will retry next plug-in)"
+         jlog publish_fail wav="$base" why="voicememos unreadable"
+         pnotify "NOT published: $base. Couldn't read your voice memos to check it's private; retrying next plug-in." "Basso"
+         grep -qxF "$base" "$PENDING" || print -- "$base" >> "$PENDING"
+         continue ;;
+    esac
     # last gate: the whole-file word count step 4 recorded (ledger column 4). Missing, unchecked,
     # or 5+ real words = held, not published. (Replaces a second whisper pass, 2026-10-31.)
     heard=$(awk -F'\t' -v b="$base" '$1==b{w=$4} END{print w}' "$MLEDGER")
