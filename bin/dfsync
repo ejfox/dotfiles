@@ -21,8 +21,8 @@ behind=$(git rev-list --count HEAD.."$up" 2>/dev/null || echo 0)
 dirty=$(git status --porcelain 2>/dev/null | grep -v 'lazy-lock.json' | grep -cv '^$' || true)
 
 msg=""
-[ "$ahead"  -gt 0 ] && msg="$msg ↑$ahead unpushed"
-[ "$behind" -gt 0 ] && msg="$msg ↓$behind unpulled"
-[ "$dirty"  -gt 0 ] && msg="$msg ●$dirty uncommitted"
-[ -n "$msg" ] && printf '\033[38;2;255;39;125mdotfiles\033[0m \033[2m%s\033[0m\n' "$msg" >&2
+[ "$ahead"  -gt 0 ] && msg="$msg  ↑$ahead unpushed"
+[ "$behind" -gt 0 ] && msg="$msg  ↓$behind unpulled"
+[ "$dirty"  -gt 0 ] && msg="$msg  ●$dirty uncommitted"
+[ -n "$msg" ] && printf '\033[38;2;255;39;125m\033[0m\033[4G\033[2mdots\033[0m\033[13G\033[2m%s\033[0m\n' "${msg#  }" >&2
 exit 0

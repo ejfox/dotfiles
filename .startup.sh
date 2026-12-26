@@ -102,27 +102,29 @@ cleanup_stale
 ################################################################################
 # HEADER
 ################################################################################
-# One grid: labels in a 10-column gutter, text in the column beside it.
-# One accent (vulpes base_bright) for labels; everything else is the terminal's own
+# One grid: icon, label, then text, in a 12-column gutter.
+# One accent (vulpes base_bright) for the icons; everything else is the terminal's own
 # foreground, plain or dim, so it reads in dark and light mode.
 PINK=$'\033[38;2;255;39;125m' DIM=$'\033[2m' BOLD=$'\033[1m' OFF=$'\033[0m'
-GUTTER=10
+GUTTER=12
 read -r _ COLS < <(stty size </dev/tty)
 WIDTH=$(( ${COLS:-80} < 78 ? ${COLS:-80} : 78 ))
 
-# row <label> [style]: prints stdin beside the label, wrapped to the column.
-# The label is placed by cursor column because the hexagram glyph's width varies.
+# row <icon> <label> [style]: prints stdin beside the label, wrapped to the column.
+# Placed by cursor column because icon widths vary between fonts.
 row() {
-  local label="$1" style="$2" line
+  local icon="$1" label="$2" style="$3" line
   LC_ALL=en_US.UTF-8 /usr/bin/fold -s -w $((WIDTH - GUTTER)) | while IFS= read -r line; do
-    printf '%s%s%s\033[%dG%s%s%s\n' "$PINK" "$label" "$OFF" $((GUTTER + 1)) "$style" "$line" "$OFF"
-    label=""
+    printf '%s%s%s\033[4G%s%s%s\033[%dG%s%s%s\n' "$PINK" "$icon" "$OFF" "$DIM" "$label" "$OFF" \
+      $((GUTTER + 1)) "$style" "$line" "$OFF"
+    icon="" label=""
   done
 }
 
 if [ -z "$PRECACHE" ]; then
   today_long=$(date '+%A, %B %-d')
-  printf '\n%s%s%s%*s\n' "$BOLD" "$today_long" "$OFF" $((WIDTH - ${#today_long})) "$(date '+%H:%M')"
+  printf '\n%s%s%s  %s%s%s\033[%dG%s%s%s\n' "$BOLD" "$today_long" "$OFF" \
+    "$PINK" "$(get_moon_icon)" "$OFF" $((WIDTH - 4)) "$DIM" "$(date '+%H:%M')" "$OFF"
   printf '%s%s%s\n\n' "$DIM" "$(printf '─%.0s' $(seq "$WIDTH"))" "$OFF"
 fi
 
@@ -247,14 +249,17 @@ wait 2>/dev/null || true
 # The day so far, printed under the poem.
 show_day() {
   local now=$(date +%H:%M)
-  cache_ok "$CACHE_DIR/tasks" 90 && sed 's/^ *//; s/ *$//' "$CACHE_DIR/tasks" | row focus
-  # "13:30 - 14:30 Lunch" -> "13:30  Lunch"; finished events drop off.
+  cache_ok "$CACHE_DIR/tasks" 90 && sed 's/^ *//; s/ *$//' "$CACHE_DIR/tasks" | row "" focus
+  # "13:30 - 14:30 Lunch" -> "13:30    Lunch"; finished events drop off.
   cache_ok "$CACHE_DIR/calendar" 90 && sed 's/^ *//' "$CACHE_DIR/calendar" | awk -v now="$now" '
     /^[0-9]+:[0-9]+ - / { start = $1; end = $3; if (end > start && end <= now) next
-                          sub(/^[^ ]+ - [^ ]+ +/, ""); print start "  " $0; next }
+                          sub(/^[^ ]+ - [^ ]+ +/, "")
+                          if (start <= now && now < end) $0 = $0 ", now"
+                          printf "%-7s  %s\n", start, $0; next }
     { sub(/^all day +/, ""); allday = allday "all day  " $0 "\n" }
-    END { printf "%s", allday }' | row today
-  cache_ok "$CACHE_DIR/stats" 90 && row week "$DIM" < "$CACHE_DIR/stats"
+    END { printf "%s", allday }' | row "" today
+  echo ""
+  cache_ok "$CACHE_DIR/stats" 90 && row "" week "$DIM" < "$CACHE_DIR/stats"
 }
 
 ################################################################################
@@ -405,7 +410,7 @@ surface_mirror() {
   [ $((RANDOM % chance)) -ne 0 ] && return 0
 
   cache_ok "$CACHE_DIR/mirror" 120 && {   # a few-hours-old observation still lands
-    row mirror "$DIM" < "$CACHE_DIR/mirror"
+    row "" mirror "$DIM" < "$CACHE_DIR/mirror"
   }
 }
 surface_mirror
@@ -426,7 +431,7 @@ fi
 
 # Display if available
 if [ -z "$PRECACHE" ] && [ -s "$cipher_file" ] && [ "$(safe_read "$cipher_date")" = "$today" ]; then
-  sed -E 's/^[0-9]+[.)] *//' "$cipher_file" | row cipher "$DIM"
+  sed -E 's/^[0-9]+[.)] *//' "$cipher_file" | row "" cipher "$DIM"
 fi
 
 # Precache mode stops here: everything below is for a human at a terminal.
@@ -458,7 +463,7 @@ fi
 # TIP
 ################################################################################
 [ -f "$HOME/.dotfiles/docs/tips.txt" ] && {
-  sort -R "$HOME/.dotfiles/docs/tips.txt" | head -1 | row tip "$DIM"
+  sort -R "$HOME/.dotfiles/docs/tips.txt" | head -1 | row "" tip "$DIM"
 }
 
 ################################################################################

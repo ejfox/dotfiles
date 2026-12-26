@@ -10,13 +10,13 @@
 
 # Moon phase icons (nerdfont)
 MOON_NEW="󰽤"
-MOON_WAXING_CRESCENT="󰽥"
-MOON_FIRST_QUARTER="󰽦"
-MOON_WAXING_GIBBOUS="󰽧"
-MOON_FULL="󰽨"
-MOON_WANING_GIBBOUS="󰽩"
-MOON_LAST_QUARTER="󰽪"
-MOON_WANING_CRESCENT="󰽫"
+MOON_WAXING_CRESCENT="󰽧"
+MOON_FIRST_QUARTER="󰽡"
+MOON_WAXING_GIBBOUS="󰽨"
+MOON_FULL="󰽢"
+MOON_WANING_GIBBOUS="󰽦"
+MOON_LAST_QUARTER="󰽣"
+MOON_WANING_CRESCENT="󰽥"
 
 # Alternative Unicode moons (more widely supported)
 MOON_PHASES_UNICODE=("🌑" "🌒" "🌓" "🌔" "🌕" "🌖" "🌗" "🌘")
@@ -24,11 +24,12 @@ MOON_PHASES_UNICODE=("🌑" "🌒" "🌓" "🌔" "🌕" "🌖" "🌗" "🌘")
 get_moon_phase() {
   # Calculate moon phase (0-7) based on synodic month
   # Known new moon: Jan 11, 2024 (reference point)
-  local ref_new_moon=1704931200  # Unix timestamp for Jan 11, 2024
+  local ref_new_moon=1704974220  # Jan 11, 2024 11:57 UTC
   local synodic_month=2551443    # ~29.53 days in seconds
   local now=$(date +%s)
   local days_since=$(( (now - ref_new_moon) % synodic_month ))
-  local phase=$(( days_since * 8 / synodic_month ))
+  # Round to the nearest phase, so "full" is centered on the full moon
+  local phase=$(( (days_since * 16 / synodic_month + 1) / 2 % 8 ))
   echo $phase
 }
 
