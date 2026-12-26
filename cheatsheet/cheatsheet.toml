@@ -605,6 +605,8 @@ open = false
 body = [
   { k = "C-a g", d = "lazygit popup", hl = true },
   { k = "C-a Z", d = "reading column (this window, 80ch)", hl = true },
+  { k = "C-a Tab", d = "flip to last window", hl = true },
+  { k = "C-a C-w", d = "find session" },
   { k = "C-a u / C-a O", d = "flip pixel scene / agent-fleet overview" },
   { k = "cmd; ding", d = "desk reacts to the exit code" },
   { o = "a background window that rings the bell glows *teal* + ◆ until you switch to it" },
@@ -896,6 +898,21 @@ body = [
 # ═══════════════════════════════════════════════════════════════════════
 # DESK — pixel canvas, RGB, Hue
 # ═══════════════════════════════════════════════════════════════════════
+
+[[section]]
+group = "desk"
+tone = "accent"
+title = "Window Mode & Layouts"
+open = true
+body = [
+  { k = "⌥⎵ t / b", d = "Dell top / bottom: ⅓ ⇄ ⅔", hl = true },
+  { k = "⌥⎵ s / ⇧S", d = "Rectangle Pro: stash right / toggle stashed", hl = true },
+  { k = "⌥⎵ 1-4", d = "layout: coding / music / record / comms", hl = true },
+  { k = "desk-layout <name>", d = "same layouts from the shell" },
+  { k = "⌥⎵ Tab", d = "throw screen (opt-in)" },
+  { k = "desk-try status / on / off / off-all", d = "opt-in desk moves: check / enable / disable" },
+  { o = "window mode misbehaving → *window-mode-doctor*" },
+]
 
 [[section]]
 group = "desk"

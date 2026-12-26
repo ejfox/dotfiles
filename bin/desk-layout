@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# desk-layout - arrange already-running apps into a desk layout (Hammerspoon deskLayout).
+# Same layouts as ⌥Space 1-4, but works even when desk-try winmode-layouts is off.
+# Never launches apps. Prints the result (also shown as a 1.5s on-screen alert).
+set -euo pipefail
+
+LAYOUTS=(
+  "coding|1  Safari iMac left, Ghostty iMac right (full if no Safari), Chrome Dell top, Obsidian Dell bottom 2/3, Things Dell top-right"
+  "music|2  Obsidian iMac left, Logic Pro iMac right, Things Dell top-right, MiniMeters Dell bottom third"
+  "record|3  Final Cut iMac full (else Safari left + Ghostty right), OBS Dell top third, Obsidian Dell bottom 2/3"
+  "comms|4  Ghostty iMac left, Mail iMac right, Chrome Dell top, Fantastical Dell bottom, Things Dell top-right"
+)
+
+list() {
+  local entry
+  for entry in "${LAYOUTS[@]}"; do
+    printf "  %-7s %s\n" "${entry%%|*}" "${entry#*|}"
+  done
+}
+
+want="${1:-list}"
+if [ "$want" = "list" ] || [ "$want" = "ls" ]; then
+  list
+  exit 0
+fi
+
+# Whitelist before interpolating into Lua
+for entry in "${LAYOUTS[@]}"; do
+  if [ "${entry%%|*}" = "$want" ]; then
+    /usr/local/bin/hs -t 10 -c "return deskLayout('$want')"
+    exit 0
+  fi
+done
+
+echo "unknown layout: $want" >&2
+list >&2
+exit 2

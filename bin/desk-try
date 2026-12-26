@@ -1,0 +1,110 @@
+#!/usr/bin/env bash
+# desk-try - toggle opt-in keyboard and window experiments via flag files.
+# Flag directory: ~/.config/desk-try/<name> (file present = ON, absent = OFF).
+set -euo pipefail
+
+DIR="${DESK_TRY_DIR:-$HOME/.config/desk-try}"
+
+EXPERIMENTS=(
+  "autoplace-homes-v2|Updated autoplace map (prune Discord, Fantastical -> Dell bottom, Things -> Dell TL/TR)"
+  "winmode-thirds|Window mode t/b cycles portrait thirds (1/3 <-> 2/3) on current screen"
+  "winmode-throw|Window mode Tab throws focused window to next display keeping proportions"
+  "winmode-stash|Window mode s stashes window to right edge (Rectangle Pro), Shift+s toggles stashed"
+  "winmode-layouts|Window mode 1-4 desk layouts: coding, music, record, comms (also: desk-layout)"
+  "ghostty-opt-left|Ghostty macos-option-as-alt = left (press Cmd+Shift+R in Ghostty after toggling)"
+)
+
+is_known() {
+  local want="$1"
+  local entry name
+  for entry in "${EXPERIMENTS[@]}"; do
+    name="${entry%%|*}"
+    if [ "$name" = "$want" ]; then
+      return 0
+    fi
+  done
+  return 1
+}
+
+show_status() {
+  local entry name desc state
+  for entry in "${EXPERIMENTS[@]}"; do
+    name="${entry%%|*}"
+    desc="${entry#*|}"
+    if [ -f "$DIR/$name" ]; then
+      state="ON "
+    else
+      state="off"
+    fi
+    printf "  [%s]  %-20s  %s\n" "$state" "$name" "$desc"
+  done
+}
+
+turn_on() {
+  local name="$1"
+  if ! is_known "$name"; then
+    echo "unknown experiment: $name" >&2
+    show_status >&2
+    exit 2
+  fi
+  mkdir -p "$DIR"
+  if [ "$name" = "ghostty-opt-left" ]; then
+    # Ghostty includes this file directly via config-file = ?~/.config/desk-try/ghostty-opt-left
+    printf "macos-option-as-alt = left\n" > "$DIR/$name"
+    echo "ON  $name  (press Cmd+Shift+R in Ghostty to reload)"
+  else
+    : > "$DIR/$name"
+    echo "ON  $name  (live immediately)"
+  fi
+}
+
+turn_off() {
+  local name="$1"
+  if ! is_known "$name"; then
+    echo "unknown experiment: $name" >&2
+    show_status >&2
+    exit 2
+  fi
+  rm -f "$DIR/$name"
+  if [ "$name" = "ghostty-opt-left" ]; then
+    echo "off $name  (press Cmd+Shift+R in Ghostty to reload)"
+  else
+    echo "off $name  (live immediately)"
+  fi
+}
+
+turn_off_all() {
+  local entry name
+  for entry in "${EXPERIMENTS[@]}"; do
+    name="${entry%%|*}"
+    rm -f "$DIR/$name"
+  done
+  echo "all experiments OFF (press Cmd+Shift+R in Ghostty if ghostty-opt-left was on)"
+}
+
+case "${1:-status}" in
+  status|list|ls)
+    show_status
+    ;;
+  on)
+    if [ $# -lt 2 ]; then
+      echo "usage: desk-try on <name>" >&2
+      exit 2
+    fi
+    turn_on "$2"
+    ;;
+  off)
+    if [ $# -lt 2 ]; then
+      echo "usage: desk-try off <name>" >&2
+      exit 2
+    fi
+    turn_off "$2"
+    ;;
+  off-all|reset)
+    turn_off_all
+    ;;
+  *)
+    echo "usage: desk-try [status|on <name>|off <name>|off-all]" >&2
+    exit 2
+    ;;
+esac

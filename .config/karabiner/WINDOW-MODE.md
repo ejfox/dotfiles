@@ -1,5 +1,7 @@
 # Window Mode — ⌥Space (Option+Space) → Rectangle Pro
 
+> **2026-11-28: EVERYTHING dead (double-Shift, window mode), the doctor all green → check macOS background permission FIRST.** At 10:10 the root daemons vanished; the logs said `core_service_daemon_client connect_failed: XPC connection invalidated` in a loop. Cause: `sfltool dumpbtm | grep -B2 'Karabiner-Core-Service-v3'` showed `Disposition: [enabled, disallowed …]`, meaning macOS had revoked "Allow in the Background". Fix (no reboot, no daemon restarts): System Settings → General → Login Items & Extensions → Allow in the Background → switch Karabiner-Elements on (open with `open -g "x-apple.systempreferences:com.apple.LoginItems-Settings.extension"`). The root Core-Service came back within seconds. The doctor can't see this.
+
 > **2026-10-16: the Ctrl+Space leader was REMOVED. Only ⌥Space arms window mode now.** On the Voyager, `.` holds Right Ctrl, so a rolled ". " sent Ctrl+Space, armed window mode, and the next h/j/k/l snapped a window. Don't add Ctrl back. Backup: `karabiner.json.pre-ctrlspace-removal-2026-10-16`. `window-mode-doctor` was updated to match.
 
 > ## ✅ RESOLVED 2026-06-29 — and the ENTIRE prior diagnosis was barking up the wrong tree
