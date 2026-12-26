@@ -18,11 +18,13 @@ function tip {
 }
 
 # Startup script (execute as subprocess to avoid job control noise)
-# Outside tmux: full MOTD (~0.6s warm, already ends with a random tip).
-# Inside tmux or Rex: skip the heavy banner (splits/panes shouldn't pay ~300ms), but
-# still print ONE instant (~5ms) random tip so every pane loads with a hint.
+# Every new terminal gets the MOTD. In Rex and tmux it draws from cache only and
+# never prompts (see PANE MODE in .startup.sh). Short splits get one tip, and
+# popups that run a command get nothing.
 # `stream-motd` alias still forces a fresh run anywhere.
-if [ -z "$TMUX" ] && [ -z "$REX_BLOCK" ]; then
+if [[ -n "$ZSH_EXECUTION_STRING" ]]; then
+  :
+elif [[ -z "$TMUX$REX_BLOCK" ]] || (( LINES >= 34 )); then
   [ -f ~/.startup.sh ] && ~/.startup.sh
 else
   [ -f ~/.dotfiles/docs/tips.txt ] && { printf '\033[38;5;240m TIP: '; tip; printf '\033[0m' }
@@ -415,7 +417,7 @@ alias deactivate='echo "💡 No deactivation needed with uv!"'
 
 # fuck it, zoxide is cd now
 alias cd='z'
-alias stream-motd='rm -rf /tmp/startup_cache/* && ~/.startup.sh'
+alias stream-motd='rm -rf /tmp/startup_cache/* && REX_BLOCK= TMUX= ~/.startup.sh'
 
 # Nvim fuzzy finder aliases
 alias v='nvim'

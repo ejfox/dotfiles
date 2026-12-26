@@ -18,6 +18,11 @@ exec 2>/dev/null  # Silence all stderr (remove for debugging)
 PRECACHE="${STARTUP_PRECACHE:-}"
 [ -n "$PRECACHE" ] && exec >/dev/null
 
+# PANE MODE (Rex or tmux): draw straight from the caches the precache job keeps
+# warm. No network, no waiting, no morning prompt, no pixel scene.
+PANE="${REX_BLOCK:-$TMUX}"
+[ -n "$PRECACHE" ] && PANE=""
+
 # Skip if zen mode active (the display, not the cache warming)
 [ -z "$PRECACHE" ] && [ -f "/tmp/.zen-mode-state" ] && exit 0
 
@@ -103,7 +108,7 @@ echo -e "\033[38;5;204m$(date '+%A, %B %d')\033[0m \033[2m•\033[0m \033[1m$(da
 ################################################################################
 # NETWORK CHECK (gates API calls)
 ################################################################################
-if cache_ok "$CACHE_DIR/network" $TTL_NETWORK; then
+if [ -n "$PANE" ] || cache_ok "$CACHE_DIR/network" $TTL_NETWORK; then
   ONLINE=$(safe_read "$CACHE_DIR/network")
 else
   timeout 1 curl -fsSL -o /dev/null https://1.1.1.1 2>/dev/null && ONLINE=0 || ONLINE=1
@@ -193,10 +198,12 @@ fetch_mirror_data() {
 }
 
 # Launch all fetchers in parallel
-fetch_stats &
-fetch_tasks &
-fetch_calendar &
-fetch_mirror_data &
+if [ -z "$PANE" ]; then
+  fetch_stats &
+  fetch_tasks &
+  fetch_calendar &
+  fetch_mirror_data &
+fi
 
 # Bounded wait: poll children until done or 5s deadline, then kill stragglers.
 # (Plain `timeout 5 wait` is a no-op — `wait` runs in a child shell with no jobs.)
@@ -224,7 +231,7 @@ wait 2>/dev/null || true
 SHOWN=0
 show_section() {
   local file="$1" title="$2"
-  [ -s "$file" ] || return 0
+  cache_ok "$file" 90 || return 0   # never show yesterday's day
   [ $SHOWN -eq 1 ] && echo ""
   echo -e "\033[38;5;204m$title\033[0m"
   safe_read "$file"
@@ -413,7 +420,7 @@ fi
 # other key = skip today; no answer in 8s = ask again at the next terminal.
 # Its UI goes to stderr, which this script silences, so point it at the tty.
 ritual_mark="/tmp/morning_ritual/last_run"
-if [ -t 0 ] && [ -t 1 ] && [ "$((10#$(date +%H)))" -lt 12 ] \
+if [ -z "$PANE" ] && [ -t 0 ] && [ -t 1 ] && [ "$((10#$(date +%H)))" -lt 12 ] \
     && [ "$(safe_read "$ritual_mark")" != "$today" ] && command -v morning-ritual >/dev/null; then
   printf '\033[38;5;131m◆ CIPHER morning ritual?\033[0m \033[2m[enter] go · [any key] not today · 8s\033[0m '
   if read -r -s -n 1 -t 8 key; then
@@ -446,7 +453,7 @@ pgrep -qf "appearance-watcher" || { appearance-watcher &>/dev/null & disown; }
 # PIXEL CANVAS — fire a fresh scene if the device is on the network.
 # Silent + non-blocking. Backgrounded so it never delays the shell.
 ################################################################################
-command -v pixel >/dev/null && {
+[ -z "$PANE" ] && command -v pixel >/dev/null && {
   ( PIXEL_VIA=shell pixel greeting &>/dev/null & disown )
 }
 
