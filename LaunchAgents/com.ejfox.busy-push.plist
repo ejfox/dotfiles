@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.ejfox.busy-push</string>
+    <key>ProgramArguments</key>
+    <!-- Started through timeout because that binary has the Calendar permission (see com.ejfox.motd-precache). -->
+    <array>
+        <string>/usr/local/bin/timeout</string>
+        <string>180</string>
+        <string>/Users/ejfox/.dotfiles/bin/busy-push</string>
+    </array>
+    <key>StartInterval</key>
+    <integer>600</integer>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>StandardOutPath</key>
+    <string>/tmp/busy-push.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/busy-push.log</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    </dict>
+</dict>
+</plist>

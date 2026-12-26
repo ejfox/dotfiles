@@ -1,0 +1,56 @@
+#!/usr/bin/env python3
+"""Tell the VPS when EJ is busy, so Artie never phones during a meeting (coachartie2 scripts/call-person.ts).
+
+Sends start and end times from every calendar on this Mac for the next two days. No titles, no names.
+All-day events don't count. If anything looks wrong it sends nothing: the list on the VPS goes stale,
+and Artie doesn't call on a stale list. Runs every 10 minutes from com.ejfox.busy-push.
+"""
+import datetime
+import json
+import re
+import subprocess
+import sys
+import time
+
+DEST = "/data2/apps/coachartie2/data/owner-busy.json"
+STAMP = "%b %d %Y %H:%M:%S"  # icalBuddy silently returns nothing for ISO dates
+LINE = re.compile(r"^- (\d{4}-\d\d-\d\d) at (\d\d:\d\d)(?: - (?:(\d{4}-\d\d-\d\d) at )?(\d\d:\d\d))?$")
+
+
+def ical(*args):
+    return subprocess.run(["/usr/local/bin/icalBuddy", *args], stdout=subprocess.PIPE, check=True, timeout=60).stdout.decode()
+
+
+def epoch(day, clock):
+    return int(datetime.datetime.fromisoformat(day + "T" + clock).timestamp())
+
+
+# Without calendar permission icalBuddy says nothing at all, which would look like a free day.
+if "type: CalDAV" not in ical("calendars"):
+    sys.exit("can't see the calendars, sending nothing")
+
+today = datetime.datetime.now().replace(hour=0, minute=0, second=0).astimezone()
+out = ical(
+    "-nc", "-nrd", "-ea", "-b", "- ", "-iep", "datetime", "-po", "datetime", "-df", "%Y-%m-%d", "-tf", "%H:%M",
+    "eventsFrom:" + today.strftime(STAMP + " %z"),
+    "to:" + (today + datetime.timedelta(days=3)).strftime(STAMP + " %z"),
+)
+busy = set()
+for line in out.splitlines():
+    if not line.strip():
+        continue
+    m = LINE.match(line)
+    if not m:
+        sys.exit("can't read this line, sending nothing: " + line)
+    start = epoch(m[1], m[2])
+    end = start
+    if m[4]:
+        end = epoch(m[3] or m[1], m[4])
+    busy.add((start, end))
+
+body = json.dumps({"at": int(time.time()), "busy": sorted(busy)})
+subprocess.run(
+    ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "vps", "cat > %s.part && mv %s.part %s" % (DEST, DEST, DEST)],
+    input=body.encode(), check=True, timeout=60)
+if sys.stdout.isatty():
+    print("sent %d busy times" % len(busy))
