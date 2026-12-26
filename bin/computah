@@ -2343,7 +2343,9 @@ for l in e.get("log",[])[-5:]: print(" ", l)' 2>/dev/null || echo "wall feed unr
     #   computah codex                  state: running job, queue, gate, idle since, recent done/failed
     #   computah codex add <prompt.md> [C:\\cwd]   queue a job (default cwd C:\dev\computah)
     #   computah codex log [slug]       tail the running job's log (or a finished one)
-    #   computah codex pause|resume     off switch (codex\codex-queue.off); a running job finishes
+    #   computah codex pause [hours]    off switch (codex\codex-queue.off); a running job finishes. Lifts itself
+    #                                   after 3 h or the hours given (PC task disk-heal)
+    #   computah codex resume           lift it now
     #   computah codex go               yes to "game open but idle, start codex?" (codex\game-ok)
     sub="${2:-ls}"
     q='C:\dev\computah\codex'
@@ -2374,7 +2376,11 @@ for l in e.get("log",[])[-5:]: print(" ", l)' 2>/dev/null || echo "wall feed unr
           rssh "powershell -NoProfile -Command \"Get-ChildItem $q\\running -Filter *.log | Select-Object -First 1 | Get-Content -Tail 40\"" | tr -d '\r'
         fi
         ;;
-      pause)  rssh "type nul > $q\\codex-queue.off" && echo "codex queue paused (a running job finishes)" ;;
+      pause)
+        h="${3:-3}"
+        case "$h" in ''|*[!0-9]*|0) echo "usage: computah codex pause [hours]" >&2; exit 1 ;; esac
+        rssh "(echo $h)> $q\\codex-queue.off" && echo "codex queue paused for $h h (a running job finishes)"
+        ;;
       resume) rssh "del $q\\codex-queue.off 2>nul" ; echo "codex queue resumed" ;;
       # Answer to the "game open but untouched" ask (codex-queue GameGate, 2026-12-05): jobs may start
       # while this game session lasts. Cleared automatically when the game closes.
