@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- When a drive is plugged in: if it is the Miyoo card, put ~/code/vulpes-devices/onionos/queue on it. EJ said yes 2026-12-26. -->
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.ejfox.miyoo-card</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/usr/bin/python3</string>
+    <string>/Users/ejfox/code/vulpes-devices/onionos/tools/sync_card.py</string>
+  </array>
+  <key>StartOnMount</key><true/>
+  <key>Nice</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/Users/ejfox/.local/state/miyoo-card.log</string>
+  <key>StandardErrorPath</key><string>/Users/ejfox/.local/state/miyoo-card.log</string>
+</dict>
+</plist>
