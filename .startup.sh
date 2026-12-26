@@ -102,8 +102,30 @@ cleanup_stale
 ################################################################################
 # HEADER
 ################################################################################
-echo ""
-echo -e "\033[38;5;204m$(date '+%A, %B %d')\033[0m \033[2m•\033[0m \033[1m$(date '+%I:%M %p')\033[0m"
+# One grid: labels in a 10-column gutter, text in the column beside it.
+# One accent (vulpes base_bright) for labels; everything else is the terminal's own
+# foreground, plain or dim, so it reads in dark and light mode.
+PINK=$'\033[38;2;255;39;125m' DIM=$'\033[2m' BOLD=$'\033[1m' OFF=$'\033[0m'
+GUTTER=10
+read -r _ COLS < <(stty size </dev/tty)
+WIDTH=$(( ${COLS:-80} < 78 ? ${COLS:-80} : 78 ))
+
+# row <label> [style]: prints stdin beside the label, wrapped to the column.
+# The label is placed by cursor column because the hexagram glyph's width varies.
+row() {
+  local label="$1" style="$2" line
+  LC_ALL=en_US.UTF-8 /usr/bin/fold -s -w $((WIDTH - GUTTER)) | while IFS= read -r line; do
+    printf '%s%s%s\033[%dG%s%s%s\n' "$PINK" "$label" "$OFF" $((GUTTER + 1)) "$style" "$line" "$OFF"
+    label=""
+  done
+}
+
+if [ -z "$PRECACHE" ]; then
+  today_long=$(date '+%A, %B %-d')
+  printf '\n%s%s%s%*s\n' "$BOLD" "$today_long" "$OFF" $((WIDTH - ${#today_long})) "$(date '+%H:%M')"
+  printf '%s%s%s\n\n' "$DIM" "$(printf '─%.0s' $(seq "$WIDTH"))" "$OFF"
+fi
+
 
 ################################################################################
 # NETWORK CHECK (gates API calls)
@@ -129,7 +151,8 @@ fetch_stats() {
   mt=$(timeout 2 curl -fsSL https://ejfox.com/api/monkeytype 2>/dev/null | jq -r '.typingStats.bestWPM // empty' 2>/dev/null)
   rt=$(timeout 2 curl -fsSL https://ejfox.com/api/rescuetime 2>/dev/null | jq -r '.week.categories[]? | select(.productivity == 2) | .time.hoursDecimal' 2>/dev/null | awk '{s+=$1; n++} END {if (n) printf "%.1fh", s}')
 
-  stats="${mt:+$mt WPM}${mt:+${rt:+ • }}${rt:+$rt productive}"
+  [ -n "$mt" ] && mt=$(printf '%.0f' "$mt")
+  stats="${rt:+$rt productive}${mt:+${rt:+, }best $mt wpm}"
   [ -n "$stats" ] && atomic_write "$CACHE_DIR/stats" "$stats"
 }
 
@@ -221,25 +244,18 @@ wait 2>/dev/null || true
 # DISPLAY
 ################################################################################
 
-# Stats
-[ -s "$CACHE_DIR/stats" ] && {
-  echo -e "\033[38;5;95m$(safe_read "$CACHE_DIR/stats")\033[0m"
-  echo ""
+# The day so far, printed under the poem.
+show_day() {
+  local now=$(date +%H:%M)
+  cache_ok "$CACHE_DIR/tasks" 90 && sed 's/^ *//; s/ *$//' "$CACHE_DIR/tasks" | row focus
+  # "13:30 - 14:30 Lunch" -> "13:30  Lunch"; finished events drop off.
+  cache_ok "$CACHE_DIR/calendar" 90 && sed 's/^ *//' "$CACHE_DIR/calendar" | awk -v now="$now" '
+    /^[0-9]+:[0-9]+ - / { start = $1; end = $3; if (end > start && end <= now) next
+                          sub(/^[^ ]+ - [^ ]+ +/, ""); print start "  " $0; next }
+    { sub(/^all day +/, ""); allday = allday "all day  " $0 "\n" }
+    END { printf "%s", allday }' | row today
+  cache_ok "$CACHE_DIR/stats" 90 && row week "$DIM" < "$CACHE_DIR/stats"
 }
-
-# Sections helper
-SHOWN=0
-show_section() {
-  local file="$1" title="$2"
-  cache_ok "$file" 90 || return 0   # never show yesterday's day
-  [ $SHOWN -eq 1 ] && echo ""
-  echo -e "\033[38;5;204m$title\033[0m"
-  safe_read "$file"
-  SHOWN=1
-}
-
-show_section "$CACHE_DIR/tasks" "FOCUS"
-show_section "$CACHE_DIR/calendar" "SCHEDULE"
 
 ################################################################################
 # ORACLE - 2-4 lines of poetry woven from real life (the 2024 video's MOTD)
@@ -270,7 +286,7 @@ make_oracle() {
   sched=$(strip_private <<<"$sched")
   local prompt="You write the message of the day in a hacker-journalist's terminal: a tiny poem he sees every time he opens a shell. Weave his actual life into it. It should feel organic and natural, never clinical, never a to-do list.
 
-NOW: $(date '+%A %B %-d, %-I:%M %p'), moon $moon, hexagram $hex $hex_name ($hex_wisdom)
+NOW: $(date '+%A %B %-d, %-I:%M %p'), moon $moon, theme of the day: $hex_name ($hex_wisdom)
 FOCUS RIGHT NOW:
 $focus
 STILL ON TODAY'S CALENDAR:
@@ -279,8 +295,11 @@ HIS DAY (tasks, carry-overs, recent notes, what shipped, his Mastodon posts):
 $(safe_read "$ctx_file" | strip_private)
 
 Write 2-4 short lines of poetry. Rules:
-- Concrete beats mystical: name real things from above (a repo, a commit, a task, a note title, a phrase from his posts, the hour, the moon). At least two specifics.
-- The hexagram and moon are seasoning, not the subject.
+- Concrete beats mystical: name real things from above (a repo, a commit, a task, a note title, a phrase from his posts, the light, the moon). At least two specifics.
+- Each line under 60 characters. Cut every word that is not working.
+- One image carried through, not a list of tasks with line breaks.
+- The theme and moon are seasoning, not the subject. No em dashes.
+- $MOTD_TRUE_RULE
 - Tasks are still undone: never describe one as finished. Only the SHIPPED list happened.
 - $MOTD_PRIVATE_RULE
 - No advice, no imperatives, no pep talk, no moralizing, no rhyming couplets.
@@ -293,7 +312,7 @@ Write 2-4 short lines of poetry. Rules:
   # 2+ lines or it isn't the poem (guards against a one-line refusal/error)
   [ "$(printf '%s\n' "$poem" | grep -c .)" -ge 2 ] || return 0
   atomic_write "$CACHE_DIR/oracle" "$poem"
-  atomic_write "$CACHE_DIR/oracle.head" "${hex:+$hex }ORACLE${moon:+  $moon}"
+  atomic_write "$CACHE_DIR/oracle.head" "${hex:-poem}"
 }
 
 surface_oracle() {
@@ -312,15 +331,11 @@ surface_oracle() {
   [ -n "$PRECACHE" ] && return 0
 
   cache_ok "$CACHE_DIR/oracle" 360 || return 0
-  [ $SHOWN -eq 1 ] && echo ""
-  echo -e "\033[38;5;204m$(safe_read "$CACHE_DIR/oracle.head")\033[0m"
-  while IFS= read -r line; do
-    [ -n "$line" ] && echo -e "\033[38;5;250m  $line\033[0m"
-  done < "$CACHE_DIR/oracle"
-  SHOWN=1
+  row "$(safe_read "$CACHE_DIR/oracle.head")" < "$CACHE_DIR/oracle"
+  echo ""
 }
 surface_oracle
-[ $SHOWN -eq 1 ] && echo ""
+[ -z "$PRECACHE" ] && show_day
 
 ################################################################################
 # MIRROR - Ambient observation (25% chance, always late night)
@@ -353,6 +368,8 @@ The good ones notice something OTHERS would miss — a contradiction, a small pa
 $rich_context
 
 $MOTD_PRIVATE_RULE
+
+$MOTD_TRUE_RULE
 
 ONE line. Land it."
 
@@ -388,8 +405,7 @@ surface_mirror() {
   [ $((RANDOM % chance)) -ne 0 ] && return 0
 
   cache_ok "$CACHE_DIR/mirror" 120 && {   # a few-hours-old observation still lands
-    echo -e "\033[38;5;95m(mirror) $(safe_read "$CACHE_DIR/mirror")\033[0m"
-    echo ""
+    row mirror "$DIM" < "$CACHE_DIR/mirror"
   }
 }
 surface_mirror
@@ -409,12 +425,8 @@ if [ "$(safe_read "$cipher_date")" != "$today" ] && command -v cipher-daily >/de
 fi
 
 # Display if available
-if [ -s "$cipher_file" ] && [ "$(safe_read "$cipher_date")" = "$today" ]; then
-  echo -e "\033[38;5;131m◆ CIPHER\033[0m"
-  while IFS= read -r line; do
-    [ -n "$line" ] && echo -e "\033[38;5;245m  $line\033[0m"
-  done < "$cipher_file"
-  echo ""
+if [ -z "$PRECACHE" ] && [ -s "$cipher_file" ] && [ "$(safe_read "$cipher_date")" = "$today" ]; then
+  sed -E 's/^[0-9]+[.)] *//' "$cipher_file" | row cipher "$DIM"
 fi
 
 # Precache mode stops here: everything below is for a human at a terminal.
@@ -429,7 +441,7 @@ fi
 ritual_mark="/tmp/morning_ritual/last_run"
 if [ -z "$PANE" ] && [ -t 0 ] && [ -t 1 ] && [ "$((10#$(date +%H)))" -lt 12 ] \
     && [ "$(safe_read "$ritual_mark")" != "$today" ] && command -v morning-ritual >/dev/null; then
-  printf '\033[38;5;131m◆ CIPHER morning ritual?\033[0m \033[2m[enter] go · [any key] not today · 8s\033[0m '
+  printf '\n\033[38;2;255;39;125mritual\033[0m    pick today\'\''s three? \033[2m[enter] go · [any key] not today · 8s\033[0m '
   if read -r -s -n 1 -t 8 key; then
     echo ""
     if [ -z "$key" ]; then
@@ -446,8 +458,7 @@ fi
 # TIP
 ################################################################################
 [ -f "$HOME/.dotfiles/docs/tips.txt" ] && {
-  TIP=$(sort -R "$HOME/.dotfiles/docs/tips.txt" 2>/dev/null | head -1)
-  [ -n "$TIP" ] && echo -e "\033[38;5;240m TIP: $TIP\033[0m" && echo ""
+  sort -R "$HOME/.dotfiles/docs/tips.txt" | head -1 | row tip "$DIM"
 }
 
 ################################################################################
@@ -463,5 +474,3 @@ pgrep -qf "appearance-watcher" || { appearance-watcher &>/dev/null & disown; }
 [ -z "$PANE" ] && command -v pixel >/dev/null && {
   ( PIXEL_VIA=shell pixel greeting &>/dev/null & disown )
 }
-
-echo ""

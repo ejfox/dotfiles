@@ -27,7 +27,7 @@ if [[ -n "$ZSH_EXECUTION_STRING" ]]; then
 elif [[ -z "$TMUX$REX_BLOCK" ]] || (( LINES >= 34 )); then
   [ -f ~/.startup.sh ] && ~/.startup.sh
 else
-  [ -f ~/.dotfiles/docs/tips.txt ] && { printf '\033[38;5;240m TIP: '; tip; printf '\033[0m' }
+  [ -f ~/.dotfiles/docs/tips.txt ] && print -r -- $'\e[38;2;255;39;125mtip\e[0m       \e[2m'"$(tip)"$'\e[0m'
 fi
 
 # OLD caching mechanism (backup reference):
