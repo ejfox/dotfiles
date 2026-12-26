@@ -37,18 +37,31 @@ MIN_REPLAYED, MIN_ACCURACY = 10, 0.80
 MIN_PRIOR = 5
 KEEP_WINDOW_DAYS, MIN_AUTOPLACES, MIN_KEEP = 14, 8, 0.70
 
+SLOT_TOL = 0.05
 NAMES = {(0, 0, .5, 1): "left", (.5, 0, .5, 1): "right", (0, 0, 1, .5): "top",
          (0, .5, 1, .5): "bottom", (0, 0, 1, 1): "full", (0, 0, .5, .5): "topLeft",
-         (.5, 0, .5, .5): "topRight", (0, .5, .5, .5): "bottomLeft", (.5, .5, .5, .5): "bottomRight"}
+         (.5, 0, .5, .5): "topRight", (0, .5, .5, .5): "bottomLeft", (.5, .5, .5, .5): "bottomRight",
+         (0, 0, 1, 1 / 3): "topThird", (0, 0, 1, 2 / 3): "topTwoThirds",
+         (0, 2 / 3, 1, 1 / 3): "bottomThird", (0, 1 / 3, 1, 2 / 3): "bottomTwoThirds"}
 PLACEABLE = set(NAMES.values())
 SCREEN_KEY = {"imac": "Retina", "dell": "DELL"}
 LABEL_SCREEN = {"imac": "iMac", "dell": "Dell"}
 
 
 def slot(w):
-    key = tuple(round(w[k], 2) for k in "xywh")
-    scr = "dell" if "DELL" in (w.get("screen") or "") else "imac"
-    return scr, NAMES.get(key, "stay")
+    x, y, ww, h = w["x"], w["y"], w["w"], w["h"]
+    if "DELL" in (w.get("screen") or ""):
+        scr = "dell"
+    else:
+        scr = "imac"
+    best = "stay"
+    best_dist = SLOT_TOL + 1.0
+    for (rx, ry, rw, rh), name in NAMES.items():
+        dist = max(abs(x - rx), abs(y - ry), abs(ww - rw), abs(h - rh))
+        if dist <= SLOT_TOL and dist < best_dist:
+            best = name
+            best_dist = dist
+    return scr, best
 
 
 def overlap(a, b):
@@ -89,7 +102,8 @@ def births(ev):
         for q in periodic:
             if q["t"] < d["t"] + dt.timedelta(seconds=60):
                 continue
-            if q["t"] > d["t"] + dt.timedelta(seconds=300):
+            # Periodic snapshots fire every 300s, so 60-420s avoids dropping births right before a tick
+            if q["t"] > d["t"] + dt.timedelta(seconds=420):
                 break
             match = [w for w in q["windows"] if w.get("id") == c["id"]]
             if match:
@@ -157,7 +171,7 @@ def learn(app_births):
     return result, stats
 
 
-def demote(ev, result, stats):
+def demote(ev, result, stats, prev_apps):
     since = ev[-1]["t"] - dt.timedelta(days=KEEP_WINDOW_DAYS)
     snaps = [d for d in ev if d["trigger"] == "snap" and d["t"] >= since]
 
@@ -182,23 +196,29 @@ def demote(ev, result, stats):
         stats.setdefault(app, {})["autoplace_kept"] = f"{k}/{n}"
         if n >= MIN_AUTOPLACES and k / n < MIN_KEEP and app not in result:
             result[app] = {"disabled": True, "why": f"you re-snapped it {n - k} of {n} times in {KEEP_WINDOW_DAYS} days"}
+    # Keep prior demotions sticky while disabled (0 new autoplaces should not re-enable a broken rule)
+    for app, rule in prev_apps.items():
+        if rule.get("disabled") and app not in result:
+            k, n = kept.get(app, (0, 0))
+            if n < MIN_AUTOPLACES:
+                result[app] = rule
 
 
 def main():
     ev = load()
     if not ev:
         sys.exit("no window logs")
+    try:
+        old = json.load(open(OUT)).get("apps", {})
+    except (OSError, ValueError):
+        old = {}
     result, stats = learn(births(ev))
-    demote(ev, result, stats)
+    demote(ev, result, stats, old)
     doc = {"generated": dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
            "apps": result, "stats": stats}
     if "--dry-run" in sys.argv:
         print(json.dumps(doc, indent=1))
         return
-    try:
-        old = json.load(open(OUT)).get("apps", {})
-    except (OSError, ValueError):
-        old = {}
     changes = []
     for app in sorted(set(old) | set(result)):
         a, b = old.get(app), result.get(app)
