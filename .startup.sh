@@ -308,40 +308,46 @@ make_oracle() {
     hex=$(get_daily_hexagram); hex_name=$(get_daily_hexagram_name)
     hex_wisdom=$(get_daily_hexagram_wisdom); moon=$(get_moon_name)
   fi
-  local focus=$(safe_read "$CACHE_DIR/tasks" | sed 's/^ *//' | head -3)
-  local sched=$(safe_read "$CACHE_DIR/calendar" | sed 's/^ *//')
-
   source "$HOME/.dotfiles/lib/motd-private.sh" || return 0
-  focus=$(strip_private <<<"$focus")
-  sched=$(strip_private <<<"$sched")
-  local prompt="You write the message of the day in a hacker-journalist's terminal: a tiny poem he sees every time he opens a shell. Weave his actual life into it. It should feel organic and natural, never clinical, never a to-do list.
 
-NOW: $(date '+%A %B %-d, %-I:%M %p'), moon $moon, theme of the day: $hex_name ($hex_wisdom)
-FOCUS RIGHT NOW:
-$focus
-STILL ON TODAY'S CALENDAR:
-$sched
-HIS DAY (tasks, carry-overs, recent notes, what shipped, his Mastodon posts):
-$(safe_read "$ctx_file" | strip_private)
+  # The poem gets what he made and what he said, never his tasks or calendar:
+  # fed a to-do list, it writes a to-do list (2026-12-26).
+  local ctx=$(strip_private < "$ctx_file")
+  local made=$(sed -n '/^Shipped/,/^GitHub:/p' <<<"$ctx" | sed '1d;$d' | grep -v 'live-snapshot')
+  local said=$(sed -n '/^Mastodon:/,$p' <<<"$ctx" | sed 's/^Mastodon: *//')
+  [ -n "$made$said" ] || return 0
+  local last=$(safe_read "$CIPHER_CACHE/last-poem.txt")
 
-Write 2-4 short lines of poetry. Rules:
-- Concrete beats mystical: name real things from above (a repo, a commit, a task, a note title, a phrase from his posts, the light, the moon). At least two specifics.
-- Each line under 60 characters. Cut every word that is not working.
-- One image carried through, not a list of tasks with line breaks.
-- The theme and moon are seasoning, not the subject. No em dashes.
-- $MOTD_TRUE_RULE
-- Tasks are still undone: never describe one as finished. Only the SHIPPED list happened.
+  local prompt="Write a tiny poem for the top of a terminal. The one reader is a hacker-journalist in the Hudson Valley who makes maps, tools and videos. He sees it every time he opens a shell, and it should make him stop for a second.
+
+$(date '+%A, %B %-d, %-I %p'). The moon is $moon. The day's I Ching theme: $hex_name.
+
+What he has been making:
+$made
+
+What he has been saying out loud:
+$said
+
+The last poem, so choose a different subject and image:
+${last:-none}
+
+Find the one thing in there that is secretly beautiful and write about that. A commit message is often already half a poem. Leave the rest out.
+
+- 3 or 4 short lines, each under 48 characters, all lowercase, almost no punctuation
+- plain words, real things, one image that turns at the end
+- let it breathe: no lists, no names of more than one project, no explaining, no advice
+- do not mention tasks, schedules, productivity or what is unfinished
 - $MOTD_PRIVATE_RULE
-- No advice, no imperatives, no pep talk, no moralizing, no rhyming couplets.
-- Plain text only: no markdown, no quotation marks, no title. One poem line per output line."
+- only the poem, no title, no quotation marks, no em dashes"
 
   local poem=$(cd /tmp && printf '%s' "$prompt" | \
-    timeout 60 "$claude_bin" -p --model claude-sonnet-5 --output-format text 2>/dev/null | \
+    timeout 60 "$claude_bin" -p --model claude-opus-5-6 --output-format text 2>/dev/null | \
     grep -v '^[[:space:]]*$' | sed 's/\*\*//g; s/`//g; s/^[[:space:]]*//; s/[[:space:]]*$//' | head -4)
 
   # 2+ lines or it isn't the poem (guards against a one-line refusal/error)
   [ "$(printf '%s\n' "$poem" | grep -c .)" -ge 2 ] || return 0
   atomic_write "$CACHE_DIR/oracle" "$poem"
+  atomic_write "$CIPHER_CACHE/last-poem.txt" "$poem"
   atomic_write "$CACHE_DIR/oracle.head" "${hex:-poem}"
 }
 
@@ -362,7 +368,7 @@ surface_oracle() {
 
   cache_ok "$CACHE_DIR/oracle" 360 || return 0
   row "$(safe_read "$CACHE_DIR/oracle.head")" < "$CACHE_DIR/oracle"
-  echo ""
+  printf '\n\n'
 }
 surface_oracle
 [ -z "$PRECACHE" ] && show_day
@@ -456,7 +462,7 @@ fi
 
 # Display if available
 if [ -z "$PRECACHE" ] && [ -s "$cipher_file" ] && [ "$(safe_read "$cipher_date")" = "$today" ]; then
-  sed -E 's/^[0-9]+[.)] *//; s/\.$//' "$cipher_file" | awk '{ printf "%s%s", sep, $0; sep = ", " } END { print "" }' | row "" cipher "$DIM"
+  sed -E 's/^[0-9]+[.)] *//; s/\.$//' "$cipher_file" | row "" cipher "$DIM"
 fi
 
 # Precache mode stops here: everything below is for a human at a terminal.
