@@ -9,6 +9,7 @@
   offhours computah on|off the opt-in PC treat (an invitation to play on the 4K)
   offhours lights on|off   opt-in: the room lights follow the pick
   offhours lights          print what the lights would do tonight, send nothing
+  offhours pixel on|off    opt-in: the pixel canvas shows tonight's pick until 23:00
 Failsafes: ⌃⌥⌘O ends it for the night; the cover never outlives 23:00; the phone's
 lights-out page (tailnet :4170) has a "screens back" button; from the laptop,
 `ssh imacpro ~/.dotfiles/bin/offhours off --hard`.
@@ -22,6 +23,8 @@ and falls back to the memo's default. Runs daily at 17:00 via com.ejfox.offhours
 import datetime as dt
 import glob
 import html
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
@@ -57,7 +60,8 @@ ROOMS = {
     'office': ('Office', 'OBS Neutral Bright'),  # the electronics bench needs real light
     'living room': ('Living room', 'Sundown'),
 }
-DESK_DIM = 15  # percent, for the Office when the pick is somewhere else
+FADE = 20  # minutes for the Office to fade warm and low when the pick is somewhere else
+OFFICE_LIGHTS = f'{HOME}/.dotfiles/bin/office-lights'
 ON_AIR = f'{HOME}/.cache/office-lights/before.json'  # office-lights has a camera look up
 
 FALLBACK = {
@@ -346,11 +350,21 @@ def lights_plan(p):
         return []  # he's on camera: leave every light alone
     plan = []
     if p.get('room') != 'office':
-        plan.append(('Office', 'dim', DESK_DIM))
+        plan.append(('Office', 'fade', FADE))
     if p.get('room') in ROOMS:
         room, scene = ROOMS[p['room']]
         plan.append((room, 'scene', scene))
     return plan
+
+
+def never_devices():
+    """The never list, from office-lights so there is one reader of it. Raises if it can't be read."""
+    loader = importlib.machinery.SourceFileLoader('office_lights', OFFICE_LIGHTS)
+    guard = importlib.util.module_from_spec(importlib.util.spec_from_loader('office_lights', loader))
+    loader.exec_module(guard)
+    if guard.NEVER_IDS is None:
+        raise RuntimeError('no never list')
+    return guard.never_devices()
 
 
 def set_lights(plan):
@@ -373,20 +387,22 @@ def set_lights(plan):
 
     rooms = {r['metadata']['name']: r for r in bridge('GET', 'room')}
     scenes = bridge('GET', 'scene')
+    never = never_devices()
     done = []
     for name, verb, value in plan:
+        if verb == 'fade':
+            done.append(sh([sys.executable, OFFICE_LIGHTS, 'winddown', str(value)]) or 'winddown: failed')
+            continue
         room = rooms.get(name)
         if not room:
             done.append(f'{name}: no such room')
             continue
-        if verb == 'dim':
-            # brightness only, never "on": lights that are off stay off
-            targets = [f"grouped_light/{s['rid']}" for s in room['services'] if s['rtype'] == 'grouped_light']
-            body = {'dimming': {'brightness': value}}
-        else:
-            targets = [f"scene/{s['id']}" for s in scenes
-                       if s['metadata']['name'] == value and s.get('group', {}).get('rid') == room['id']]
-            body = {'recall': {'action': 'active'}}
+        if any(c['rid'] in never for c in room['children']):
+            done.append(f'{name}: left alone')
+            continue
+        targets = [f"scene/{s['id']}" for s in scenes
+                   if s['metadata']['name'] == value and s.get('group', {}).get('rid') == room['id']]
+        body = {'recall': {'action': 'active'}}
         if not targets:
             done.append(f'{name} {verb} {value}: no match')
             continue
@@ -396,7 +412,7 @@ def set_lights(plan):
 
 
 def lights(p):
-    """Opt-in (`offhours lights on`): desk lights down, the pick's room to its scene. Once, when the cover goes up."""
+    """Opt-in (`offhours lights on`): desk lights fade warm, the pick's room to its scene. Once, when the cover goes up."""
     if not os.path.exists(f'{STATE}/lights-on'):
         return 'lights: off'
     plan = lights_plan(p)
@@ -404,8 +420,19 @@ def lights(p):
         return 'lights: skipped (on air)'
     try:
         return 'lights: ' + (', '.join(set_lights(plan)) or 'nothing matched')
-    except Exception as e:
+    except (Exception, SystemExit) as e:
         return f'lights: failed ({type(e).__name__})'
+
+
+def pixel():
+    """Opt-in (`offhours pixel on`): tonight's pick on the pixel canvas. The rotation keeps bringing it back."""
+    if not os.path.exists(f'{STATE}/pixel-on'):
+        return 'pixel: off'
+    try:
+        r = subprocess.run([f'{HOME}/.dotfiles/bin/pixel', 'tonight'], capture_output=True, timeout=60, stdin=subprocess.DEVNULL)
+        return f'pixel: exit {r.returncode}'
+    except Exception as e:
+        return f'pixel: failed ({type(e).__name__})'
 
 
 def show():
@@ -457,6 +484,8 @@ def main():
             plan = []
         for room, verb, value in plan:
             print(f'  tonight: {room} {verb} {value}')
+    elif cmd == 'pixel':
+        print('pixel ' + toggle('pixel', sys.argv[2:]))
     elif cmd == 'run':
         # launchd runs a missed 17:00 job when the Mac wakes; never cover the screens the next morning
         if os.environ.get('XPC_SERVICE_NAME') == LABEL and not 17 <= dt.datetime.now().hour < 23:
@@ -467,6 +496,7 @@ def main():
         open_behind()
         if show():
             print(lights(p))
+        print(pixel())
         print(computah_treat())
     else:
         print(__doc__)

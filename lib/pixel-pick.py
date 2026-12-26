@@ -157,6 +157,17 @@ def main():
     except Exception:
         pass
 
+    # offhours: once the 17:00 pick is in, it takes about every other slot until 23:00
+    try:
+        state = os.path.join(HOME, ".local/state/offhours")
+        with open(os.path.join(state, "tonight.json")) as f:
+            tonight = json.load(f)
+        if os.path.exists(os.path.join(state, "pixel-on")) and 17 <= hour < 23 \
+                and tonight.get("date") == time.strftime("%Y-%m-%d"):
+            boost("tonight", 200, "tonight's pick")
+    except Exception:
+        pass
+
     # emails sent today -> celebrate the grind (only while it's still today)
     try:
         with open(os.path.join(HOME, ".local/state/pixel/email.json")) as f:

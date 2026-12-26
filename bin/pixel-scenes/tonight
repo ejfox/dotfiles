@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""tonight: the evening's one thing. The offhours pick, big, with its first move only,
+and what got finished today underneath. Reads ~/.local/state/offhours/tonight.json.
+
+Shows 17:00-23:00 when `offhours pixel on` is set and the pick is today's; otherwise it skips.
+TONIGHT_PREVIEW=1 draws whatever pick is saved, any time."""
+import json, os, subprocess, sys, time
+
+sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+from pixelkit import ascii, connect, skip, wrap
+
+STATE = os.path.expanduser("~/.local/state/offhours")
+try:
+    with open(f"{STATE}/tonight.json") as f:
+        pick = json.load(f)
+except (OSError, ValueError):
+    skip("no offhours pick")
+
+if not os.environ.get("TONIGHT_PREVIEW"):
+    if not os.path.exists(f"{STATE}/pixel-on"):
+        skip("offhours pixel is off")
+    if pick.get("date") != time.strftime("%Y-%m-%d") or not 17 <= time.localtime().tm_hour < 23:
+        skip("not this evening")
+
+
+def finished():
+    """To-dos ticked off today. Empty when there are none or Things can't be read: never a zero."""
+    try:
+        r = subprocess.run([os.path.expanduser("~/.local/bin/things-cli"), "-j", "logtoday"],
+                           capture_output=True, text=True, timeout=8)
+        return [t["title"] for t in json.loads(r.stdout)]
+    except (OSError, ValueError, KeyError, TypeError, subprocess.TimeoutExpired):
+        return []
+
+
+done = finished()
+headline = ascii(pick.get("headline") or "").strip()
+step = ascii((pick.get("steps") or [""])[0]).strip()
+if not headline:
+    skip("empty pick")
+
+cv = connect()
+cv.clear()
+cv.decode("> tonight", 10, 14, color="hotpink", size=2, secs=0.8)
+
+size = 3
+if len(wrap(headline, 16)) > 2:
+    size = 2
+y = 52
+for line in wrap(headline, 300 // (6 * size))[:3]:
+    cv.type(line, 10, y, color="white", size=size)
+    y += 8 * size + 8
+
+y += 8
+for line in wrap(step, 25):
+    if y > 190:
+        break
+    cv.type(line, 10, y, color="pink", size=2)
+    y += 21
+
+if done:
+    cv.rect(10, 212, 300, 1, color="dkpink")
+    cv.text(f"finished today: {len(done)}", 10, 222, color="teal")
+sys.exit(0 if cv.ok else 1)

@@ -2,6 +2,7 @@
 """office-lights onair | night | restore | status | json | set "<light>" [on|off] [bri=N] [k=N]
               | spotlight | spotlight-dry   (toggle: key 95% coldest white, rest of Office + Bedroom out)
               | cue done|needs|error|needs-house [--dry]   (the room answers an event, then goes back)
+              | winddown [minutes] [--dry]   (lights that are on fade to warm and low, 20 min by default)
 On-air look for the iPhone cam (matches obs/luts/ejfox-iphone-onair.cube, tuned 2026-10-26):
 key "Office Show Light" 5000K 50%, fill "Desk Lamp" 4500K 45% + "Desk Underlight" 4000K 30%.
 `onair` saves the Office's current state first (once; a pending save is never overwritten),
@@ -145,6 +146,7 @@ def put(light, body):
 SPOT_ROOMS = {"office", "bedroom"}
 SPOT = os.path.expanduser("~/.cache/office-lights/spot.json")
 KEY_LIGHT = "Office Show Light"
+WIND_K, WIND_BRI = 2400, 30               # where the evening fade ends up
 
 def snap(l):
     # mirek is null while a lamp shows a color; then xy is what brings it back
@@ -315,6 +317,35 @@ def spotlight(dry=False):
         os.remove(SPOT)
     print(f"spotlight {state}" + (" (dry run, nothing sent)" if dry else ""))
 
+def winddown(args):
+    """The evening fade: slow enough to feel, not notice. Lights that are off stay off, nothing gets
+    brighter or colder, and it stands down while a camera look or the spotlight is up."""
+    dry = "--dry" in args
+    minutes = 20.0
+    for a in args:
+        if a != "--dry":
+            minutes = max(0.1, min(60.0, float(a)))
+    if os.path.exists(STATE) or os.path.exists(SPOT):
+        print("winddown: skipped, a camera look is up")
+        return
+    faded = []
+    for n, l in office().items():
+        if not l["on"]["on"]:
+            continue
+        body = {"dynamics": {"duration": int(minutes * 60000)}}
+        bri = l.get("dimming", {}).get("brightness")
+        if bri is not None:
+            body["dimming"] = {"brightness": min(bri, WIND_BRI)}
+        mirek = l.get("color_temperature", {}).get("mirek")
+        if mirek:
+            body["color_temperature"] = {"mirek": max(mirek, round(1e6 / WIND_K))}
+        if dry:
+            print(f"  {n:20} {json.dumps(body)}")
+        else:
+            put(l, body)
+        faded.append(n)
+    print(f"winddown: {len(faded)} light(s) over {minutes:g} min" + " (dry run, nothing sent)" * dry)
+
 def main(cmd):
     lights = office()
     if cmd in ("onair", "night"):
@@ -383,10 +414,12 @@ def set_light(name, args):
     print("set", name)
 
 if __name__ == "__main__":
-    if len(sys.argv) > 1 and sys.argv[1] in ("onair", "night", "restore", "set", "spotlight"):
+    if len(sys.argv) > 1 and sys.argv[1] in ("onair", "night", "restore", "set", "spotlight", "winddown"):
         _held = lock(wait=True)                # a cue in progress finishes and puts the room back first
     if len(sys.argv) > 2 and sys.argv[1] == "cue":
         cue(sys.argv[2], dry="--dry" in sys.argv[3:])
+    elif len(sys.argv) > 1 and sys.argv[1] == "winddown":
+        winddown(sys.argv[2:])
     elif len(sys.argv) > 2 and sys.argv[1] == "set":
         set_light(sys.argv[2], sys.argv[3:])
     elif len(sys.argv) > 1 and sys.argv[1] in ("spotlight", "spotlight-dry"):
