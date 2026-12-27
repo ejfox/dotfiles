@@ -88,13 +88,22 @@ D, E = "https://discord.com/channels/1/2", "https://example.com/"
 SENDS = [(act("type", "hello"), D), (act("key", "Enter"), D), (act("key", "Return"), D), (act("type", "from: me\n"), D), (act("key", "Down Enter"), D),
          (batch(go(D), act("type", "hi")), E), (batch(act("type", "hi"), go(E)), D), (batch(go("discord.com/app"), act("key", "Enter")), E),
          (("javascript_tool", {"text": "document.activeElement.click()", "tabId": 1}), D), (("form_input", {"value": "x", "tabId": 1}), D),
-         (("file_upload", {"tabId": 1}), D), (act("left_click", action_summary="Sends the message"), D), (act("type", "hi"), "https://ptb.discord.com/x")]
+         (("file_upload", {"tabId": 1}), D), (act("type", "hi"), "https://ptb.discord.com/x"), (act("left_click", coordinate=[900, 740]), D),
+         (act("left_click_drag", coordinate=[9, 9]), D)] + [(act("left_click", ref=r, action_summary="Opens a menu"), D) for r in ("ref_2", "ref_3", "ref_4", "ref_5", "ref_99")]
+REFS = {"ref_1": "combobox Search My Server", "ref_2": "button Open GIF Picker", "ref_3": "button Add Reaction", "ref_4": "textbox Message #rules",
+        "ref_5": "link Studio (voice channel)", "ref_6": "button Jump", "ref_7": "option from: someone AI", "ref_8": "link general (text channel)"}
 READS = [(act("screenshot"), D), (act("scroll"), D), (act("type", "from: someone AI"), D), (act("key", "Escape"), D), (act("type", "hello"), E),
-         (act("key", "Enter"), E), (act("left_click", action_summary="Runs the search from the suggestion list"), D), (batch(go(E), act("type", "hi")), D),
+         (act("key", "Enter"), E), (act("left_click", coordinate=[9, 9]), E), (batch(go(E), act("type", "hi")), D),
          (("javascript_tool", {"text": "(document.activeElement.getAttribute('aria-label')||'none')", "tabId": 1}), D), (("get_page_text", {"tabId": 1}), D),
          (act("type", "hi"), "https://notdiscord.com/"), (act("key", "Enter"), "https://example.com/?u=https://discord.com/")]
-wrong += [("allowed", s) for s, u in SENDS if not g.discord_send(*s, {1: u})] + [("blocked", s) for s, u in READS if g.discord_send(*s, {1: u})]
+READS += [(act("left_click", ref=r), D) for r in ("ref_1", "ref_6", "ref_7", "ref_8")]
+wrong += [("allowed", s) for s, u in SENDS if not g.discord_send(*s, {1: u}, REFS)] + [("blocked", s) for s, u in READS if g.discord_send(*s, {1: u}, REFS)]
 API = "https://discord.com/api/v10/channels/1/messages"
+AS_ME = [f"requests.post('{API}', headers={{'Authorization': tok}})", "import selfcord", "glob('Chrome/Default/Local Storage/leveldb/*') # discord token",
+         "osascript -e 'tell application \"Discord\" to activate' -e 'tell application \"System Events\" to keystroke \"hi\"'"]
+AS_BOT = [f"fetch('{API}', {{headers: {{Authorization: `Bot ${{t}}`}}}})", "fetch('https://discord.com/api/users/@me', {headers: {Authorization: `Bearer ${t}`}})",
+          f"echo {API}", "osascript -e 'display notification \"discord is down\"'"]
+wrong += [("allowed", c) for c in AS_ME if not g.discord_script(c)] + [("blocked", c) for c in AS_BOT if g.discord_script(c)]
 wrong += [("allowed", c) for c in [f"curl -X POST {API} -H 'Authorization: abc' -d '{{}}'", f"curl {API} --json '{{}}'"] if not curl(c)] + \
          [("blocked", c) for c in [f"curl {API}", f"curl -X POST {API} -H 'Authorization: Bot abc' -d x", "rg 'discord.com/api' ."] if curl(c)]
 for w in wrong: print("WRONG:", *w)

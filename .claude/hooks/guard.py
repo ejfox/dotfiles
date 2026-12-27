@@ -185,24 +185,32 @@ SAFE_JS = re.compile(r"^[\s(]*document\.activeElement(\.(tagName|getAttribute\([
                      r"(\s*\|\|\s*['\"]\w*['\"])?[\s);]*$")
 
 
-def tab_urls(transcript):
-    urls = {}
+SAFE_CLICK = re.compile(r"^((combobox|searchbox|textbox) Search\b.*|option .*|treeitem .*|tab .*|link (?!.*\b(voice|stage)\b).*"
+                        r"|button (Jump|Next|Previous|Back|Close|Clear search|Page \d+|\d+|Show Member List|Hide Member List|Pinned Messages|Threads|Jump to Present))$", re.I)
+
+
+def browser_state(transcript):
+    urls, refs = {}, {}
     try:
         with open(transcript, "rb") as f:
             f.seek(max(0, os.path.getsize(transcript) - 8_000_000))
             lines = f.read().decode("utf-8", "ignore").split("\n")
     except Exception:
-        return urls
+        return urls, refs
     for line in lines:
-        if '"tool_result"' not in line or "tabId" not in line:
+        if '"tool_result"' not in line:
+            continue
+        for role, name, ref in re.findall(r'(?:\\n|")\s*([a-z]+)(?: \\"((?:(?!\\"|\\n).)*)\\")? \[(ref_\d+)\]', line):
+            refs[ref] = f"{role} {name}".strip()
+        if "tabId" not in line:
             continue
         for tab, url in re.findall(r'tabId (\d+): \\"(?:(?!tabId \d).)*?\\" \(\\"([a-z-]+:[^"\\]+)', line) \
                 + re.findall(r'\\"tabId\\":\s*(\d+)(?:(?!tabId).)*?\\"url\\":\s*\\"([^"\\]+)', line):
             urls[int(tab)] = url
-    return urls
+    return urls, refs
 
 
-def discord_send(tool, args, urls):
+def discord_send(tool, args, urls, refs):
     steps = [(tool, args)]
     if tool == "browser_batch":
         steps = [(s.get("name", "").split("__")[-1], s.get("input") or {}) for s in args.get("actions") or [] if isinstance(s, dict)]
@@ -228,8 +236,11 @@ def discord_send(tool, args, urls):
             return f"pressing {text!r} on a Discord page"
         if act == "type" and ("\n" in text or "\r" in text or not SEARCH.match(text)):
             return "typing on a Discord page"
-        if "click" in str(act) and re.search(r"\b(send|sends|post|posts|repl(y|ies)|react\w*|sticker|gif|edits?|deletes?)\b", str(a.get("action_summary", "")), re.I):
-            return "a click that sends or changes a message on Discord"
+        if "click" in str(act):
+            if not a.get("ref"):
+                return "clicking a spot on a Discord page (run read_page, then click by ref, so the button's real name can be checked)"
+            if not SAFE_CLICK.match(refs.get(a["ref"], "")):
+                return f"clicking {refs.get(a['ref'], 'something read_page has not named')!r} on a Discord page"
     return None
 
 
@@ -237,11 +248,12 @@ def check_discord_browser(data):
     args = data.get("tool_input") or {}
     global _CMD
     _CMD = data["tool_name"].split("__")[-1]
-    why = discord_send(_CMD, args, tab_urls(data.get("transcript_path") or ""))
+    why = discord_send(_CMD, args, *browser_state(data.get("transcript_path") or ""))
     if why:
         block(f"{why}: the user's Chrome is signed in as the user, and nothing goes out on Discord as the user", check="discord",
               tail="Send it from your bot's account, after the user's yes for that message. To search, type a query that "
-                   "starts with from: or in: and click the suggestion. Don't press Enter.")
+                   "starts with from: or in:, run read_page, and click the suggestion by ref. Don't press Enter. "
+                   "To open a channel, navigate to its address.")
 
 
 def check_discord_curl(cmd):
@@ -250,6 +262,37 @@ def check_discord_curl(cmd):
         if re.search(r"discord(app)?\.com/api/", part) and "/webhooks" not in part and "Authorization: Bot " not in part \
                 and re.search(r"-X\s*['\"]?(POST|PUT|PATCH|DELETE)|--request|\s(-d|--data\S*|--json|-F|--form)\b|\b(POST|PUT|PATCH|DELETE)\b", part):
             block("writing to Discord without a bot token would go out as the user", check="discord",
+                  tail="Send it from your bot's account, after the user's yes for that message.")
+
+
+def discord_script(text):
+    if re.search(r"discord\.py-self|discord\.js-selfbot|\bselfcord\b|\bselfbot\s*=\s*True", text):
+        return "a library that logs in to Discord as a person"
+    if re.search(r"Local Storage", text) and re.search(r"leveldb", text) and re.search(r"discord", text, re.I):
+        return "reading the Discord login out of an app's storage"
+    if re.search(r"\bosascript\b|System Events|\bcliclick\b", text) and re.search(r"discord", text, re.I) \
+            and re.search(r"\bkeystroke\b|\bkey code\b|\bclick\b", text):
+        return "typing or clicking in the Discord app"
+    if re.search(r"discord(app)?\.com/api|discord(app)?\.com['\"]", text) and re.search(r"\bchannels\b", text) \
+            and re.search(r"authorization", text, re.I) and not re.search(r"\bBot\b", text):
+        return "calling Discord's message API without a bot token"
+    return None
+
+
+def check_discord_script(cmd, cwd):
+    cmd_dirs = [cwd or "."] + [os.path.expanduser(d.strip("'\"")) for d in re.findall(r"\bcd\s+([^\s;&|]+)", cmd)]
+    texts = [cmd]
+    for name in set(re.findall(r"[~\w./@+-]+\.(?:py|js|mjs|cjs|ts|sh|rb|applescript|scpt)\b", cmd)):
+        for d in cmd_dirs:
+            path = os.path.realpath(os.path.join(d, os.path.expanduser(name)))
+            if os.path.isfile(path) and os.path.getsize(path) < 1_000_000 and "/.claude/hooks/" not in path:
+                with open(path, errors="ignore") as f:
+                    texts.append(f.read())
+                break
+    for text in texts:
+        why = discord_script(text)
+        if why:
+            block(f"{why} would go out as the user", check="discord",
                   tail="Send it from your bot's account, after the user's yes for that message.")
 
 
@@ -277,6 +320,7 @@ def main():
     check_open(cmd)
     check_shell_edit(cmd)
     check_discord_curl(cmd)
+    check_discord_script(cmd, data.get("cwd"))
     check_release(cmd)
     sys.exit(0)
 
