@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""bench: what board is plugged in, and what is it saying?
+
+  bench            wait for a board, name it, open its output and log it
+  bench ls         just list what is plugged in
+  bench 2          open the second one on the list
+  bench docs tft   open the saved guide whose name matches
+  bench logs       list the last ten logs
+
+Leave the output with Ctrl-T then Q. Needs arduino-cli and tio."""
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+
+HOME = os.path.expanduser("~/code/bench")
+BAUD = os.environ.get("BAUD", "115200")
+
+
+def usb_names():
+    """Serial port -> the name the board gives itself over USB."""
+    out = subprocess.run(["ioreg", "-r", "-c", "IOUSBHostDevice", "-l", "-w0"], capture_output=True, text=True, errors="replace").stdout
+    names = {}
+    name = ""
+    for line in out.splitlines():
+        found = re.search(r'"USB Product Name" = "([^"]*)"', line)
+        if found:
+            name = found.group(1)
+        found = re.search(r'"IOCalloutDevice" = "([^"]*)"', line)
+        if found:
+            names[found.group(1)] = name
+    return names
+
+
+def boards():
+    out = subprocess.run(["arduino-cli", "board", "list", "--json"], capture_output=True, text=True).stdout
+    names = usb_names()
+    found = []
+    for item in json.loads(out or "{}").get("detected_ports") or []:
+        port = item["port"]
+        usb = port.get("properties") or {}
+        if not usb.get("vid"):
+            continue
+        port_name = port["address"].replace("/dev/tty.", "/dev/cu.")
+        match = item.get("matching_boards") or []
+        name = names.get(port_name) or "unknown USB device"
+        fqbn = ""
+        if len(match) == 1:
+            name = match[0]["name"]
+            fqbn = match[0]["fqbn"]
+        found.append({"port": port_name, "name": name, "fqbn": fqbn, "id": usb["vid"] + ":" + usb["pid"]})
+    return sorted(found, key=lambda b: b["port"])
+
+
+def bootloaders():
+    """Boards waiting for a file show up as a small USB drive."""
+    found = []
+    for drive in sorted(os.listdir("/Volumes")):
+        info = os.path.join("/Volumes", drive, "INFO_UF2.TXT")
+        if os.path.exists(info):
+            model = re.search(r"Model: *(.*)", open(info, errors="replace").read())
+            found.append("%s (%s)" % (drive, model.group(1).strip() if model else "unknown board"))
+    return found
+
+
+def show(found):
+    for n, b in enumerate(found, 1):
+        print("%d  %s" % (n, b["name"]))
+        print("   %s   usb %s   %s" % (b["port"], b["id"], b["fqbn"]))
+    for drive in bootloaders():
+        print("◇  in bootloader mode, drop a .uf2 on: " + drive)
+
+
+def listen(board):
+    slug = re.sub(r"[^a-z0-9]+", "-", board["name"].lower()).strip("-")
+    log = os.path.join(HOME, "logs", time.strftime("%Y-%m-%d-%H%M%S-") + slug + ".log")
+    os.makedirs(os.path.dirname(log), exist_ok=True)
+    print("◆ logging to %s   (leave with Ctrl-T then Q)" % log, flush=True)
+    os.execvp("tio", ["tio", "-b", BAUD, "-t", "--log", "--log-strip", "--log-file", log, board["port"]])
+
+
+def docs(word):
+    folder = os.path.join(HOME, "docs")
+    hits = [f for f in sorted(os.listdir(folder)) if word.lower() in f.lower() and f.endswith(".pdf")]
+    if len(hits) != 1 or not word:
+        print("\n".join(hits) or "nothing matches " + word)
+        return
+    subprocess.run(["open", os.path.join(folder, hits[0])])
+
+
+def main():
+    args = sys.argv[1:]
+    if args and args[0] in ("-h", "--help", "help"):
+        print(__doc__)
+        return
+    if args and args[0] == "docs":
+        docs(" ".join(args[1:]))
+        return
+    if args and args[0] == "logs":
+        folder = os.path.join(HOME, "logs")
+        print("\n".join(os.path.join(folder, f) for f in sorted(os.listdir(folder))[-10:]))
+        return
+    found = boards()
+    if args and args[0] == "ls":
+        show(found)
+        if not found and not bootloaders():
+            print("no board. Try a cable you know carries data.")
+        return
+    if not found:
+        show(found)
+        print("waiting for a board. Nothing after a few seconds? Try another cable, or hold BOOT and tap RESET.", flush=True)
+        while not found:
+            time.sleep(1)
+            found = boards()
+    show(found)
+    pick = 1
+    if args and args[0].isdigit():
+        pick = int(args[0])
+    elif len(found) > 1:
+        print("more than one: run bench 1, bench 2 …")
+        return
+    if not 1 <= pick <= len(found):
+        print("there is no board %d" % pick)
+        return
+    listen(found[pick - 1])
+
+
+try:
+    main()
+except KeyboardInterrupt:
+    print()
