@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Wait for a job once, instead of checking on it over and over. Agents: run this in the background.
+
+  wait-for run.log 'DONE|saved'                     # a local file (it may not exist yet)
+  wait-for 'pc:renders\\x\\run.log' 'DONE' 90        # a file on computah, up to 90 minutes (default 60)
+  wait-for vps:/data2/tmp/build.log 'built'         # a file on the VPS
+  wait-for -- gh pr checks 12 --watch               # any command: just runs it to the end
+  wait-for pid:4242                                 # a local process to exit
+
+Ends 0 when the pattern shows up, 1 as soon as the log shows a crash, 2 when time runs out or the log goes quiet for
+20 minutes. Always prints the last lines, so there's no need to look again.
+"""
+import os, re, subprocess, sys, time
+
+CRASH = re.compile(r"Traceback \(most recent call last\)|^\S*(Error|Exception): |\bFATAL\b|Segmentation fault|out of memory|^Killed\b|panicked at|npm ERR!", re.M)
+QUIET = 20 * 60
+
+
+def tail(src):
+    """the end of the log, or None if it can't be read right now"""
+    if src.startswith("pc:"):
+        cmd = ["ssh", "-o", "ConnectTimeout=10", "computah", f'powershell -NoProfile -Command "Get-Content -LiteralPath \'{src[3:]}\' -Tail 60"']
+    elif src.startswith("vps:"):
+        cmd = ["ssh", "-o", "ConnectTimeout=10", "vps", f"tail -n 60 '{src[4:]}'"]
+    else:
+        cmd = ["tail", "-n", "60", os.path.expanduser(src)]
+    try:
+        r = subprocess.run(cmd, capture_output=True, timeout=40, stdin=subprocess.DEVNULL)
+    except subprocess.TimeoutExpired:
+        return None
+    if r.returncode:
+        return None
+    return r.stdout.decode(errors="replace").replace("\r", "\n")
+
+
+def alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    return True
+
+
+def finish(code, why, text=""):
+    lines = [l for l in (text or "").splitlines() if l.strip()][-12:]
+    print("\n".join(l[:300] for l in lines))
+    print(f"wait-for: {why}")
+    sys.exit(code)
+
+
+def main():
+    a = sys.argv[1:]
+    if not a or a[0] in ("-h", "--help"):
+        sys.exit(__doc__)
+    if a[0] == "--":
+        sys.exit(subprocess.run(a[1:]).returncode)
+    start = time.time()
+    took = lambda: f"{(time.time() - start) / 60:.0f} min"
+    if a[0].startswith("pid:"):
+        limit = 60
+        if len(a) > 1: limit = float(a[1])
+        while alive(int(a[0][4:])):
+            if time.time() - start > limit * 60: finish(2, f"still running after {took()}")
+            time.sleep(3)
+        finish(0, f"process ended, {took()}")
+    if len(a) < 2:
+        sys.exit("wait-for: say what to look for, e.g. wait-for run.log 'DONE'")
+    want, limit = re.compile(a[1], re.M), 60
+    if len(a) > 2: limit = float(a[2])
+    every = 5
+    if re.match(r"(pc|vps):", a[0]): every = 20
+    last, moved = None, time.time()
+    while True:
+        text = tail(a[0])
+        if text is not None:
+            if want.search(text): finish(0, f"found {a[1]!r}, {took()}", text)
+            if CRASH.search(text): finish(1, f"it crashed, {took()}", text)
+            if text != last: last, moved = text, time.time()
+        if time.time() - start > limit * 60:
+            if last is None: finish(2, f"never saw {a[0]}, {took()}")
+            finish(2, f"no {a[1]!r} after {took()}", last)
+        if last is not None and time.time() - moved > QUIET: finish(2, f"the log hasn't changed for {QUIET // 60} min; it may be stuck", last)
+        time.sleep(every)
+
+
+if __name__ == "__main__":
+    main()

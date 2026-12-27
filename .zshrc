@@ -467,3 +467,7 @@ export PATH="$FLYCTL_INSTALL/bin:$PATH"
 # Shell leg of usage logging (tmux/nvim/hammerspoon/talon legs live elsewhere)
 [ -f ~/.dotfiles/lib/shell-usage-logging.zsh ] && source ~/.dotfiles/lib/shell-usage-logging.zsh
 alias gba="open -a mGBA"
+
+# Claude's shells only: agents write g(), c(), n() helpers and an alias of the same name breaks them (109 times in 3 weeks)
+[[ -n $CLAUDECODE ]] && unalias c g gg gl n r rd v 2>/dev/null
+true
