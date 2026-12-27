@@ -35,6 +35,7 @@ Rules and gotchas only. Feature history, setup logs and per-plugin notes live in
 - Prefix titles with the action type: `FIX:`, `VERIFY:`, `UPGRADE:`, `INVESTIGATE:`, `CONSIDER:`, `MONITOR:`, `OPTIONAL:`.
 
 ## Elsewhere
+- `.claude/hooks/` is a cleaned, generated copy (this repo is public). Never edit it here: change `~/.claude/hooks/`, run `python3 ~/.claude/hooks/publish.py`, then commit both.
 - Archive wiki (archive.ejfox.com): MediaWiki API. Credentials are in `~/.claude-secrets`; read them inside a script, never echo them. The guard hook blocks sourcing that file and calling curl in the same command.
 - Codex: `~/.codex/config.toml` and `~/.codex/rules/default.rules`. Check the rules file itself before claiming what Codex can or can't do.
 - Usage logs: `~/.local/share/usage-logs/{shell,nvim,tmux}/YYYY-MM-DD.jsonl`, summarized by `usage-summary` and `usage-analyze`.
