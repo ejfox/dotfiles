@@ -75,7 +75,7 @@ if m['input_i'] in ('-inf', 'inf') or float(m['input_i']) < -70:
     sys.exit('audio is silent (or nearly): nothing to polish. Check the export has its audio.')
 af = (COMP + f"loudnorm=I={I}:TP={TP}:LRA={LRA}:linear=true:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
       f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']},"
-      'aresample=48000,alimiter=limit=0.891:attack=5:release=50:level=false,'   # 0.891 = -1 dBFS ceiling
+      'aresample=48000,alimiter=limit=0.891:attack=10:release=300:level=false:latency=1,'   # 0.891 = -1 dBFS ceiling
       f'afade=t=in:d=0.02,afade=t=out:st={max(0, D - 0.02):.3f}:d=0.02')
 part = out.with_suffix('.part.mp4')
 subprocess.run(['ffmpeg', '-v', 'error', '-stats', '-y', '-i', str(src), '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'copy',
