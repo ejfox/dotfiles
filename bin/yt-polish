@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""yt-polish: final audio pass before a YouTube upload (EJ, 2026-11-24).
+
+  yt-polish <export.mov|mp4> [out.mp4] [--lufs=-14]
+
+Audio only, minimal: gentle compressor (evens VO vs clips) -> two-pass linear loudnorm to -14 LUFS
+(YouTube's playback target, so it isn't turned down or left quiet) -> true-peak limiter at -1 dBTP
+-> 20 ms fade at each end (no click on the first/last sample). No EQ, no denoise.
+Video is stream-copied (zero generation loss). Prints before/after loudness, range and peak.
+Output defaults to <name>_yt.mp4 next to the input; written to .part then renamed after a duration check.
+"""
+import json, re, subprocess, sys
+from pathlib import Path
+
+args = [a for a in sys.argv[1:] if not a.startswith('--')]
+opts = dict(a[2:].split('=', 1) if '=' in a else (a[2:], '1') for a in sys.argv[1:] if a.startswith('--'))
+if not args:
+    sys.exit(__doc__)
+src = Path(args[0])
+out = Path(args[1]) if len(args) > 1 else src.with_name(src.stem + '_yt.mp4')
+I, TP, LRA = float(opts.get('lufs', -14)), -1.5, 11
+
+
+def dur(f):
+    return float(json.loads(subprocess.run(['ffprobe', '-v', 'error', '-of', 'json', '-show_entries', 'format=duration', str(f)],
+                                           capture_output=True, text=True, check=True).stdout)['format']['duration'])
+
+
+def measure(f, pre=''):
+    r = subprocess.run(['ffmpeg', '-hide_banner', '-nostats', '-i', str(f), '-vn', '-af', f'{pre}loudnorm=I={I}:TP={TP}:LRA={LRA}:print_format=json',
+                        '-f', 'null', '-'], capture_output=True, text=True)
+    return json.loads(re.findall(r'\{[^{}]*\}', r.stderr)[-1])
+
+
+def lint_one_ear(f, win=0.5, gap_db=10, floor_db=-45, min_len=1.0):
+    """EJ 2026-11-24: last week's VO was in one ear only, under a stereo music bed, so whole-file L/R
+    correlation hides it. Check every 0.5 s window: flag runs >= 1 s where one side is > 10 dB below the
+    other while the louder side has real signal. Returns [(start, end, 'L only'|'R only')]."""
+    import numpy as np
+    sr = 8000
+    raw = subprocess.run(['ffmpeg', '-v', 'error', '-i', str(f), '-map', '0:a:0', '-ac', '2', '-ar', str(sr), '-f', 's16le', '-'],
+                         capture_output=True, check=True).stdout
+    a = np.frombuffer(raw, np.int16).reshape(-1, 2).astype(np.float32) / 32768
+    n = int(sr * win)
+    k = len(a) // n
+    rms = np.sqrt((a[:k * n].reshape(k, n, 2) ** 2).mean(1)) + 1e-9
+    db = 20 * np.log10(rms)
+    loud = db.max(1) > floor_db
+    side = np.where(db[:, 0] - db[:, 1] > gap_db, 1, np.where(db[:, 1] - db[:, 0] > gap_db, 2, 0)) * loud
+    runs, i = [], 0
+    while i < k:
+        j = i
+        while j < k and side[j] == side[i]:
+            j += 1
+        if side[i] and (j - i) * win >= min_len:
+            runs.append((i * win, j * win, 'L only' if side[i] == 1 else 'R only'))
+        i = j
+    return runs
+
+
+D = dur(src)
+bad = lint_one_ear(src)
+for s, e, w in bad:
+    print(f'WARNING one-ear audio {int(s // 60)}:{s % 60:04.1f}-{int(e // 60)}:{e % 60:04.1f}  {w}')
+if bad:
+    print(f'WARNING {sum(e - s for s, e, _ in bad):.1f}s of one-ear audio: fix the clip in FCP (Audio Inspector > Channel '
+          'Configuration > Dual Mono, disable the dead side), re-export, re-run. Polishing anyway.')
+else:
+    print('lint: no one-ear stretches')
+# 1. gentle compression: 3:1 above -24 dB, slow enough to keep consonants, evens out VO vs. archival clips
+COMP = 'acompressor=threshold=-24dB:ratio=3:attack=15:release=250:knee=6:makeup=1,'
+before = measure(src)
+m = measure(src, COMP)
+if m['input_i'] in ('-inf', 'inf') or float(m['input_i']) < -70:
+    sys.exit('audio is silent (or nearly): nothing to polish. Check the export has its audio.')
+af = (COMP + f"loudnorm=I={I}:TP={TP}:LRA={LRA}:linear=true:measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
+      f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:offset={m['target_offset']},"
+      'aresample=48000,alimiter=limit=0.891:attack=5:release=50:level=false,'   # 0.891 = -1 dBFS ceiling
+      f'afade=t=in:d=0.02,afade=t=out:st={max(0, D - 0.02):.3f}:d=0.02')
+part = out.with_suffix('.part.mp4')
+subprocess.run(['ffmpeg', '-v', 'error', '-stats', '-y', '-i', str(src), '-map', '0:v:0', '-map', '0:a:0', '-c:v', 'copy',
+                '-af', af, '-c:a', 'aac', '-b:a', '320k', '-ar', '48000', '-movflags', '+faststart', str(part)], check=True)
+if abs(dur(part) - D) > 0.5:
+    sys.exit(f'duration check failed ({dur(part):.1f}s vs {D:.1f}s); left {part}')
+part.rename(out)
+after = measure(out)
+print(f"before: {float(before['input_i']):6.1f} LUFS  range {float(before['input_lra']):4.1f} LU  peak {float(before['input_tp']):5.1f} dBTP")
+print(f"after:  {float(after['input_i']):6.1f} LUFS  range {float(after['input_lra']):4.1f} LU  peak {float(after['input_tp']):5.1f} dBTP")
+print(f'ok {out} ({out.stat().st_size / 1e6:.0f} MB)')
