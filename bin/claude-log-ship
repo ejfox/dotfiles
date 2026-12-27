@@ -26,6 +26,35 @@ VPS="${CLAUDE_LOG_VPS:-vps}"
 HOSTLABEL="$(scutil --get LocalHostName 2>/dev/null || hostname -s)"
 mkdir -p "$STATE_DIR"
 
+# Storm guard (2026-12-15): this runs on every Stop in every session. Once
+# the VPS was already stalled (12-13, 12-15; trigger was VPS-side, not this),
+# each run left up to 7 ssh+curl sessions hanging there forever (plus a
+# D-state ps from the MOTD per login), which kept the box from recovering.
+# So: one run at a time, hard timeouts, stop at the first failure, and back
+# off 10 min after one.
+LOCK="$STATE_DIR/lock"
+FAILED_AT="$STATE_DIR/last-failure"
+# Hard cap around ssh if a timeout binary exists; otherwise ServerAlive and
+# the remote curl -m still bound each push.
+TIMEOUT_CMD=()
+for t in gtimeout timeout /opt/homebrew/bin/timeout; do
+  if command -v "$t" >/dev/null 2>&1; then TIMEOUT_CMD=("$t" -k 5 30); break; fi
+done
+if [ "${1:-}" != "--status" ]; then
+  # Lock dir holds the owner's PID; reclaim it only if that process is gone.
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    owner=$(cat "$LOCK/pid" 2>/dev/null)
+    if [ -n "$owner" ] && kill -0 "$owner" 2>/dev/null; then exit 0; fi
+    rm -f "$LOCK/pid"; rmdir "$LOCK" 2>/dev/null
+    mkdir "$LOCK" 2>/dev/null || exit 0
+  fi
+  echo $$ > "$LOCK/pid"
+  trap '[ "$(cat "$LOCK/pid" 2>/dev/null)" = "$$" ] && rm -f "$LOCK/pid" && rmdir "$LOCK" 2>/dev/null' EXIT
+  if [ -n "$(find "$FAILED_AT" -mmin -10 2>/dev/null)" ]; then
+    exit 0
+  fi
+fi
+
 if [ "${1:-}" = "--status" ]; then
   for f in "$LOG_DIR"/*.jsonl; do
     [ -e "$f" ] || continue
@@ -83,19 +112,22 @@ json.dump({"streams": [{"stream": {"job": "claude_fleet", "host": host},
   [ $rc -ne 0 ] || [ -z "$payload" ] && return 0
 
   # Push via SSH -> localhost Loki. Advance the offset ONLY on HTTP 204.
-  code=$(printf '%s' "$payload" | ssh -o ConnectTimeout=8 "$VPS" \
-    'curl -s -o /dev/null -w "%{http_code}" -XPOST http://localhost:3100/loki/api/v1/push \
+  # Hard caps on both ends: curl -m on the VPS, timeout -k around ssh here.
+  code=$(printf '%s' "$payload" | ${TIMEOUT_CMD[@]+"${TIMEOUT_CMD[@]}"} ssh -o ConnectTimeout=8 \
+    -o ServerAliveInterval=5 -o ServerAliveCountMax=2 -o BatchMode=yes "$VPS" \
+    'curl -s -m 15 -o /dev/null -w "%{http_code}" -XPOST http://localhost:3100/loki/api/v1/push \
        -H "Content-Type: application/json" --data-binary @-' 2>/dev/null)
 
   if [ "$code" = "204" ]; then
     printf '%s' "$size" > "$OFFSET_FILE"
-  else
-    echo "claude-log-ship: $base push failed (http ${code:-none}); will retry" >&2
+    return 0
   fi
-  return 0
+  echo "claude-log-ship: $base push failed (http ${code:-none}); backing off 10 min" >&2
+  touch "$FAILED_AT"
+  return 1
 }
 
 while IFS= read -r f; do
-  ship_file "$f"
+  ship_file "$f" || break
 done < <(find "$LOG_DIR" -name '*.jsonl' -mtime -6 | sort)
 exit 0
