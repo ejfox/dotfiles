@@ -43,9 +43,11 @@ def find(day, phrase):
     db = sqlite3.connect("file:%s/data/coachartie.db?mode=ro" % ROOT, uri=True)
     me, phone = db.execute("SELECT discord_id, phone_number FROM user_identities WHERE display_name = 'EJ'").fetchone()
     # Stored in UTC; the day is New York's (this machine's).
+    # The question word for word, or, if he put it his own way, a call about sleep, mood and energy.
     row = db.execute(
         "SELECT value, created_at FROM messages WHERE user_id = ? AND value LIKE '[Phone call%' "
-        "AND instr(lower(value), lower(?)) AND date(created_at, 'localtime') = ? ORDER BY id DESC LIMIT 1",
+        "AND (instr(lower(value), lower(?)) OR (value LIKE '%sleep%' AND value LIKE '%mood%' AND value LIKE '%energy%')) "
+        "AND date(created_at, 'localtime') = ? ORDER BY id DESC LIMIT 1",
         (me, phrase, day)).fetchone()
     if not row:
         return None
@@ -70,8 +72,21 @@ def find(day, phrase):
                 out["recording"] = {"sid": rec["sid"], "channels": rec["channels"], "seconds": int(rec["duration"])}
     return out
 
+def answered(day):
+    """Did EJ pick up a recorded call that day? Then there should be something to file."""
+    db = sqlite3.connect("file:%s/data/coachartie.db?mode=ro" % ROOT, uri=True)
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE name = 'call_events'").fetchone():
+        return False
+    return bool(db.execute(
+        "SELECT 1 FROM call_events o JOIN call_events s ON s.run = o.run AND s.event = 'started' "
+        "JOIN user_identities u ON u.discord_id = o.user_id AND u.display_name = 'EJ' "
+        "WHERE o.event = 'outcome' AND json_extract(o.detail, '$.answered') AND json_extract(s.detail, '$.recorded') "
+        "AND date(o.ts / 1000, 'unixepoch', 'localtime') = ?", (day,)).fetchone())
+
 if sys.argv[1] == "find":
     print(json.dumps(find(sys.argv[2], sys.argv[3])))
+elif sys.argv[1] == "answered":
+    print(json.dumps(answered(sys.argv[2])))
 else:
     rec, channels = sys.argv[2:4]
     shutil.copyfileobj(twilio("Recordings/%s.wav?RequestedChannels=%s" % (rec, channels)), sys.stdout.buffer)
@@ -123,6 +138,8 @@ def main():
         return
     call = json.loads(vps("find", day, PHRASE))
     if not call:
+        if json.loads(vps("answered", day)):
+            sys.exit(day + " he answered a recorded call, but no check-in was found in it")
         print(day, "no check-in")
         return
     if not os.path.isdir(NOTES):
