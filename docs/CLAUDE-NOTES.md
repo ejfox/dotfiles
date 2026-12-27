@@ -589,6 +589,24 @@ Zombie purge: Jul 13, 2026 - dead aliases/files removed, theme systems consolida
 
 **Upgraded via:** `brew upgrade neovim`
 
+## Scene strip and show clicker (Dec 27, 2026)
+The strip along the bottom of the Dell that switches OBS scenes. Up while OBS runs.
+- `hammerspoon/scenedeck.lua`: the strip, over obs-websocket. `hammerspoon/clicker.lua`: cues and the Flipper's
+  keys. Both load pcall-guarded from init.lua. `hammerspoon/vclip.lua` is the CLIP button beside it.
+- NEXT plays the next cue from `~/code/stream-overlays/show/rundown.json`, read fresh on every press. A cue is
+  `{at, name, scene, hold?}`; `hold` seconds later the next one goes by itself if that scene is still on air.
+- The clock cell is an iframe of `http://localhost:7788/show/clock.html` (overlay server). It retries every 5 s.
+- FOR record / youtube / twitch switch the whole OBS profile (`PROFILE` table).
+- Transitions: everything is the `Move` transition. `Show · Title`, `Hello` and `Bumper` carry a Cut override in OBS
+  (the cut in); `cutTo()` makes the cut out of `STINGER` scenes, then puts `Move` back. Add a stinger = add the
+  override in OBS and its name to `STINGER`.
+- Keys: ctrl+alt+cmd+shift plus `-` up, `=` down, `;` take, `'` next, `9` home, `6` clip. Not 1-6: Karabiner's window
+  mode and OBS use most of those. They come from the Flipper app, nobody types them.
+- `clicker.cue(n)` plays cue n now, for timed runs through `hs -c`. It defers its page work with a timer on purpose:
+  page scripts run from inside `hs -c` have crashed Hammerspoon. `clicker.press("next")` is for the console only.
+- The replay clip needs OBS's replay buffer running; nothing here starts it. Nothing here starts or stops a stream.
+- Any save in this folder reloads Hammerspoon. Run `luac -p` first.
+
 ## Trainbar (Dec 3, 2026)
 Metro-North strip across the top of the Dell. Full docs: `trainbar/README.md`.
 - Files: `trainbar/trainbar-data` (uv script, MTA GTFS + GTFS-RT, no key), `trainbar/trainbar.html`,

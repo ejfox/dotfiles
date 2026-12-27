@@ -137,9 +137,12 @@ function M.cue(n)
   local d, r = deck(), hs.json.read(M.RUNDOWN)
   if not d then return "dropped, OBS isn't connected" end
   if not r or not r.cues or not r.cues[n] then return "no cue " .. n end
-  letGo()
-  setPlace(d, n)
-  cut(d, r.cues[n].scene)
+  -- this is called through `hs -c`, and page scripts run from inside that have killed Hammerspoon: do it after
+  M.soon = hs.timer.doAfter(0.01, function()
+    letGo()
+    setPlace(d, n)
+    cut(d, r.cues[n].scene)
+  end)
   return r.cues[n].name
 end
 
