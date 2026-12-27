@@ -1,0 +1,8 @@
+#!/bin/bash
+# Even, compress, limit and master a voice recording or video. The original is never touched.
+#   level memo.m4a                    -> memo-leveled.m4a
+#   level take.mp4 --bed jam.wav      music ducks under the voice, picture copied as is
+#   level a.wav -o b.mp3 --lufs -16   -14 is the default; -16 for Shorts and Reels
+# The recipe lives in ~/code/vidkit/vidkit/levels.py
+export PYTHONPATH="$HOME/code/vidkit"
+exec uv run -q --no-project --with numpy --with pillow python -m vidkit.levels "$@"
