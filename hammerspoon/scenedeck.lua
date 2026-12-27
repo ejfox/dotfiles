@@ -191,7 +191,9 @@ M.HTML = [[
   .slim .tip{display:none;}
   /* the last two cells: the next cue (press = play it) and the show clock */
   .t.next{--c:#f2f2f2;}
-  #clock{width:100%;height:0;min-height:100%;border:0;pointer-events:none;box-shadow:0 0 0 .5px rgba(255,255,255,.16);}
+  /* pinned inside its own cell: WebKit gives an iframe that is itself a grid item the wrong height (2026-12-27) */
+  #clock{position:relative;min-width:0;min-height:0;box-shadow:0 0 0 .5px rgba(255,255,255,.16);}
+  #clock iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;}
 </style></head><body class="off"><div id="deck"></div><div id="ctl"></div>
 <script>
   const deck = document.getElementById("deck");
@@ -236,9 +238,10 @@ M.HTML = [[
   nextTile.innerHTML = '<span class="cap"><span class="lane">next ▸</span><span class="sub"></span></span>';
   nextTile.addEventListener("pointerdown", () => post({ next: true }));
   function setNext(name){ nextTile.querySelector(".sub").textContent = name; }
-  const clock = document.createElement("iframe");
-  clock.id = "clock";
-  deck.append(nextTile, clock);
+  const cell = document.createElement("div"), clock = document.createElement("iframe");
+  cell.id = "clock";
+  cell.append(clock);
+  deck.append(nextTile, cell);
   function loadClock(){   // wait for the overlay server: a failed iframe never retries
     const url = "http://localhost:7788/show/clock.html";
     fetch(url, { mode: "no-cors" }).then(() => { clock.src = url; }, () => setTimeout(loadClock, 5000));
