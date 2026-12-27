@@ -11,6 +11,7 @@ _G.clicker = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoo
 _G.tp7_unpublish = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/tp7-unpublish.lua"))  -- ✕ remove links for jams on music.tools (guarded)
 _G.trainbar = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/trainbar.lua"))  -- Metro-North strip atop the Dell (guarded)
 _G.mxwheel = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/mxwheel.lua"))  -- MX Master thumb wheel flips tmux windows in Ghostty, stepped (guarded)
+pcall(function() dofile(os.getenv("HOME") .. "/.dotfiles/hammerspoon/offhours.lua").resume() end)  -- pick tonight's 5 pm cover back up after a reload (guarded)
 
 -- ── Config ──────────────────────────────────────────────────────────────
 local STREAK_GAP = 0.8       -- seconds of silence that resets streak

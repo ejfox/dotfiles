@@ -1,20 +1,69 @@
 -- offhours: full-screen evening cover, drawn from ~/.local/state/offhours/tonight.json.
 -- The iMac gets the one thing; the Dell gets Things Today, mail from people and the robots,
--- with Messages, Weather and Discord gridded behind it. A double-click lifts the cover for
--- 10 minutes, then it comes back (until 23:00). `offhours off` ends it for the night.
--- "actually, I'm gonna record a VO" (bottom right, one click) lifts it for an hour. It never
--- comes down while OBS is recording or streaming: it waits and asks again every 10 minutes.
--- Loaded on demand by bin/offhours via `hs -c dofile(...)`; init.lua stays untouched.
+-- with Messages, Weather and Discord gridded behind it.
+-- wait(minutes) brings it up: never on a recording, stream or call (or in the 10 minutes after
+-- one), after a minute's notice, and only once the typing pauses. The line on the cover goes to
+-- `offhours say`, which decides how long EJ gets. Gone at 23:00; `offhours off` ends it sooner.
+-- Loaded on demand by bin/offhours via `hs -c dofile(...)`. init.lua calls resume(), so a
+-- Hammerspoon reload picks the evening up where it was.
+-- Every move is a line in ~/.local/share/usage-logs/offhours/YYYY-MM-DD.jsonl.
 local M = {}
 local SELF = "/Users/ejfox/.dotfiles/hammerspoon/offhours.lua"
+local CLI = "/Users/ejfox/.dotfiles/bin/offhours"
 local FONT, BOLD = ".AppleSystemUIFont", ".AppleSystemUIFontBold"
 local GREY, DIM, FAINT = { white = 0.85 }, { white = 0.45 }, { white = 0.22 }
-local BREAK, VO, LAST_HOUR = 600, 3600, 23
+local LAST_HOUR = 23
+local AFTER_AIR = 600       -- seconds of quiet after a recording or call before the cover may come
+local PAUSE, PATIENCE = 8, 300 -- wait for 8 s without typing; after 5 minutes of waiting, 2 s will do
 local MAX_THINGS = 8 -- a longer Today list would run into the footer
+
+local STATE = os.getenv("HOME") .. "/.local/state/offhours/evening.json"
+local LOGS = os.getenv("HOME") .. "/.local/share/usage-logs/offhours/"
+local BEAT = 300 -- seconds between samples of whether EJ is at the computer
+
+local clock = hs.timer.secondsSinceEpoch
+
+local function log(evt, d)
+  d = d or {}
+  d.ts, d.evt, d.idle = os.date("!%Y-%m-%dT%H:%M:%SZ"), evt, math.floor(hs.host.idleTime())
+  local f = io.open(LOGS .. os.date("%Y-%m-%d") .. ".jsonl", "a")
+  if not f then return end
+  f:write(hs.json.encode(d), "\n")
+  f:close()
+end
+
+-- Where the evening stands (waiting, up or off), for resume() after a reload.
+local function remember(is, path, due)
+  _G.offhoursIs = is
+  hs.json.write({ is = is, path = path, due = due, date = os.date("%Y-%m-%d") }, STATE, false, true)
+end
+
+-- Until 23:00, note every 5 minutes what the cover is doing, how long since EJ touched anything
+-- and which app is in front. This goes on after "off": that's how we see whether it worked.
+local function beat()
+  if _G.offhoursBeat then return end
+  _G.offhoursBeat = hs.timer.doEvery(BEAT, function()
+    if tonumber(os.date("%H")) >= LAST_HOUR then
+      _G.offhoursBeat:stop()
+      _G.offhoursBeat = nil
+      return
+    end
+    local app = hs.application.frontmostApplication()
+    log("beat", { cover = _G.offhoursIs, app = app and app:name() })
+  end)
+end
 
 local function delete()
   for _, c in ipairs(_G.offhoursCov or {}) do c:delete() end
   _G.offhoursCov = nil
+end
+
+-- Only one thing is ever pending. Starting another makes late answers from the old one count for nothing.
+local function pending()
+  _G.offhoursGen = (_G.offhoursGen or 0) + 1
+  if _G.offhoursTimer then _G.offhoursTimer:stop() end
+  _G.offhoursTimer = nil
+  return _G.offhoursGen
 end
 
 local function after(seconds, fn)
@@ -22,33 +71,26 @@ local function after(seconds, fn)
   _G.offhoursTimer = hs.timer.doAfter(seconds, fn)
 end
 
--- Cover down now, back after this many seconds.
-local function lift(seconds)
+-- Run bin/offhours without holding Hammerspoon up; fn gets the output, or nil if it failed.
+local function cli(args, fn)
+  local gen = _G.offhoursGen
+  _G.offhoursTask = hs.task.new(CLI, function(code, out)
+    if gen ~= _G.offhoursGen or not fn then return end
+    if code ~= 0 then out = nil end
+    fn(out)
+  end, args)
+  _G.offhoursTask:start()
+end
+
+-- Down for the night.
+function M.off(why)
+  if _G.offhoursIs ~= "off" then log("off", { why = why or "command" }) end
+  pending()
   delete()
-  local path = _G.offhoursPath
-  after(seconds, function()
-    _G.offhoursTimer = nil
-    if tonumber(os.date("%H")) < LAST_HOUR then dofile(SELF).show(path) end
-  end)
-  return "off for " .. seconds // 60 .. " minutes"
-end
-
-local function onAir()
-  if not hs.application.get("OBS") then return false end
-  return (hs.execute("/Users/ejfox/.dotfiles/bin/obs-cmd busy") or ""):find("busy") ~= nil
-end
-
--- final=true: done for tonight. Otherwise the cover returns after BREAK seconds.
-function M.off(final)
-  if final then
-    delete()
-    if _G.offhoursTimer then _G.offhoursTimer:stop() end
-    _G.offhoursTimer = nil
-    if _G.offhoursStop then _G.offhoursStop:stop() end
-    _G.offhoursStop = nil
-    return "off for tonight"
-  end
-  return lift(BREAK)
+  remember("off")
+  if _G.offhoursStop then _G.offhoursStop:stop() end
+  _G.offhoursStop = nil
+  return "off for tonight"
 end
 
 local function text(t, size, color, font, x, y, w, h)
@@ -56,26 +98,74 @@ local function text(t, size, color, font, x, y, w, h)
     frame = { x = x, y = y, w = w, h = h } }
 end
 
--- An hour for a voiceover, no argument. `path` is only needed when no cover has been up yet.
-function M.vo(path)
-  _G.offhoursPath = _G.offhoursPath or path
-  local up = _G.offhoursCov or {}
-  if #up == 0 then return lift(VO) end
-  for _, c in ipairs(up) do
-    local f = c:frame()
-    local size = math.floor(math.min(f.w, f.h) * 0.07)
-    c:replaceElements({ type = "rectangle", action = "fill", fillColor = { white = 0 } },
-      text("Oh, that's fine.\nHere, have an hour.", size, { white = 1 }, BOLD, f.w * 0.08, f.h * 0.4, f.w * 0.84, size * 3))
-  end
-  after(2, function() lift(VO) end)
-  return "have an hour"
+local function put(c)
+  _G.offhoursCov = _G.offhoursCov or {}
+  table.insert(_G.offhoursCov, c)
 end
 
-local function voButton(w, h)
-  local size = math.floor(math.min(w, h) * 0.016)
-  local e = text("actually, I'm gonna record a VO", size, DIM, FONT, w * 0.92 - size * 16, h - w * 0.048, size * 16, size * 2)
-  e.id, e.textAlignment, e.trackMouseDown = "vo", "right", true
-  return e
+-- Show a line big on every cover in place of what was there.
+local function speak(line)
+  local keep = {}
+  for _, c in ipairs(_G.offhoursCov or {}) do
+    if c.replaceElements then
+      local f = c:frame()
+      local size = math.floor(math.min(f.w, f.h) * 0.06)
+      c:replaceElements({ type = "rectangle", action = "fill", fillColor = { white = 0 } },
+        text(line, size, { white = 1 }, BOLD, f.w * 0.08, f.h * 0.38, f.w * 0.84, size * 6))
+      keep[#keep + 1] = c
+    else
+      c:delete()
+    end
+  end
+  _G.offhoursCov = keep
+end
+
+-- EJ said something. Ask bin/offhours what that's worth, answer, then lift or stay.
+function M.say(words, how)
+  if not words:find("%S") then return end
+  local asked, coverFor = clock(), nil
+  if _G.offhoursShown then coverFor = math.floor(asked - _G.offhoursShown) end
+  pending()
+  speak("…")
+  cli({ "say", words }, function(out)
+    local a = out and hs.json.decode(out) or { reply = "Okay, 10 minutes.", minutes = 10, kind = "break", by = "failed" }
+    log("say", { words = words, how = how or "typed", reply = a.reply, minutes = a.minutes, kind = a.kind, by = a.by,
+      asks = a.asks, took = math.floor((clock() - asked) * 10) / 10, coverFor = coverFor })
+    speak(a.reply)
+    after(3, function()
+      if a.kind == "off" then
+        M.off("said so")
+      elseif a.minutes > 0 then
+        M.wait(a.minutes, _G.offhoursPath)
+      else
+        M.show(_G.offhoursPath, 0)
+      end
+    end)
+  end)
+end
+
+local PAGE = [[<!doctype html><meta charset="utf-8"><style>
+html,body{margin:0;height:100%%;background:#000;overflow:hidden}
+input{width:100%%;height:100%%;box-sizing:border-box;background:#000;color:#fff;border:0;border-bottom:1px solid #555;
+outline:0;padding:0;font:%dpx -apple-system,sans-serif;caret-color:#fff}
+input:focus{border-color:#fff}input::placeholder{color:#777}</style>
+<input maxlength="300" autocomplete="off" spellcheck="false" placeholder="what are you up to?">
+<script>const i=document.querySelector("input");i.addEventListener("keydown",e=>{
+if(e.key==="Enter"&&i.value.trim())webkit.messageHandlers.offhours.postMessage(i.value)})</script>]]
+
+-- The line to type into. It takes the keyboard only when clicked.
+local function ask(f, y)
+  local size = math.floor(math.min(f.w, f.h) * 0.026)
+  local uc = hs.webview.usercontent.new("offhours")
+  uc:setCallback(function(msg) M.say(tostring(msg.body)) end)
+  local v = hs.webview.new({ x = f.x + f.w * 0.08, y = f.y + y, w = math.min(f.w * 0.84, 1100), h = size * 2.2 },
+    { developerExtrasEnabled = false }, uc)
+  v:windowStyle({ "borderless", "nonactivating" }):allowTextEntry(true)
+  v:level(hs.canvas.windowLevels.screenSaver + 1)
+  v:behaviorAsLabels({ "canJoinAllSpaces", "stationary" })
+  v:html(PAGE:format(size))
+  v:show()
+  put(v)
 end
 
 local function cover(screen, build)
@@ -85,17 +175,20 @@ local function cover(screen, build)
   c:behavior({ "canJoinAllSpaces", "stationary" })
   local els = { { type = "rectangle", action = "fill", fillColor = { white = 0 }, trackMouseDown = true } }
   for _, e in ipairs(build(f.w, f.h)) do els[#els + 1] = e end
-  els[#els + 1] = voButton(f.w, f.h)
   c:appendElements(els)
-  c:mouseCallback(function(_, msg, id)
+  c:mouseCallback(function(_, msg)
     if msg ~= "mouseDown" then return end
-    if id == "vo" then M.vo() return end
-    local now = hs.timer.secondsSinceEpoch()
-    if _G.offhoursClick and now - _G.offhoursClick < 0.5 then M.off() end
+    local now = clock()
+    local double = _G.offhoursClick and now - _G.offhoursClick < 0.5
     _G.offhoursClick = now
+    if double then
+      _G.offhoursClick = nil
+      M.say("10 minutes", "double-click")
+    end
   end)
   c:show()
-  table.insert(_G.offhoursCov, c)
+  put(c)
+  ask(f, f.h * 0.8)
 end
 
 -- iMac: the one thing, huge.
@@ -195,26 +288,22 @@ end
 -- Failsafes: ⌃⌥⌘O ends it for the night, and nothing survives past 23:00.
 local function failsafes()
   if not _G.offhoursKey then
-    _G.offhoursKey = hs.hotkey.bind({ "ctrl", "alt", "cmd" }, "o", function() dofile(SELF).off(true) end)
+    _G.offhoursKey = hs.hotkey.bind({ "ctrl", "alt", "cmd" }, "o", function() dofile(SELF).off("hotkey") end)
   end
   if _G.offhoursStop then _G.offhoursStop:stop() end
   local t = os.date("*t")
   local secs = (LAST_HOUR - t.hour) * 3600 - t.min * 60 - t.sec
   if secs < 60 then secs = 60 end
-  _G.offhoursStop = hs.timer.doAfter(secs, function() dofile(SELF).off(true) end)
+  _G.offhoursStop = hs.timer.doAfter(secs, function() dofile(SELF).off("23:00") end)
+  beat()
 end
 
-function M.show(path)
-  if onAir() then
-    _G.offhoursPath = path
-    lift(BREAK)
-    return "on air, trying again in 10 minutes"
-  end
+-- waited: seconds between when the cover was due and when it came, nil if shown by hand
+function M.show(path, waited)
+  pending()
   delete()
-  if _G.offhoursTimer then _G.offhoursTimer:stop() end
-  _G.offhoursTimer = nil
   failsafes()
-  _G.offhoursCov, _G.offhoursPath = {}, path
+  _G.offhoursPath = path
   local p = hs.json.read(path)
   if not p then return "no pick at " .. path end
   local shown = 0
@@ -223,9 +312,94 @@ function M.show(path)
     if f.h > f.w then cover(s, dell(p)) else cover(s, imac(p)) end
     shown = shown + 1
   end
+  _G.offhoursShown = clock()
+  remember("up", path)
+  log("up", { headline = p.headline, waited = waited })
   -- apps opened with `open -g` take a few seconds to make their windows
   hs.timer.doAfter(6, function() M.arrange() end)
   return shown .. " screens: " .. p.headline
+end
+
+-- A minute's notice, top right of the iMac. It never takes a click or the keyboard.
+local function notice()
+  local f = hs.screen.primaryScreen():frame()
+  local c = hs.canvas.new({ x = f.x + f.w - 440, y = f.y + 24, w = 416, h = 64 })
+  c:level(hs.canvas.windowLevels.floating)
+  c:behavior({ "canJoinAllSpaces", "stationary" })
+  c:appendElements({ { type = "rectangle", action = "fill", fillColor = { white = 0 } },
+    text("Off the computer in a minute.", 24, { white = 1 }, FONT, 20, 16, 390, 36) })
+  c:show()
+  put(c)
+end
+
+-- Bring the cover up in this many minutes, or as soon after as it's polite.
+function M.wait(minutes, path)
+  pending()
+  delete()
+  if tonumber(os.date("%H")) >= LAST_HOUR then return M.off("23:00") end
+  failsafes()
+  _G.offhoursPath = path
+  local due, onAir, why, check = clock() + minutes * 60, nil, "", nil
+  remember("waiting", path, due)
+  log("waiting", { minutes = math.floor(minutes) })
+
+  local function up()
+    local first = _G.offhoursUp ~= os.date("%Y-%m-%d")
+    _G.offhoursUp = os.date("%Y-%m-%d")
+    M.show(path, math.floor(clock() - due))
+    if first then cli({ "up" }) end
+  end
+
+  -- fn runs only when nothing is on air; otherwise look again in a minute
+  local function ifQuiet(fn)
+    cli({ "busy" }, function(out)
+      local now = (out or "check failed"):match("^%s*(.-)%s*$")
+      if now ~= "" then onAir = clock() end
+      if now ~= why then log("on air", { what = now, before = why }) end
+      why = now
+      if clock() < due or (onAir and clock() - onAir < AFTER_AIR) then
+        delete()
+        after(60, check)
+        return
+      end
+      fn()
+    end)
+  end
+
+  local function pause(since)
+    local need = PAUSE
+    if clock() - since > PATIENCE then need = 2 end
+    if hs.host.idleTime() >= need then return ifQuiet(up) end
+    after(1, function() pause(since) end)
+  end
+
+  check = function()
+    ifQuiet(function()
+      notice()
+      log("notice")
+      after(60, function() pause(clock()) end)
+    end)
+  end
+
+  -- start looking 10 minutes early, to know about a recording that has only just ended
+  after(math.max(0.1, minutes * 60 - AFTER_AIR), check)
+  return "back in " .. minutes .. " minutes, or when you're done recording"
+end
+
+-- After a Hammerspoon reload: carry on with tonight, if there is one.
+function M.resume()
+  local t = hs.json.read(STATE)
+  if not t or t.date ~= os.date("%Y-%m-%d") or tonumber(os.date("%H")) >= LAST_HOUR then return "nothing to resume" end
+  _G.offhoursIs = t.is
+  log("reload", { cover = t.is })
+  if t.is == "off" then
+    beat()
+  elseif t.is == "up" then
+    M.show(t.path)
+  else
+    M.wait(math.max(0, (t.due - clock()) / 60), t.path)
+  end
+  return "resumed: " .. t.is
 end
 
 return M

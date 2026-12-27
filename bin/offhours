@@ -4,7 +4,9 @@
   offhours                 pick tonight's thing and show it
   offhours show            re-show tonight's pick
   offhours pick            print the pick, show nothing
-  offhours vo              recording a voiceover: an hour off (also a link on the cover itself)
+  offhours say "..."       tell it what you're up to; prints its answer (the line on the cover does this)
+  offhours vo              recording a voiceover: an hour off
+  offhours busy            what it must not interrupt right now: recording, call, or nothing
   offhours off           done for tonight: cover down, no re-cover
   offhours off --hard      same, and if Hammerspoon hangs, kill and relaunch it
   offhours computah on|off the opt-in PC treat (an invitation to play on the 4K)
@@ -16,8 +18,10 @@ lights-out page (tailnet :4170) has a "screens back" button; from the laptop,
 `ssh imacpro ~/.dotfiles/bin/offhours off --hard`.
 
 The iMac gets the one thing; the Dell gets Things Today, unread mail from people and what
-the robots are doing, with Messages, Weather and Discord gridded behind it. A double-click
-lifts the cover for 10 minutes, then it comes back (until 23:00).
+the robots are doing, with Messages, Weather and Discord gridded behind it. It waits for a
+pause in your typing, gives a minute's notice, and stays away from recordings, streams and calls
+until 10 minutes after they end. Type on the cover what you're up to and it decides how long you
+get; every extra break in one night is shorter. A double-click asks for 10 minutes.
 The pick comes from headless Claude reading the private vault note (EJ's memo plus Context)
 and falls back to the memo's default. Runs daily at 17:00 via com.ejfox.offhours.
 """
@@ -46,6 +50,10 @@ CLAUDE = f'{HOME}/.claude/local/claude'
 COMPUTAH = f'{HOME}/.dotfiles/bin/computah'
 HS = '/usr/local/bin/hs'
 LABEL = 'com.ejfox.offhours'
+OBS_CMD = f'{HOME}/.dotfiles/bin/obs-cmd'
+ASKS = f'{STATE}/asks.json'
+LOGS = f'{HOME}/.local/share/usage-logs/offhours'
+BREAKS = [30, 15, 10, 5]  # the most minutes for the 1st, 2nd, 3rd, 4th break of the night; then none
 
 VAULT = f'{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/ejfox'
 MASTODON = 'ejfox'
@@ -317,6 +325,123 @@ def mail_from_people():
         return None
 
 
+def log(evt, **d):
+    """One line in tonight's log, next to the ones offhours.lua writes."""
+    d.update(ts=dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), evt=evt)
+    with open(f'{LOGS}/{dt.date.today()}.jsonl', 'a') as f:
+        f.write(json.dumps(d) + '\n')
+
+
+def busy():
+    """Why the cover must stay away right now: 'recording', 'call', or ''."""
+    if sh([OBS_CMD, 'busy'], timeout=12) == 'busy':
+        return 'recording'
+    # macOS keeps a list of who has the microphone open. OBS and the audio routers hold it all day.
+    pid = ''
+    for line in sh(['pmset', '-g', 'assertions'], timeout=10).splitlines():
+        m = re.search(r'Created for PID: (\d+)', line)
+        if m:
+            pid = m.group(1)
+        if 'Resources:' in line and 'audio-in' in line and pid:
+            app = sh(['ps', '-o', 'comm=', '-p', pid])
+            if app and not re.search(r'/OBS|Loopback|Rogue Amoeba|Hammerspoon|coreaudiod|audio-?hijack', app, re.I):
+                return 'call'
+    return ''
+
+
+def asks_tonight():
+    try:
+        a = json.loads(read(ASKS))
+        if a['date'] == dt.date.today().isoformat():
+            return a['n']
+    except (ValueError, KeyError):
+        pass
+    return 0
+
+
+def minutes_in(t):
+    """'20 min', 'an hour', 'half an hour', '1.5 hours', 'gimme 20' -> minutes, or None"""
+    if 'half an hour' in t or 'half hour' in t:
+        return 30
+    m = re.search(r'(\d+(?:\.\d+)?|\ban?\b|\bone\b|\btwo\b)\s*(hours?|hrs?|h|minutes?|mins?|m)\b', t)
+    if m:
+        n = {'a': 1, 'an': 1, 'one': 1, 'two': 2}.get(m.group(1))
+        if n is None:
+            n = float(m.group(1))
+        if m.group(2).startswith('h'):
+            n *= 60
+        return int(n)
+    m = re.search(r'\b(?:gimme|give me|need|just|another)\s+(\d+)\b', t) or re.fullmatch(r'(\d+)', t)
+    if m:
+        return int(m.group(1))
+    return None
+
+
+def answer(text, asks, think):
+    """(reply, minutes, kind). kind: air = real work, any length; break = minutes run out; stay; off = gone for the night."""
+    t = text.lower().replace('\u2019', "'").strip(' .!')
+    if re.search(r"\bgo away\b|leave me alone|not tonight|\bturn off\b|\boff for (tonight|the night)\b", t):
+        return "Okay. It's your night.", 0, 'off'
+    if re.search(r"\b(done|finished) (for|with)\b|\bcalling it\b|good ?night|^(i'm )?done$", t):
+        return 'Good. Go.', 0, 'stay'
+    if re.search(r"\b(vo|voice ?over|record(ing)?|streaming|going live|(on|have|got|in) an? (call|meeting|interview)|podcast|facetime|zoom)\b", t):
+        n = min(max(minutes_in(t) or 60, 10), 180)
+        if n == 60:
+            return "Oh, that's fine. Here, have an hour.", 60, 'air'
+        return f"Oh, that's fine. {n} minutes.", n, 'air'
+    if re.search(r"\bone (more|last|quick) thing\b|\breal quick\b|\bjust (gotta|have to|need to|wanna|want to)\b", t):
+        return 'Next step in the midori. Draw the arrow. Tomorrow.', 0, 'stay'
+    if asks >= len(BREAKS):
+        return "That's enough breaks. Go do the thing.", 0, 'stay'
+    cap, want = BREAKS[asks], minutes_in(t)
+    if want is None:
+        got = think(text, cap) or {}
+        want = min(int(got.get('minutes', 10)), cap)
+        if want <= 0:
+            return got.get('reply') or 'Leave it for tomorrow.', 0, 'stay'
+        return got.get('reply') or f'Okay, {want} minutes.', want, 'break'
+    if want > cap:
+        return f'You can have {cap}.', cap, 'break'
+    return f'Okay, {want} minutes.', want, 'break'
+
+
+def think(text, cap):
+    """A small model reads anything the rules above don't know. None when it can't answer in time."""
+    schema = {'type': 'object', 'required': ['reply', 'minutes'],
+              'properties': {'reply': {'type': 'string'}, 'minutes': {'type': 'integer', 'minimum': 0, 'maximum': cap}}}
+    prompt = (f'It is {dt.datetime.now():%H:%M}. EJ asked you to help him stay off the work computer in the evening. The screens are covered and '
+              f'he just typed why he wants them back: "{text[:300]}"\nDecide how many minutes he gets, 0 to {cap}. Something that needs doing '
+              'tonight, that involves another person, or that is for the house or for fun with his hands: give what it needs. Work that can wait, '
+              'checking on things, or a feed: 0, and tell him to write the next step in the midori and leave it for tomorrow. '
+              'Reply in one plain, kind, short sentence (12 words at most). No exclamation marks, no emoji, no lecture. If you give minutes, say how many.')
+    try:
+        r = subprocess.run([CLAUDE, '-p', prompt, '--model', 'haiku', '--output-format', 'json', '--system-prompt', "You guard EJ's desk in the evening. Answer only with the requested JSON.",
+                            '--tools', '', '--strict-mcp-config', '--json-schema', json.dumps(schema), '--max-budget-usd', '0.10', '--no-session-persistence'],
+                           cwd=STATE, capture_output=True, text=True, timeout=25, stdin=subprocess.DEVNULL)
+        env = json.loads(r.stdout)
+        return env.get('structured_output') or json.loads(env.get('result') or '{}')
+    except Exception as e:
+        print(f'think failed: {type(e).__name__}', file=sys.stderr)
+        return None
+
+
+def say(text):
+    asks, by = asks_tonight(), ['rule']
+
+    def ask_model(t, cap):
+        got = think(t, cap)
+        by[0] = 'model'
+        if not got:
+            by[0] = 'model failed'
+        return got
+
+    reply, minutes, kind = answer(text, asks, ask_model)
+    if kind == 'break':
+        with open(ASKS, 'w') as f:
+            json.dump({'date': dt.date.today().isoformat(), 'n': asks + 1}, f)
+    return {'reply': reply, 'minutes': minutes, 'kind': kind, 'by': by[0], 'asks': asks}
+
+
 def open_behind():
     # Messages, Weather and Discord go behind the Dell cover; -g keeps focus where it is.
     for app in BEHIND:
@@ -436,18 +561,16 @@ def pixel():
         return f'pixel: failed ({type(e).__name__})'
 
 
-def show():
-    """Put the cover up. True when Hammerspoon says it did."""
-    lua = (f'local ok, r = pcall(function() return dofile("{LUA}").show("{TONIGHT}") end) '
-           'return ok and r or ("error: " .. tostring(r))')
+def cover(call):
+    """Run one offhours.lua function in Hammerspoon and return what it says, or ''."""
+    lua = f'local ok, r = pcall(function() return dofile("{LUA}").{call} end) return ok and r or ("error: " .. tostring(r))'
     out = sh([HS, '-c', lua], timeout=15)
     if not out:
         # no answer usually means Hammerspoon isn't running: start it in the background and try once more
         sh(['open', '-g', '-a', 'Hammerspoon'])
         time.sleep(8)
         out = sh([HS, '-c', lua], timeout=15)
-    print(out or 'hammerspoon did not answer')
-    return 'screens:' in out
+    return out or 'hammerspoon did not answer'
 
 
 def toggle(name, args):
@@ -461,10 +584,11 @@ def toggle(name, args):
 
 def main():
     os.makedirs(STATE, exist_ok=True)
+    os.makedirs(LOGS, mode=0o700, exist_ok=True)
     cmd = (sys.argv[1:] or ['run'])[0]
     if cmd == 'off':
         # done for tonight: cover down, no 10-minute re-cover
-        out = sh([HS, '-c', f'return dofile("{LUA}").off(true)'], timeout=8)
+        out = sh([HS, '-c', f'return dofile("{LUA}").off()'], timeout=8)
         if not out and '--hard' in sys.argv:
             # failsafe: Hammerspoon isn't answering, so kill it (its canvases die with it) and relaunch
             sh(['pkill', '-x', 'Hammerspoon'])
@@ -472,9 +596,23 @@ def main():
             out = 'Hammerspoon restarted, cover gone'
         print(out or 'hammerspoon did not answer (try: offhours off --hard)')
     elif cmd == 'vo':
-        print(sh([HS, '-c', f'return dofile("{LUA}").vo("{TONIGHT}")'], timeout=8) or 'hammerspoon did not answer')
+        print(cover(f'wait(60, "{TONIGHT}")'))
+    elif cmd == 'say':
+        print(json.dumps(say(' '.join(sys.argv[2:]))))
+    elif cmd == 'busy':
+        print(busy())
+    elif cmd == 'up':
+        # offhours.lua calls this once the cover is really up, which can be long after 17:00
+        try:
+            p = json.loads(read(TONIGHT))
+        except ValueError:
+            p = dict(FALLBACK)
+        open_behind()
+        print(lights(p))
+        print(pixel())
+        print(computah_treat())
     elif cmd == 'show':
-        show()
+        print(cover(f'show("{TONIGHT}")'))
     elif cmd == 'pick':
         print(json.dumps(pick(), indent=1))
     elif cmd == 'computah':
@@ -496,11 +634,9 @@ def main():
             return
         p = pick()
         print(p['date'], p['headline'])
-        open_behind()
-        if show():
-            print(lights(p))
-        print(pixel())
-        print(computah_treat())
+        log('pick', headline=p['headline'], steps=p['steps'], room=p['room'], default=p['headline'] == FALLBACK['headline'],
+            things=len(p['things'] or []), mail=p['mail'])
+        print(cover(f'wait(0, "{TONIGHT}")'))
     else:
         print(__doc__)
 
