@@ -177,10 +177,89 @@ def check_sql_delete(cmd):
               "after typing a literal 'yes'")
 
 
+DISCORD = re.compile(r"^https?://([\w-]+\.)*discord(app)?\.com(/|$)")
+SEARCH = re.compile(r"^\s*(from|in|has|mentions|before|after|during|pinned|authorType)\s?:")
+SAFE_KEYS = {"escape", "esc", "pageup", "pagedown", "home", "end", "up", "down", "left", "right", "arrowup",
+             "arrowdown", "arrowleft", "arrowright", "backspace", "delete", "cmd+a", "cmd+f"}
+SAFE_JS = re.compile(r"^[\s(]*document\.activeElement(\.(tagName|getAttribute\(['\"][\w-]+['\"]\)))?"
+                     r"(\s*\|\|\s*['\"]\w*['\"])?[\s);]*$")
+
+
+def tab_urls(transcript):
+    urls = {}
+    try:
+        with open(transcript, "rb") as f:
+            f.seek(max(0, os.path.getsize(transcript) - 8_000_000))
+            lines = f.read().decode("utf-8", "ignore").split("\n")
+    except Exception:
+        return urls
+    for line in lines:
+        if '"tool_result"' not in line or "tabId" not in line:
+            continue
+        for tab, url in re.findall(r'tabId (\d+): \\"(?:(?!tabId \d).)*?\\" \(\\"([a-z-]+:[^"\\]+)', line) \
+                + re.findall(r'\\"tabId\\":\s*(\d+)(?:(?!tabId).)*?\\"url\\":\s*\\"([^"\\]+)', line):
+            urls[int(tab)] = url
+    return urls
+
+
+def discord_send(tool, args, urls):
+    steps = [(tool, args)]
+    if tool == "browser_batch":
+        steps = [(s.get("name", "").split("__")[-1], s.get("input") or {}) for s in args.get("actions") or [] if isinstance(s, dict)]
+    urls = dict(urls)
+    for name, a in steps:
+        tab = a.get("tabId")
+        if name == "navigate":
+            url = str(a.get("url", ""))
+            if url not in ("back", "forward"):
+                if "://" not in url:
+                    url = "https://" + url
+                for t in [tab] if tab else list(urls) + [None]:
+                    urls[t] = url
+            continue
+        if not DISCORD.match(urls.get(tab, urls.get(None, ""))):
+            continue
+        act, text = a.get("action"), str(a.get("text", ""))
+        if name in ("form_input", "file_upload", "upload_image"):
+            return f"{name} on a Discord page"
+        if name == "javascript_tool" and not SAFE_JS.match(text):
+            return "running a script on a Discord page"
+        if act == "key" and not all(k.lower() in SAFE_KEYS for k in text.split()):
+            return f"pressing {text!r} on a Discord page"
+        if act == "type" and ("\n" in text or "\r" in text or not SEARCH.match(text)):
+            return "typing on a Discord page"
+        if "click" in str(act) and re.search(r"\b(send|sends|post|posts|repl(y|ies)|react\w*|sticker|gif|edits?|deletes?)\b", str(a.get("action_summary", "")), re.I):
+            return "a click that sends or changes a message on Discord"
+    return None
+
+
+def check_discord_browser(data):
+    args = data.get("tool_input") or {}
+    global _CMD
+    _CMD = data["tool_name"].split("__")[-1]
+    why = discord_send(_CMD, args, tab_urls(data.get("transcript_path") or ""))
+    if why:
+        block(f"{why}: the user's Chrome is signed in as the user, and nothing goes out on Discord as the user", check="discord",
+              tail="Send it from your bot's account, after the user's yes for that message. To search, type a query that "
+                   "starts with from: or in: and click the suggestion. Don't press Enter.")
+
+
+def check_discord_curl(cmd):
+    cmd = strip_heredocs(cmd, keep_if=r"\b(bash|sh|zsh|ssh)\b")
+    for part in re.findall(r"\b(?:curl|http|xh|wget)\b[^;|\n]*(?:\\\n[^;|\n]*)*", cmd):
+        if re.search(r"discord(app)?\.com/api/", part) and "/webhooks" not in part and "Authorization: Bot " not in part \
+                and re.search(r"-X\s*['\"]?(POST|PUT|PATCH|DELETE)|--request|\s(-d|--data\S*|--json|-F|--form)\b|\b(POST|PUT|PATCH|DELETE)\b", part):
+            block("writing to Discord without a bot token would go out as the user", check="discord",
+                  tail="Send it from your bot's account, after the user's yes for that message.")
+
+
 def main():
     try:
         data = json.load(sys.stdin)
     except Exception:
+        sys.exit(0)
+    if str(data.get("tool_name")).startswith("mcp__claude-in-chrome__"):
+        check_discord_browser(data)
         sys.exit(0)
     if data.get("tool_name") != "Bash":
         sys.exit(0)
@@ -197,6 +276,7 @@ def main():
     check_secret_exfil(cmd)
     check_open(cmd)
     check_shell_edit(cmd)
+    check_discord_curl(cmd)
     check_release(cmd)
     sys.exit(0)
 

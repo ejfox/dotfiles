@@ -73,6 +73,30 @@ OK_DIR = ["S=/private/tmp/x; mkdir -p $S", "mkdir -p $S/a", "mkdir ~/lab/a-test"
 g, f = load(HOOKS + "guard.py", "g"), load(HOOKS + "folder-guard.py", "f")
 wrong = [("allowed", c) for c in DANGER if not rm(g, c)] + [("blocked", c) for c in FINE if rm(g, c)] + \
         [("allowed", c) for c in NEW_TOP if not folder(f, c)] + [("blocked", c) for c in OK_DIR if folder(f, c, HOME)]
+
+def curl(cmd):
+    try: g.check_discord_curl(cmd)
+    except Blocked as e: return str(e)
+
+
+def act(action, text="", **k): return ("computer", {"action": action, "text": text, "tabId": 1, **k})
+def batch(*steps): return ("browser_batch", {"actions": [{"name": n, "input": i} for n, i in steps]})
+def go(url): return ("navigate", {"url": url, "tabId": 1})
+
+
+D, E = "https://discord.com/channels/1/2", "https://example.com/"
+SENDS = [(act("type", "hello"), D), (act("key", "Enter"), D), (act("key", "Return"), D), (act("type", "from: me\n"), D), (act("key", "Down Enter"), D),
+         (batch(go(D), act("type", "hi")), E), (batch(act("type", "hi"), go(E)), D), (batch(go("discord.com/app"), act("key", "Enter")), E),
+         (("javascript_tool", {"text": "document.activeElement.click()", "tabId": 1}), D), (("form_input", {"value": "x", "tabId": 1}), D),
+         (("file_upload", {"tabId": 1}), D), (act("left_click", action_summary="Sends the message"), D), (act("type", "hi"), "https://ptb.discord.com/x")]
+READS = [(act("screenshot"), D), (act("scroll"), D), (act("type", "from: someone AI"), D), (act("key", "Escape"), D), (act("type", "hello"), E),
+         (act("key", "Enter"), E), (act("left_click", action_summary="Runs the search from the suggestion list"), D), (batch(go(E), act("type", "hi")), D),
+         (("javascript_tool", {"text": "(document.activeElement.getAttribute('aria-label')||'none')", "tabId": 1}), D), (("get_page_text", {"tabId": 1}), D),
+         (act("type", "hi"), "https://notdiscord.com/"), (act("key", "Enter"), "https://example.com/?u=https://discord.com/")]
+wrong += [("allowed", s) for s, u in SENDS if not g.discord_send(*s, {1: u})] + [("blocked", s) for s, u in READS if g.discord_send(*s, {1: u})]
+API = "https://discord.com/api/v10/channels/1/messages"
+wrong += [("allowed", c) for c in [f"curl -X POST {API} -H 'Authorization: abc' -d '{{}}'", f"curl {API} --json '{{}}'"] if not curl(c)] + \
+         [("blocked", c) for c in [f"curl {API}", f"curl -X POST {API} -H 'Authorization: Bot abc' -d x", "rg 'discord.com/api' ."] if curl(c)]
 for w in wrong: print("WRONG:", *w)
 
 if len(sys.argv) > 3:
