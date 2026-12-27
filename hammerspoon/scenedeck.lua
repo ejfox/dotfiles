@@ -1,7 +1,8 @@
 -- scenedeck.lua : scene switcher for OBS, a virtual stream deck: a slim strip docked along the
 -- bottom of the Dell with the CLIP button (vclip.lua) at its right end, only the scenes used for
--- streaming (not the part scenes), color coded, with little diagrams. Under the tiles, one control row (record + 1080p60/4K30,
--- overlay toggles with presets, Office lights) so the OBS window can stay buried.
+-- streaming (not the part scenes), color coded, with little diagrams. After the tiles,
+-- NEXT (the show's next cue, clicker.lua) and the show clock. Under them, one control row (record, what
+-- OBS is set for, overlay toggles with presets, Office lights) so the OBS window can stay buried.
 -- One tile per main-canvas scene (no "Part ·", no vertical "V "), in OBS's own order. Color =
 -- lane (the word before the "·"). The diagram is that scene's real layout, drawn from the scene
 -- JSON: solid = camera, outlined = everything else. The filled tile is on air.
@@ -21,14 +22,16 @@ local HANDS_OFF = { ["OBS"] = true, ["OBS Studio"] = true, ["1Password"] = true,
 local CW, CH = 1920, 1080
 local view, ws, retry
 local names, live   -- names = OBS's scene list once the websocket answers; until then the JSON's
-local ctl = { rec = false, res = "1080", items = {} }   -- the control row, as OBS last reported it
+local ctl = { rec = false, profile = "", items = {} }  -- the control row, as OBS last reported it
 local BUS = "Part · Overlay Bus"   -- its browser sources are the overlay toggles
 local LIGHTS = os.getenv("HOME") .. "/.dotfiles/bin/office-lights"
--- 4K is 30 fps: measured 2026-12-18, a 4K canvas at 60 renders 14 ms/frame here and drops to 43 fps
-local RES = {
-  ["1080"] = { baseWidth = 1920, baseHeight = 1080, outputWidth = 1920, outputHeight = 1080, fpsNumerator = 60, fpsDenominator = 1 },
-  ["4k"] = { baseWidth = 3840, baseHeight = 2160, outputWidth = 3840, outputHeight = 2160, fpsNumerator = 30, fpsDenominator = 1 },
-}
+-- a profile sets picture size, frame rate, bitrate, tracks and stream key in one go. Record is 4K at 30:
+-- measured 2026-12-18, a 4K canvas at 60 renders 14 ms/frame here and drops to 43 fps
+local PROFILE = { record = "Coding · YouTube", youtube = "Live · YouTube", twitch = "Gaming · Twitch" }
+-- Every scene change is EJ's Move, except around the stingers: OBS cuts into them (each one's own
+-- transition override), and leaving one from here is a cut too.
+local STINGER = { ["Show · Title"] = true, ["Show · Bumper"] = true }
+local SIGNATURE = "Move"
 -- overlay presets: the Overlay Bus sources left on
 local PRESET = {
   full = { ["Overlay"] = true, ["Overlay · Bottom Bar"] = true, ["Chat"] = true },
@@ -182,9 +185,13 @@ M.HTML = [[
   .slim .cap{display:grid;grid-template-columns:1fr auto;flex:1;min-width:0;gap:2px 6px;font-size:13px;}
   .slim .sub{grid-area:2/1/3/3;}
   .slim .lane,.slim .key{font-size:9px;}
-  .slim #ctl{flex-wrap:nowrap;justify-content:space-between;gap:12px;padding:5px 9px;font-size:10px;}
-  .slim .g{flex-wrap:nowrap;gap:4px;}
+  .slim #ctl{flex-wrap:nowrap;justify-content:space-between;gap:8px;padding:5px 9px;font-size:10px;}
+  .slim .g{flex-wrap:nowrap;gap:3px;}
+  .slim .c{padding:.4em .65em;}
   .slim .tip{display:none;}
+  /* the last two cells: the next cue (press = play it) and the show clock */
+  .t.next{--c:#f2f2f2;}
+  #clock{width:100%;height:0;min-height:100%;border:0;pointer-events:none;box-shadow:0 0 0 .5px rgba(255,255,255,.16);}
 </style></head><body class="off"><div id="deck"></div><div id="ctl"></div>
 <script>
   const deck = document.getElementById("deck");
@@ -202,13 +209,13 @@ M.HTML = [[
       if (s > size) { size = s; best = c; }
     }
     deck.style.gridTemplateColumns = "repeat(" + best + ",1fr)";
-    deck.style.gridAutoRows = "1fr";
+    deck.style.gridAutoRows = "minmax(0,1fr)";
   }
   function mark(){
     for (const b of deck.children) b.classList.toggle("on", b.dataset.n === live);
   }
   function setScenes(tiles){
-    deck.textContent = "";
+    for (const b of deck.querySelectorAll("[data-n]")) b.remove();   // the clock stays: moving an iframe reloads it
     for (const t of tiles) {
       const b = document.createElement("button");
       b.className = "t"; b.dataset.n = t.name; b.style.setProperty("--c", t.color);
@@ -219,14 +226,28 @@ M.HTML = [[
       b.title = t.name;
       // fire on press, and light the tile now: OBS confirms (or corrects) a moment later
       b.addEventListener("pointerdown", () => { post({ scene: t.name }); live = t.name; mark(); });
-      deck.appendChild(b);
+      deck.insertBefore(b, nextTile);
     }
     fit(); mark();
   }
+  // the next cue in the show's rundown. clicker.lua keeps the place and sends the name
+  const nextTile = document.createElement("button");
+  nextTile.className = "t next";
+  nextTile.innerHTML = '<span class="cap"><span class="lane">next ▸</span><span class="sub"></span></span>';
+  nextTile.addEventListener("pointerdown", () => post({ next: true }));
+  function setNext(name){ nextTile.querySelector(".sub").textContent = name; }
+  const clock = document.createElement("iframe");
+  clock.id = "clock";
+  deck.append(nextTile, clock);
+  function loadClock(){   // wait for the overlay server: a failed iframe never retries
+    const url = "http://localhost:7788/show/clock.html";
+    fetch(url, { mode: "no-cors" }).then(() => { clock.src = url; }, () => setTimeout(loadClock, 5000));
+  }
+  loadClock();
   function setLive(name){ live = name; document.body.classList.remove("off"); mark(); }
   function setOff(){ document.body.classList.add("off"); }
   function post(m){ if (window.webkit) webkit.messageHandlers.scenedeck.postMessage(m); }
-  // the control row. c = { rec, res, items: [{ id, name, on }] } as OBS reports it
+  // the control row. c = { rec, profile, items: [{ id, name, on }] } as OBS reports it
   const ctl = document.getElementById("ctl");
   function group(label){
     const g = document.createElement("div");
@@ -251,8 +272,8 @@ M.HTML = [[
     if (Array.isArray(c.items)) items = c.items;
     const rec = group("REC");
     button(rec, "● rec", c.rec, { rec: true }, true).classList.add("rec");
-    button(rec, "1080p60", c.res === "1080", { res: "1080" }, false);
-    button(rec, "4K30", c.res === "4k", { res: "4k" }, false);
+    const set = group("FOR");
+    for (const p of ["record", "youtube", "twitch"]) button(set, p, c.profile === p, { profile: p }, false);
     const ov = group("OVERLAY");
     for (const p of ["full", "chat", "clean"]) button(ov, p, false, { preset: p }, false);
     const gap = document.createElement("span");
@@ -283,6 +304,7 @@ function M.state()
 end
 
 local function pushLive()
+  if live and type(_G.clicker) == "table" then _G.clicker.sceneChanged(live) end
   if live then js("setLive(" .. hs.json.encode({ live }):sub(2, -2) .. ")") end
 end
 
@@ -301,11 +323,26 @@ local function request(kind, data)
   ws:send(hs.json.encode({ op = 6, d = { requestType = kind, requestId = kind, requestData = data } }), false)
 end
 
+-- leave a stinger: cut, wait for the cut to be over, put the Move back. In order, and the Move
+-- comes back even if OBS refuses the scene
+local function cutTo(scene)
+  if not ws then return end
+  ws:send(hs.json.encode({ op = 8, d = { requestId = "cutTo", haltOnFailure = false, executionType = 0, requests = {
+    { requestType = "SetCurrentSceneTransition", requestData = { transitionName = "Cut" } },
+    { requestType = "SetCurrentProgramScene", requestData = { sceneName = scene } },
+    { requestType = "Sleep", requestData = { sleepMillis = 200 } },
+    { requestType = "SetCurrentSceneTransition", requestData = { transitionName = SIGNATURE } },
+  } } }), false)
+  request("GetCurrentProgramScene")
+end
+
 -- a message from the page: one press
 local function onPage(b)
   if b.ready then
     push()
     pushCtl()
+  elseif b.scene and STINGER[live] and b.scene ~= live then
+    cutTo(b.scene)
   elseif b.scene then
     request("SetCurrentProgramScene", { sceneName = b.scene })
   elseif b.item then
@@ -319,16 +356,23 @@ local function onPage(b)
     hs.task.new(LIGHTS, nil, { b.light }):start()
   elseif b.rec then
     request("ToggleRecord")
-  elseif b.res then
-    -- OBS refuses while recording or streaming, and applies a change a beat after it answers:
-    -- either way, read back what it really is once it has settled
-    request("SetVideoSettings", RES[b.res])
-    hs.timer.doAfter(1, function() request("GetVideoSettings") end)
+  elseif b.next then
+    if type(_G.clicker) == "table" then _G.clicker.press("next") end
+  elseif b.profile then
+    -- OBS refuses while recording or streaming: either way, read back which one it is on
+    request("SetCurrentProfile", { profileName = PROFILE[b.profile] })
+    hs.timer.doAfter(1, function() request("GetProfileList") end)
   end
 end
 
+-- save the last 60 seconds (the Flipper's hold OK). The CLIP button says how it went
+local function clipSays(kind, text)
+  if type(_G.vclip) == "table" then _G.vclip.js("done('" .. kind .. "','" .. text .. "')") end
+end
+function M.clip() request("GetReplayBufferStatus") end
+
 -- what OBS answered, by request type
-local onResponse = {}
+local onResponse, onRefused = {}, {}
 function onResponse.GetSceneList(r)
   table.sort(r.scenes, function(a, b) return a.sceneIndex > b.sceneIndex end)   -- OBS lists bottom-up
   names = {}
@@ -350,11 +394,18 @@ function onResponse.GetSceneItemList(r)
   end
   pushCtl()
 end
-function onResponse.GetVideoSettings(r)
-  ctl.res = "1080"
-  if r.baseHeight > 1080 then ctl.res = "4k" end
+function onResponse.GetProfileList(r)
+  ctl.profile = ""
+  for short, name in pairs(PROFILE) do
+    if name == r.currentProfileName then ctl.profile = short end
+  end
   pushCtl()
 end
+function onResponse.GetReplayBufferStatus(r)
+  if r.outputActive then request("SaveReplayBuffer") else clipSays("ERR", "replay buffer is off") end
+end
+function onRefused.GetReplayBufferStatus() clipSays("ERR", "replay buffer is off") end
+function onRefused.SetCurrentProgramScene() request("GetCurrentProgramScene") end
 function onResponse.GetRecordStatus(r)
   ctl.rec = r.outputActive
   pushCtl()
@@ -369,6 +420,8 @@ local onEvent = {
   SceneListChanged = readList, SceneNameChanged = readList, SceneCreated = readList, SceneRemoved = readList,
   SceneItemEnableStateChanged = function() request("GetSceneItemList", { sceneName = BUS }) end,
   RecordStateChanged = function() request("GetRecordStatus") end,
+  CurrentProfileChanged = function() request("GetProfileList") end,
+  ReplayBufferSaved = function() clipSays("OK", "last 60 s saved") end,
 }
 
 local function obsRunning()
@@ -388,8 +441,8 @@ local function onMessage(raw)
   local m = hs.json.decode(raw)
   if not m then return end
   local d = m.d or {}
-  if m.op == 0 then   -- Hello: answer the password challenge; events = scenes, transitions, outputs, scene items
-    local id = { rpcVersion = 1, eventSubscriptions = 4 + 16 + 64 + 128 }
+  if m.op == 0 then   -- Hello: answer the password challenge; events = config, scenes, transitions, outputs, scene items
+    local id = { rpcVersion = 1, eventSubscriptions = 2 + 4 + 16 + 64 + 128 }
     if d.authentication then
       local cfg = hs.json.read(WSCFG)
       local secret = hs.base64.encode(hs.hash.bSHA256(cfg.server_password .. d.authentication.salt))
@@ -399,10 +452,12 @@ local function onMessage(raw)
   elseif m.op == 2 then
     request("GetSceneList")
     request("GetSceneItemList", { sceneName = BUS })
-    request("GetVideoSettings")
+    request("GetProfileList")
     request("GetRecordStatus")
   elseif m.op == 7 and d.responseData and onResponse[d.requestType] then
     onResponse[d.requestType](d.responseData)
+  elseif m.op == 7 and d.requestStatus and not d.requestStatus.result and onRefused[d.requestType] then
+    onRefused[d.requestType]()
   elseif m.op == 5 and onEvent[d.eventType] then
     onEvent[d.eventType]()
   end

@@ -7,6 +7,7 @@ _G.studio_lock = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammer
 _G.obs_lights = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/obs-lights.lua"))  -- OBS launch/quit -> Office on-air lights (guarded)
 _G.vclip = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/vclip.lua"))  -- floating CLIP button: vertical backtrack save (guarded)
 _G.scenedeck = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/scenedeck.lua"))  -- floating OBS scene switcher (guarded)
+_G.clicker = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/clicker.lua"))  -- Flipper show clicker (guarded)
 _G.tp7_unpublish = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/tp7-unpublish.lua"))  -- ✕ remove links for jams on music.tools (guarded)
 _G.trainbar = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/trainbar.lua"))  -- Metro-North strip atop the Dell (guarded)
 _G.mxwheel = select(2, pcall(dofile, os.getenv("HOME") .. "/.dotfiles/hammerspoon/mxwheel.lua"))  -- MX Master thumb wheel flips tmux windows in Ghostty, stepped (guarded)
