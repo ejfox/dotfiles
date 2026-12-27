@@ -16,6 +16,7 @@ local M = {}
 local OBS_DIR = os.getenv("HOME") .. "/Library/Application Support/obs-studio/"
 local WSCFG = OBS_DIR .. "plugin_config/obs-websocket/config.json"
 local SCENES = OBS_DIR .. "basic/scenes/EJ_Live_2026.json"
+local LOGS = OBS_DIR .. "logs"
 local DOCK_H, CLIP_W = 172, 200   -- the strip's height, and the CLIP button's share of its width
 -- the same apps bin/dell-mcp never moves
 local HANDS_OFF = { ["OBS"] = true, ["OBS Studio"] = true, ["1Password"] = true, ["Deskflow"] = true, ["Hammerspoon"] = true }
@@ -189,6 +190,7 @@ M.HTML = [[
   .slim .g{flex-wrap:nowrap;gap:3px;}
   .slim .c{padding:.4em .65em;}
   .slim .tip{display:none;}
+  .t:nth-child(-n+2){grid-column:span 2;}
   /* the last cell: the next cue (press = play it) */
   .t.next{--c:#f2f2f2;}
 </style></head><body class="off"><div id="deck"></div><div id="ctl"></div>
@@ -197,7 +199,7 @@ M.HTML = [[
   let live = "";
   // pick the column count that makes the tiles biggest for this window shape
   function fit(){
-    const n = deck.children.length;
+    const n = deck.children.length + 2;   // the two most used scenes are double wide
     const slim = innerHeight < 260;
     document.body.classList.toggle("slim", slim);
     let shape = 1.3;   // a tile's width over its height
@@ -365,8 +367,27 @@ function M.clip() request("GetReplayBufferStatus") end
 
 -- what OBS answered, by request type
 local onResponse, onRefused = {}, {}
+-- how often each scene went live, from the logs OBS keeps (about its last 10 runs)
+local function usage()
+  local n = {}
+  for file in hs.fs.dir(LOGS) do
+    local f = file:match("%.txt$") and io.open(LOGS .. "/" .. file)
+    if f then
+      for name in f:read("a"):gmatch("witched to scene '([^']+)'") do n[name] = (n[name] or 0) + 1 end
+      f:close()
+    end
+  end
+  return n
+end
+-- most used first. Sorted only when the list loads, so no tile moves under the mouse during a show
 function onResponse.GetSceneList(r)
-  table.sort(r.scenes, function(a, b) return a.sceneIndex > b.sceneIndex end)   -- OBS lists bottom-up
+  local ok, n = pcall(usage)
+  if not ok then n = {} end
+  table.sort(r.scenes, function(a, b)
+    local x, y = n[a.sceneName] or 0, n[b.sceneName] or 0
+    if x ~= y then return x > y end
+    return a.sceneIndex > b.sceneIndex   -- OBS lists bottom-up
+  end)
   names = {}
   for _, s in ipairs(r.scenes) do names[#names + 1] = s.sceneName end
   live = r.currentProgramSceneName
