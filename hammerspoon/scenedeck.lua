@@ -1,7 +1,7 @@
 -- scenedeck.lua : scene switcher for OBS, a virtual stream deck: a slim strip docked along the
 -- bottom of the Dell with the CLIP button (vclip.lua) at its right end, only the scenes used for
 -- streaming (not the part scenes), color coded, with little diagrams. After the tiles,
--- NEXT (the show's next cue, clicker.lua) and the show clock. Under them, one control row (record, what
+-- NEXT (the show's next cue, clicker.lua). Under them, one control row (record, what
 -- OBS is set for, overlay toggles with presets, Office lights) so the OBS window can stay buried.
 -- One tile per main-canvas scene (no "Part ·", no vertical "V "), in OBS's own order. Color =
 -- lane (the word before the "·"). The diagram is that scene's real layout, drawn from the scene
@@ -189,11 +189,8 @@ M.HTML = [[
   .slim .g{flex-wrap:nowrap;gap:3px;}
   .slim .c{padding:.4em .65em;}
   .slim .tip{display:none;}
-  /* the last two cells: the next cue (press = play it) and the show clock */
+  /* the last cell: the next cue (press = play it) */
   .t.next{--c:#f2f2f2;}
-  /* pinned inside its own cell: WebKit gives an iframe that is itself a grid item the wrong height (2026-12-27) */
-  #clock{position:relative;min-width:0;min-height:0;box-shadow:0 0 0 .5px rgba(255,255,255,.16);}
-  #clock iframe{position:absolute;inset:0;width:100%;height:100%;border:0;pointer-events:none;}
 </style></head><body class="off"><div id="deck"></div><div id="ctl"></div>
 <script>
   const deck = document.getElementById("deck");
@@ -217,7 +214,7 @@ M.HTML = [[
     for (const b of deck.children) b.classList.toggle("on", b.dataset.n === live);
   }
   function setScenes(tiles){
-    for (const b of deck.querySelectorAll("[data-n]")) b.remove();   // the clock stays: moving an iframe reloads it
+    for (const b of deck.querySelectorAll("[data-n]")) b.remove();
     for (const t of tiles) {
       const b = document.createElement("button");
       b.className = "t"; b.dataset.n = t.name; b.style.setProperty("--c", t.color);
@@ -238,15 +235,7 @@ M.HTML = [[
   nextTile.innerHTML = '<span class="cap"><span class="lane">next ▸</span><span class="sub"></span></span>';
   nextTile.addEventListener("pointerdown", () => post({ next: true }));
   function setNext(name){ nextTile.querySelector(".sub").textContent = name; }
-  const cell = document.createElement("div"), clock = document.createElement("iframe");
-  cell.id = "clock";
-  cell.append(clock);
-  deck.append(nextTile, cell);
-  function loadClock(){   // wait for the overlay server: a failed iframe never retries
-    const url = "http://localhost:7788/show/clock.html";
-    fetch(url, { mode: "no-cors" }).then(() => { clock.src = url; }, () => setTimeout(loadClock, 5000));
-  }
-  loadClock();
+  deck.append(nextTile);
   function setLive(name){ live = name; document.body.classList.remove("off"); mark(); }
   function setOff(){ document.body.classList.add("off"); }
   function post(m){ if (window.webkit) webkit.messageHandlers.scenedeck.postMessage(m); }
