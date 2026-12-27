@@ -4,7 +4,8 @@
   offhours                 pick tonight's thing and show it
   offhours show            re-show tonight's pick
   offhours pick            print the pick, show nothing
-  offhours off             done for tonight: cover down, no re-cover
+  offhours vo              recording a voiceover: an hour off (also a link on the cover itself)
+  offhours off           done for tonight: cover down, no re-cover
   offhours off --hard      same, and if Hammerspoon hangs, kill and relaunch it
   offhours computah on|off the opt-in PC treat (an invitation to play on the 4K)
   offhours lights on|off   opt-in: the room lights follow the pick
@@ -470,6 +471,8 @@ def main():
             sh(['open', '-g', '-a', 'Hammerspoon'])
             out = 'Hammerspoon restarted, cover gone'
         print(out or 'hammerspoon did not answer (try: offhours off --hard)')
+    elif cmd == 'vo':
+        print(sh([HS, '-c', f'return dofile("{LUA}").vo("{TONIGHT}")'], timeout=8) or 'hammerspoon did not answer')
     elif cmd == 'show':
         show()
     elif cmd == 'pick':

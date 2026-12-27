@@ -2,6 +2,7 @@
 """obs-cmd — small questions and nudges for the iMac OBS over its websocket.
 
   obs-cmd live          prints live / idle / down (is OBS streaming?)
+  obs-cmd busy          prints busy / idle / down (is OBS streaming or recording?)
   obs-cmd scene NAME    switch the program scene (waits up to 60 s for OBS to come up)
   obs-cmd fpv           FPV is ready on computah: switch to "Game · computah" and post a notification.
                         Called over ssh by computah's stream-ready.ps1 -Fpv (fewer
@@ -42,6 +43,16 @@ def main(args):
     if cmd == "live":
         c = connect()
         print("down" if c is None else ("live" if c.get_stream_status().output_active else "idle"))
+        return 0
+
+    if cmd == "busy":
+        c = connect()
+        if c is None:
+            print("down")
+        elif c.get_stream_status().output_active or c.get_record_status().output_active:
+            print("busy")
+        else:
+            print("idle")
         return 0
 
     if cmd in ("scene", "fpv"):

@@ -2,12 +2,14 @@
 -- The iMac gets the one thing; the Dell gets Things Today, mail from people and the robots,
 -- with Messages, Weather and Discord gridded behind it. A double-click lifts the cover for
 -- 10 minutes, then it comes back (until 23:00). `offhours off` ends it for the night.
+-- "actually, I'm gonna record a VO" (bottom right, one click) lifts it for an hour. It never
+-- comes down while OBS is recording or streaming: it waits and asks again every 10 minutes.
 -- Loaded on demand by bin/offhours via `hs -c dofile(...)`; init.lua stays untouched.
 local M = {}
 local SELF = "/Users/ejfox/.dotfiles/hammerspoon/offhours.lua"
 local FONT, BOLD = ".AppleSystemUIFont", ".AppleSystemUIFontBold"
 local GREY, DIM, FAINT = { white = 0.85 }, { white = 0.45 }, { white = 0.22 }
-local BREAK, LAST_HOUR = 600, 23
+local BREAK, VO, LAST_HOUR = 600, 3600, 23
 local MAX_THINGS = 8 -- a longer Today list would run into the footer
 
 local function delete()
@@ -15,27 +17,65 @@ local function delete()
   _G.offhoursCov = nil
 end
 
+local function after(seconds, fn)
+  if _G.offhoursTimer then _G.offhoursTimer:stop() end
+  _G.offhoursTimer = hs.timer.doAfter(seconds, fn)
+end
+
+-- Cover down now, back after this many seconds.
+local function lift(seconds)
+  delete()
+  local path = _G.offhoursPath
+  after(seconds, function()
+    _G.offhoursTimer = nil
+    if tonumber(os.date("%H")) < LAST_HOUR then dofile(SELF).show(path) end
+  end)
+  return "off for " .. seconds // 60 .. " minutes"
+end
+
+local function onAir()
+  if not hs.application.get("OBS") then return false end
+  return (hs.execute("/Users/ejfox/.dotfiles/bin/obs-cmd busy") or ""):find("busy") ~= nil
+end
+
 -- final=true: done for tonight. Otherwise the cover returns after BREAK seconds.
 function M.off(final)
-  delete()
-  if _G.offhoursTimer then _G.offhoursTimer:stop() end
-  _G.offhoursTimer = nil
   if final then
+    delete()
+    if _G.offhoursTimer then _G.offhoursTimer:stop() end
+    _G.offhoursTimer = nil
     if _G.offhoursStop then _G.offhoursStop:stop() end
     _G.offhoursStop = nil
     return "off for tonight"
   end
-  local path = _G.offhoursPath
-  _G.offhoursTimer = hs.timer.doAfter(BREAK, function()
-    _G.offhoursTimer = nil
-    if tonumber(os.date("%H")) < LAST_HOUR then dofile(SELF).show(path) end
-  end)
-  return "off for 10 minutes"
+  return lift(BREAK)
 end
 
 local function text(t, size, color, font, x, y, w, h)
   return { type = "text", text = t, textSize = size, textColor = color, textFont = font or FONT,
     frame = { x = x, y = y, w = w, h = h } }
+end
+
+-- An hour for a voiceover, no argument. `path` is only needed when no cover has been up yet.
+function M.vo(path)
+  _G.offhoursPath = _G.offhoursPath or path
+  local up = _G.offhoursCov or {}
+  if #up == 0 then return lift(VO) end
+  for _, c in ipairs(up) do
+    local f = c:frame()
+    local size = math.floor(math.min(f.w, f.h) * 0.07)
+    c:replaceElements({ type = "rectangle", action = "fill", fillColor = { white = 0 } },
+      text("Oh, that's fine.\nHere, have an hour.", size, { white = 1 }, BOLD, f.w * 0.08, f.h * 0.4, f.w * 0.84, size * 3))
+  end
+  after(2, function() lift(VO) end)
+  return "have an hour"
+end
+
+local function voButton(w, h)
+  local size = math.floor(math.min(w, h) * 0.016)
+  local e = text("actually, I'm gonna record a VO", size, DIM, FONT, w * 0.92 - size * 16, h - w * 0.048, size * 16, size * 2)
+  e.id, e.textAlignment, e.trackMouseDown = "vo", "right", true
+  return e
 end
 
 local function cover(screen, build)
@@ -45,9 +85,11 @@ local function cover(screen, build)
   c:behavior({ "canJoinAllSpaces", "stationary" })
   local els = { { type = "rectangle", action = "fill", fillColor = { white = 0 }, trackMouseDown = true } }
   for _, e in ipairs(build(f.w, f.h)) do els[#els + 1] = e end
+  els[#els + 1] = voButton(f.w, f.h)
   c:appendElements(els)
-  c:mouseCallback(function(_, msg)
+  c:mouseCallback(function(_, msg, id)
     if msg ~= "mouseDown" then return end
+    if id == "vo" then M.vo() return end
     local now = hs.timer.secondsSinceEpoch()
     if _G.offhoursClick and now - _G.offhoursClick < 0.5 then M.off() end
     _G.offhoursClick = now
@@ -163,6 +205,11 @@ local function failsafes()
 end
 
 function M.show(path)
+  if onAir() then
+    _G.offhoursPath = path
+    lift(BREAK)
+    return "on air, trying again in 10 minutes"
+  end
   delete()
   if _G.offhoursTimer then _G.offhoursTimer:stop() end
   _G.offhoursTimer = nil
