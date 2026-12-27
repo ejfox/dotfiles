@@ -54,7 +54,9 @@ local PAGE = [[
   }
   function cut(name){
     unpick();
-    press(t.find(b => b.dataset.n === name));
+    const b = t.find(b => b.dataset.n === name);
+    if (!b) return setNext("no scene " + name);   // say so where EJ is looking
+    press(b);
   }
 ]]
 
@@ -127,6 +129,18 @@ local function nextCue(d)
   end
   setPlace(d, place() + 1)
   cut(d, cue.scene)
+end
+
+-- cue number n right now, for the timed run in show/cold-open.md. The clock ends its holds, so no timer
+-- here. With OBS away the cut is dropped, never played late.
+function M.cue(n)
+  local d, r = deck(), hs.json.read(M.RUNDOWN)
+  if not d then return "dropped, OBS isn't connected" end
+  if not r or not r.cues or not r.cues[n] then return "no cue " .. n end
+  letGo()
+  setPlace(d, n)
+  cut(d, r.cues[n].scene)
+  return r.cues[n].name
 end
 
 -- between the first cue and off air on show day: an OBS restart must not start the list over
