@@ -118,14 +118,15 @@ end
 
 -- Popups, same keys as the tmux display-popup binds. Each closes when its
 -- program quits. No border: the gray on the panes behind is the frame.
-local function popup(size, command, label)
+-- shell = "none" starts the command directly; the login shell costs a second.
+local function popup(size, command, label, shell)
   local m = (1 - size) / 2
   local _, err = rex.session.new_layer{
     bounds = { m, m, size, size },
     focus = true,
     layout = rex.layout.block{
       flavor = "com.superlogical.terminal.shell",
-      options = { command = command, cwd = focused_dir() },
+      options = { command = command, cwd = focused_dir(), shell = shell },
       label = label,
     },
   }
@@ -141,7 +142,7 @@ end }
 -- Link grab (ctrl+a s), the tmux-link-grab plugin: fzf over the URLs and file
 -- paths on screen. Paths open in a new tab or Finder (see the script header).
 rex.action{ name = "link_grab", title = "Link Grab", run = function(ctx)
-  popup(0.6, { os.getenv("HOME") .. "/.dotfiles/bin/rex-link-grab", ctx.block_id, focused_dir() or "" })
+  popup(0.6, { os.getenv("HOME") .. "/.dotfiles/bin/rex-link-grab", ctx.block_id, focused_dir() or "" }, nil, "none")
 end }
 bind("s", "link_grab")
 bind("g", "lazygit_popup")

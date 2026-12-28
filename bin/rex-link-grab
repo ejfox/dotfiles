@@ -1,93 +1,155 @@
-#!/bin/bash
-# rex-link-grab: tmux-link-grab for Rex, plus file paths. ctrl+a s (init.lua)
-# runs this in a popup. Items from the pane you were in come first (newest
-# first), then the other panes in the same tab, then URL history.
-#   URL:  enter opens in the browser
-#   path: enter opens a new Rex tab (a dir: cd there; a file: nvim, at :line)
-#   ctrl-f reveals in Finder, ctrl-y copies
-# Only paths that exist are listed; relative ones resolve against the pane's dir.
-# usage: rex-link-grab <focused block id> [pane dir]
-set -o pipefail
-FOCUSED="$1"
-DIR="${2:-$HOME}"
-HISTORY="$HOME/.tmux-link-history"   # shared with the tmux plugin
-URL='https?://[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}[^][:space:]>"'\''<`)]*|https?://localhost(:[0-9]+)?[^][:space:]>"'\''<`)]*'
-PATHRE='(~|\.{1,2})?/[A-Za-z0-9._@%+~-]+(/[A-Za-z0-9._@%+~-]*)*(:[0-9]+)?|[A-Za-z0-9._@%+-]+(/[A-Za-z0-9._@%+~-]+)+(:[0-9]+)?'
+#!/usr/bin/env python3
+"""rex-link-grab: tmux-link-grab for Rex, plus file paths. ctrl+a s (init.lua)
+runs this in a popup. Order: links in the pane you were in (newest first), its
+files, then the same for the other panes in the tab. Reads the HTML capture, so
+links hidden behind words ("reply") are listed too.
+  URL:  enter opens in the browser
+  path: enter opens a new Rex tab (a dir: cd there; a file: nvim, at :line)
+  ctrl-f reveals in Finder, ctrl-y copies
+usage: rex-link-grab [--list] <focused block id> [pane dir]
+"""
+import html, json, os, re, subprocess, sys, time
+from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import unquote
 
-# a path as written on screen -> absolute path, or nothing if it doesn't exist
-resolve() {
-  local p="${1%%:*}"
-  case "$p" in
-    "~"*) p="$HOME${p#\~}" ;;
-    /*) ;;
-    *) p="$DIR/$p" ;;
-  esac
-  case "$p" in /dev/*|/) return 1 ;; esac
-  p="${p//\/.\//\/}"
-  [ -e "$p" ] && printf '%s\n' "$p"
-}
+HOME = os.path.expanduser("~")
+# init.lua starts this with no login shell (that cost over a second), so set PATH here.
+os.environ["PATH"] = ":".join([
+    HOME + "/.local/bin", "/opt/homebrew/bin", "/usr/local/bin",
+    HOME + "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS",
+    os.environ.get("PATH", "/usr/bin:/bin")])
+os.environ.setdefault("LANG", "en_US.UTF-8")
 
-items_in() {
-  local text
-  text=$(rex capture -b "$1" --unwrap 2>/dev/null | tail -n 400)
-  {
-    grep -oE "$URL" <<<"$text"
-    sed -E 's#https?://[^[:space:]]*##g' <<<"$text" | grep -oE "$PATHRE" |
-      while read -r p; do
-        abs=$(resolve "$p") || continue
-        line="${p##*:}"
-        if [ "$line" != "$p" ]; then printf '%s:%s\n' "$abs" "$line"; else printf '%s\n' "$abs"; fi
-      done
-  } | tail -r
-}
+HISTORY = HOME + "/.tmux-link-history"  # written for the tmux plugin, not listed here
+THEME = HOME + "/.config/fzf/current.sh"  # .zshrc normally loads this
+LINES = 400
+ANCHOR = re.compile(r'<a href="([^"]*)">(.*?)</a>', re.S)
+TAG = re.compile(r"<[^>]*>")
+URL = re.compile(r"""https?://(?:[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}|localhost|\d+(?:\.\d+){3})[^\]\s>"'<`)]*""")
+PATH = re.compile(r"(?:~|\.{1,2})?/[\w.@%+~-]+(?:/[\w.@%+~-]*)*(?::\d+)?|[\w.@%+-]+(?:/[\w.@%+~-]+)+(?::\d+)?")
 
-blocks=$(rex block ls --json --short=false 2>/dev/null)
-others=$(python3 -c "
-import json,sys
-b=json.loads(sys.argv[1])['blocks']
-w=[x['window_id'] for x in b if x['block_id']==sys.argv[2]]
-for x in b:
-    if w and x.get('window_id')==w[0] and x['block_id'] not in (sys.argv[2], sys.argv[3]):
-        print(x['block_id'])" "$blocks" "$FOCUSED" "${REX_BLOCK:-}")
 
-pick=$(
-  {
-    items_in "$FOCUSED"
-    for b in $others; do items_in "$b"; done
-    [ -f "$HISTORY" ] && tail -r "$HISTORY" | awk '{print $2}'
-  } | sed -E 's/[.,;:]+$//' | awk 'NF && !seen[$0]++' |
-  fzf --reverse --no-sort --no-info --prompt='link > ' --expect=ctrl-y,ctrl-f \
-      --bind 'j:down,k:up,space:accept,enter:accept' --color 'pointer:red' \
-      --header='↵/space: open · j/k: move · ctrl-f: finder · ctrl-y: copy'
-) || exit 0
+def rex(*args):
+    return subprocess.run(["rex", *args], capture_output=True, encoding="utf-8", errors="replace").stdout
 
-key=$(sed -n 1p <<<"$pick")
-item=$(sed -n 2p <<<"$pick")
-[ -z "$item" ] && exit 0
 
-if [ "$key" = "ctrl-y" ]; then
-  printf %s "$item" | pbcopy
-  exit 0
-fi
+def resolve(written, base):
+    """A path as written on screen -> absolute path[:line], or None if it doesn't exist."""
+    path, _, line = written.rstrip(".,;:").partition(":")
+    path = os.path.normpath(os.path.join(base, os.path.expanduser(path)))
+    if path in ("/", HOME) or path.startswith("/dev/") or not os.path.exists(path):
+        return None
+    if line:
+        return path + ":" + line
+    return path
 
-case "$item" in
-  http://*|https://*)
-    echo "$(date +%s) $item" >> "$HISTORY"
-    tail -n 100 "$HISTORY" > "$HISTORY.tmp" && mv "$HISTORY.tmp" "$HISTORY"
-    if [ "$key" = "ctrl-f" ]; then printf %s "$item" | pbcopy; else open "$item"; fi
-    ;;
-  *)
-    path="${item%%:*}"
-    line=""
-    [ "$path" != "$item" ] && line="${item##*:}"
-    if [ "$key" = "ctrl-f" ]; then
-      open -R "$path"
-    elif [ -d "$path" ]; then
-      rex window new -c "$path" >/dev/null
-    elif [ -n "$line" ]; then
-      rex window new -c "$(dirname "$path")" --shell zsh -- nvim "+$line" "$path" >/dev/null
-    else
-      rex window new -c "$(dirname "$path")" --shell zsh -- nvim "$path" >/dev/null
-    fi
-    ;;
-esac
+
+def items_in(block, base):
+    """(urls, files) on screen in a block, newest first. Each is (target, label)."""
+    urls, files = [], []
+
+    def linked(m):
+        target, label = html.unescape(m[1]), html.unescape(TAG.sub("", m[2])).strip()
+        if target.startswith("file://"):
+            path, _, anchor = target[7:].partition("#L")
+            line = re.match(r"\d+", anchor)
+            path = unquote(path)
+            if line:
+                path += ":" + line[0]
+            files.append((resolve(path, base), ""))
+        elif target.startswith("http"):
+            # A wrapped link comes back as several pieces with one target.
+            if urls and urls[-1][0] == target:
+                label = (urls.pop()[1] + " " + label).strip()
+            urls.append((target, label))
+        return " "
+
+    def plain(m):
+        urls.append((m[0].rstrip(".,;:"), ""))
+        return " "
+
+    for line in rex("capture", "-s", block, "-b", block, "--unwrap", "--trim", "--format=html").split("\n")[-LINES:]:
+        text = html.unescape(TAG.sub("", ANCHOR.sub(linked, line)))
+        text = URL.sub(plain, text)
+        files += [(resolve(p, base), "") for p in PATH.findall(text)]
+    return urls[::-1], [f for f in files[::-1] if f[0]]
+
+
+def rows(focused, base):
+    """Yields (target, shown), the focused pane first so it's on screen right away."""
+    seen = set()
+    with ThreadPoolExecutor(8) as pool:
+        first = pool.submit(items_in, focused, base)
+        blocks = json.loads(rex("block", "ls", "-s", focused, "--json", "--short=false") or "{}").get("blocks", [])
+        window = next((b.get("window_id") for b in blocks if b["block_id"] == focused), None)
+        others = [b["block_id"] for b in blocks if window and b.get("window_id") == window
+                  and b["block_id"] not in (focused, os.environ.get("REX_BLOCK"))]
+        for job in [first] + [pool.submit(items_in, b, base) for b in others]:
+            for target, label in sum(job.result(), []):
+                # Skip repeats, and folders of a file already listed (often a wrapped path's first half).
+                if target in seen or any(t.startswith(target + "/") for t in seen if t[0] == "/"):
+                    continue
+                seen.add(target)
+                shown = target
+                if target.startswith(HOME + "/"):
+                    shown = "~" + target[len(HOME):]
+                if label and not label.startswith("http"):
+                    shown = f"{label}  \033[2m{target}\033[0m"
+                yield target, shown
+
+
+def pick(focused, base):
+    colors = []
+    if os.path.exists(THEME):
+        colors = re.findall(r"--color=\S+", open(THEME).read())
+    fzf = subprocess.Popen(
+        ["fzf", *colors, "--reverse", "--no-sort", "--no-info", "--ansi", "--prompt=link > ", "--expect=ctrl-y,ctrl-f",
+         "--delimiter=\t", "--with-nth=2", "--bind", "j:down,k:up,space:accept,enter:accept",
+         "--color", "pointer:red",
+         "--header=↵/space: open · j/k: move · ctrl-f: finder · ctrl-y: copy"],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, encoding="utf-8")
+    try:
+        for target, shown in rows(focused, base):
+            fzf.stdin.write(f"{target}\t{shown}\n")
+            fzf.stdin.flush()
+        fzf.stdin.close()
+    except BrokenPipeError:  # picked or closed before the other panes loaded
+        pass
+    out = fzf.stdout.read().split("\n")
+    fzf.wait()
+    if len(out) < 2 or not out[1]:
+        sys.exit()
+    return out[0], out[1].split("\t")[0]
+
+
+def main():
+    args = [a for a in sys.argv[1:] if a != "--list"]
+    focused, base = args[0], (args[1:] + [""])[0] or HOME
+    if "--list" in sys.argv:
+        for target, shown in rows(focused, base):
+            print(shown)
+        return
+    key, item = pick(focused, base)
+    is_url = item.startswith("http")
+    path, _, line = item.partition(":")
+    if key == "ctrl-y" or (is_url and key == "ctrl-f"):
+        subprocess.run(["pbcopy"], input=item, encoding="utf-8")
+    elif is_url:
+        old = []
+        if os.path.exists(HISTORY):
+            old = open(HISTORY).read().splitlines()
+        with open(HISTORY, "w") as f:
+            f.write("\n".join(old[-99:] + [f"{int(time.time())} {item}"]) + "\n")
+        subprocess.run(["open", item])
+    elif key == "ctrl-f":
+        subprocess.run(["open", "-R", path])
+    elif os.path.isdir(path):
+        rex("window", "new", "-c", path)
+    else:
+        at = []
+        if line:
+            at = ["+" + line]
+        rex("window", "new", "-c", os.path.dirname(path), "--shell", "zsh", "--", "nvim", *at, path)
+
+
+main()
