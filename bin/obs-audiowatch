@@ -16,6 +16,7 @@ when OBS launches and turns those lines into big on-screen alerts. Exits when OB
 Password comes from OBS's own websocket config, never printed.
 
   obs-audiowatch           run (foreground)
+  touch ~/.cache/obs-game-audio-ok   muted on purpose: no game audio alerts for 12 h (mic alerts stay)
   obs-audiowatch --check   listen 35 s, then print what's wrong right now even if OBS is idle
 """
 import json, logging, math, os, sys, threading, time
@@ -32,6 +33,7 @@ GAME_SILENT_S = 60
 REPEAT_S = 30
 FIXED = {"mic-muted": "mic unmuted", "mic-silent": "mic signal back",
          "game-muted": "game audio unmuted", "game-silent": "game audio back"}
+GAME_OK = os.path.expanduser("~/.cache/obs-game-audio-ok")
 CFG = os.path.expanduser("~/Library/Application Support/obs-studio/plugin_config/obs-websocket/config.json")
 
 
@@ -72,6 +74,14 @@ def silenced(name):
     return req.get_input_mute(name).input_muted or req.get_input_volume(name).input_volume_db < -90
 
 
+def game_ok():
+    """EJ muted the game audio on purpose (flag file, good for 12 h)."""
+    try:
+        return time.time() - os.path.getmtime(GAME_OK) < 12 * 3600
+    except OSError:
+        return False
+
+
 def problems():
     """The current list of (key, alert text)."""
     now = time.time()
@@ -91,7 +101,7 @@ def problems():
         game_on_screen = req.get_source_active(GAME).video_active
     except Exception:
         game_on_screen = False   # source missing: nothing to check
-    if game_on_screen:
+    if game_on_screen and not game_ok():
         if silenced(GAME):
             found.append(("game-muted", "GAME AUDIO MUTED"))
         elif game_quiet > GAME_SILENT_S:
