@@ -1,0 +1,618 @@
+/// The Rex link picker (ctrl+a s), in Blood. Same list as bin/rex-link-grab, but it talks to Rex's
+/// socket itself, because starting the `rex` command costs more than everything else put together.
+///   linkgrab [--list] <focused block id> [pane dir]
+/// Order: links in the pane you were in (newest first), its files, then the tab's other panes.
+namespace linkgrab
+
+const LINES: u64 = 400
+/// Rex caps one reply at 960 KiB, so a longer capture is read from this far before its end.
+const TAIL: u64 = 600_000
+const REX: str = "/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS/rex"
+
+pub struct Item {
+    pub target: str
+    pub label: str
+}
+
+/// What one pane shows, oldest first.
+pub struct Found {
+    pub urls: Vec<Item>
+    pub files: Vec<Item>
+}
+
+// ---------------------------------------------------------------- reading a pane's HTML
+
+/// Appends `c` as UTF-8.
+fn push_char(mut out: std.bytes.Bytes, c: u32) {
+    if c < 0x80 {
+        out.push_byte(c.to_u8())
+    } else if c < 0x800 {
+        out.push_byte((0xC0 | (c >> 6)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else if c < 0x10000 {
+        out.push_byte((0xE0 | (c >> 12)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    } else if c < 0x110000 {
+        out.push_byte((0xF0 | (c >> 18)).to_u8())
+        out.push_byte((0x80 | ((c >> 12) & 0x3F)).to_u8())
+        out.push_byte((0x80 | ((c >> 6) & 0x3F)).to_u8())
+        out.push_byte((0x80 | (c & 0x3F)).to_u8())
+    }
+}
+
+/// The value of a hex digit, or 16.
+fn hex(c: u8) -> u32 {
+    if c >= '0' && c <= '9' {
+        (c - '0').to_u32()
+    } else if c >= 'a' && c <= 'f' {
+        (c - 'a').to_u32() + 10
+    } else if c >= 'A' && c <= 'F' {
+        (c - 'A').to_u32() + 10
+    } else {
+        16
+    }
+}
+
+/// The character an entity body like `amp` or `#39` stands for, or 0.
+fn entity(body: [u8]) -> u32 {
+    if body == b"amp" { return '&' }
+    if body == b"lt" { return '<' }
+    if body == b"gt" { return '>' }
+    if body == b"quot" { return '"' }
+    if body.len() < 2 || body[0] != '#' { return 0 }
+    let base: u32 = 10
+    let i: u64 = 1
+    if body[1] == 'x' {
+        base = 16
+        i = 2
+    }
+    let n: u32 = 0
+    while i < body.len() {
+        let d = hex(body[i])
+        if d >= base || n > 0x10FFFF { return 0 }
+        n = n * base + d
+        i += 1
+    }
+    n
+}
+
+/// HTML to plain text: tags dropped, entities decoded.
+pub fn plain(h: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(h.len())
+    let i: u64 = 0
+    while i < h.len() {
+        if h[i] == '<' {
+            i = std.bytes.find_byte(h, i, h.len(), '>') + 1
+        } else if h[i] == '&' {
+            let end = std.bytes.find_byte(h, i, h.len(), ';')
+            let c: u32 = 0
+            if end < h.len() && end - i < 10 { c = entity(h[i + 1..end]) }
+            if c == 0 {
+                out.push_byte('&')
+                i += 1
+            } else {
+                push_char(mut out, c)
+                i = end + 1
+            }
+        } else {
+            out.push_byte(h[i])
+            i += 1
+        }
+    }
+    out
+}
+
+fn text_of(b: [u8]) -> str {
+    std.text.from_utf8_lossy(b)
+}
+
+/// Percent-decodes a file URL's path.
+fn unquote(s: [u8]) -> str {
+    let out = std.bytes.Bytes.with_capacity(s.len())
+    let i: u64 = 0
+    while i < s.len() {
+        if s[i] == '%' && i + 2 < s.len() && hex(s[i + 1]) < 16 && hex(s[i + 2]) < 16 {
+            out.push_byte((hex(s[i + 1]) * 16 + hex(s[i + 2])).to_u8())
+            i += 3
+        } else {
+            out.push_byte(s[i])
+            i += 1
+        }
+    }
+    text_of(out.view_of())
+}
+
+fn is_digit(c: u8) -> bool {
+    c >= '0' && c <= '9'
+}
+
+fn is_alnum(c: u8) -> bool {
+    is_digit(c) || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')
+}
+
+/// How many bytes of a path character start at `i`, or 0. Accented Latin letters count.
+fn path_char(t: [u8], i: u64) -> u64 {
+    let c = t[i]
+    if is_alnum(c) || c == '/' || c == '.' || c == '_' || c == '-' || c == '@' || c == '%' || c == '+' || c == '~' {
+        return 1
+    }
+    if c >= 0xC3 && c <= 0xCA && i + 1 < t.len() { return 2 }
+    0
+}
+
+fn ends_url(c: u8) -> bool {
+    c <= ' ' || c == ']' || c == '>' || c == '"' || c == '\'' || c == '<' || c == '`' || c == ')'
+}
+
+/// Drops sentence punctuation from the end of `t[a..b]` and returns the new end.
+fn trim_end(t: [u8], a: u64, b: u64) -> u64 {
+    let e = b
+    while e > a && (t[e - 1] == '.' || t[e - 1] == ',' || t[e - 1] == ';' || t[e - 1] == ':') { e -= 1 }
+    e
+}
+
+/// The end of the URL starting at `i`, or `i` if there isn't one with a real host.
+fn url_end(t: [u8], i: u64) -> u64 {
+    let rest = t[i..t.len()]
+    let host: u64 = 0
+    if rest.starts_with(b"http://") { host = i + 7 }
+    if rest.starts_with(b"https://") { host = i + 8 }
+    if host == 0 { return i }
+    let h = host
+    let dotted = false
+    while h < t.len() && (is_alnum(t[h]) || t[h] == '.' || t[h] == '-') {
+        if t[h] == '.' && h > host && h + 1 < t.len() && is_alnum(t[h + 1]) { dotted = true }
+        h += 1
+    }
+    if !dotted && !(t[host..h] == b"localhost") { return i }
+    while h < t.len() && !ends_url(t[h]) { h += 1 }
+    trim_end(t, i, h)
+}
+
+/// A path as written on screen -> absolute path[:line], or `.None` if it doesn't exist.
+fn resolve(written: str, base: str, home: str) -> Option<str> needs { std.sys.Fs } {
+    let path = written.clone()
+    let line = ""
+    if (try std.text.split_once(written, ":")).ok() is .Some(cut) {
+        path = cut.before.clone()
+        line = cut.after.clone()
+    }
+    if path == "~" { return .None }
+    if path.starts_with("~/") { path = "$home${path[1..path.len()]}" }
+    if !path.starts_with("/") { path = "$base/$path" }
+    path = std.path.normalize(path)
+    if path == "/" || path == home || path.starts_with("/dev/") { return .None }
+    if !(std.sys.Fs.exists(path) ?? false) { return .None }
+    if line.is_empty() { return .Some(path) }
+    .Some("$path:$line")
+}
+
+/// Files `target` under links or files. A wrapped link comes back as pieces with one target, so
+/// their labels are joined.
+fn add_link(mut found: Found, target: str, label: str, base: str, home: str) needs { std.sys.Fs } {
+    if target.starts_with("file://") {
+        let raw = target[7..target.len()].clone()
+        let line = ""
+        if (try std.text.split_once(raw, "#L")).ok() is .Some(cut) {
+            let digits: u64 = 0
+            while digits < cut.after.len() && is_digit(cut.after.byte(digits)) { digits += 1 }
+            line = cut.after[0..digits].clone()
+            raw = cut.before.clone()
+        }
+        let path = unquote(std.bytes.of_str(raw).view_of())
+        if !line.is_empty() { path = "$path:$line" }
+        if resolve(path, base, home) is .Some(p) { found.files.push(Item { target: p, label: "" }) }
+        return
+    }
+    if !target.starts_with("http") { return }
+    let joined = label.clone()
+    let n = found.urls.len()
+    if n > 0 && found.urls[n - 1].target == target {
+        joined = "${found.urls[n - 1].label} $label".trim()
+        let _ = found.urls.pop() ?? Item { target: "", label: "" }
+    }
+    found.urls.push(Item { target: target.clone(), label: joined })
+}
+
+/// Adds the URLs and paths written out in one line of text.
+fn scan(t: [u8], mut found: Found, mut tried: Set<str>, base: str, home: str) needs { std.sys.Fs } {
+    let i: u64 = 0
+    while i < t.len() {
+        let end = url_end(t, i)
+        if end > i {
+            found.urls.push(Item { target: text_of(t[i..end]), label: "" })
+            i = end
+            continue
+        }
+        let step = path_char(t, i)
+        if step == 0 {
+            i += 1
+            continue
+        }
+        let slash = false
+        let e = i
+        while e < t.len() {
+            // `see:https://…` and the like: leave the URL for the next pass.
+            if e > i && url_end(t, e) > e { break }
+            let n = path_char(t, e)
+            if n == 0 { break }
+            if t[e] == '/' { slash = true }
+            e += n
+        }
+        e = std.num.min(e, t.len())
+        if slash {
+            let stop = trim_end(t, i, e)
+            if stop == e && e + 1 < t.len() && t[e] == ':' && is_digit(t[e + 1]) {
+                stop = e + 1
+                while stop < t.len() && is_digit(t[stop]) { stop += 1 }
+            }
+            let word = text_of(t[i..stop])
+            // A path is looked up on disk once, but its newest spot on screen is what counts.
+            if tried.insert(word.clone()) {
+                if resolve(word, base, home) is .Some(p) { found.files.push(Item { target: p, label: "" }) }
+            }
+        }
+        i = e
+    }
+}
+
+/// Everything in the last `LINES` lines of a pane's HTML, newest first.
+pub fn items_in(h: [u8], base: str, home: str) -> Found needs { std.sys.Fs } {
+    let starts: Vec<u64> = [0]
+    for i in 0..h.len() {
+        if h[i] == '\n' { starts.push(i + 1) }
+    }
+    let found = Found { urls: [], files: [] }
+    let tried: Set<str> = Set.new()
+    let done: u64 = 0
+    // Bottom line first, so the first sighting of anything is its newest.
+    while done < starts.len() && done < LINES {
+        let k = starts.len() - 1 - done
+        let to = h.len()
+        if k + 1 < starts.len() { to = starts[k + 1] - 1 }
+        let row = Found { urls: [], files: [] }
+        read_line(h[starts[k]..to], mut row, mut tried, base, home)
+        while (try row.urls.pop()).ok() is .Some(x) { found.urls.push(x) }
+        while (try row.files.pop()).ok() is .Some(x) { found.files.push(x) }
+        done += 1
+    }
+    found
+}
+
+fn read_line(h: [u8], mut row: Found, mut tried: Set<str>, base: str, home: str) needs { std.sys.Fs } {
+    let open: Vec<u8> = b"<a href=\""
+    let at: u64 = 0
+    while at < h.len() {
+        let a = std.bytes.find(h, at, h.len(), open.view_of())
+        let words = plain(h[at..a])
+        scan(words.view_of(), mut row, mut tried, base, home)
+        if a >= h.len() { return }
+        let from = a + open.len()
+        let quote = std.bytes.find_byte(h, from, h.len(), '"')
+        let inner = std.num.min(std.bytes.find_byte(h, quote, h.len(), '>') + 1, h.len())
+        let shut = std.bytes.find(h, inner, h.len(), b"</a>")
+        let target = text_of(plain(h[from..quote]).view_of())
+        let label = text_of(plain(h[inner..shut]).view_of()).trim()
+        add_link(mut row, target, label, base, home)
+        at = std.num.min(shut + 4, h.len())
+    }
+}
+
+// ---------------------------------------------------------------- Rex's socket (a WebSocket)
+
+/// Bytes received so far, and how many are already used.
+pub struct Inbox {
+    rx: std.bytes.Bytes
+    at: u64
+}
+
+/// Reads until `n` unread bytes are buffered.
+fn need(fd: std.os.Fd, mut r: Inbox, n: u64) needs { std.sys.Net } fails { std.sys.IoError } {
+    while r.rx.len() - r.at < n {
+        if std.sys.Net.recv(fd, mut r.rx)? == 0 { fail std.sys.io(.UnexpectedEof, "rex socket") }
+    }
+}
+
+/// Upgrades a new connection to a WebSocket.
+fn dial(fd: std.os.Fd) -> Inbox needs { std.sys.Net } fails { std.sys.IoError } {
+    let r = Inbox { rx: std.bytes.Bytes.with_capacity(262_144), at: 0 }
+    let hello = "GET /api/control HTTP/1.1\r\nHost: rex\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: cmV4LWxpbmstZ3JhYi0wMQ==\r\nSec-WebSocket-Protocol: rex.control.v1\r\n\r\n"
+    std.sys.Net.send(fd, hello)?
+    loop {
+        let got = r.rx.view_of()
+        let end = std.bytes.find(got, 0, got.len(), b"\r\n\r\n")
+        if end < got.len() {
+            r.at = end + 4
+            break
+        }
+        need(fd, mut r, r.rx.len() + 1)?
+    }
+    r
+}
+
+/// Sends one text message. Clients must mask; a zero mask leaves the bytes as they are.
+fn say(fd: std.os.Fd, msg: str) needs { std.sys.Net } fails { std.sys.IoError } {
+    let out = std.bytes.Bytes.with_capacity(msg.len() + 8)
+    out.push_byte(0x81)
+    if msg.len() < 126 {
+        out.push_byte(0x80 | msg.len().to_u8())
+    } else {
+        out.push_byte(0xFE)
+        out.push_byte((msg.len() >> 8).to_u8())
+        out.push_byte((msg.len() & 0xFF).to_u8())
+    }
+    for _ in 0..4 { out.push_byte(0) }
+    out.push_str(msg)
+    std.sys.Net.send(fd, out.view_of())?
+}
+
+/// The next whole message.
+fn hear(fd: std.os.Fd, mut r: Inbox) -> std.bytes.Bytes needs { std.sys.Net } fails { std.sys.IoError } {
+    let msg = std.bytes.Bytes.new()
+    loop {
+        need(fd, mut r, 2)?
+        let last = r.rx.view_of()[r.at] >= 0x80
+        let len = (r.rx.view_of()[r.at + 1] & 0x7F).to_u64()
+        let wide: u64 = 0
+        if len == 126 { wide = 2 }
+        if len == 127 { wide = 8 }
+        r.at += 2
+        if wide > 0 {
+            need(fd, mut r, wide)?
+            len = 0
+            for k in 0..wide { len = (len << 8) | r.rx.view_of()[r.at + k].to_u64() }
+            r.at += wide
+        }
+        need(fd, mut r, len)?
+        msg.push_bytes(r.rx.view_of()[r.at..r.at + len])
+        r.at += len
+        if last { break }
+    }
+    msg
+}
+
+/// The reply to request `id`, skipping events. An error reply comes back as it is.
+fn reply(fd: std.os.Fd, mut r: Inbox, id: str) -> std.bytes.Bytes needs { std.sys.Net } fails { std.sys.IoError, std.json.Bad } {
+    loop {
+        let msg = hear(fd, mut r)?
+        let c = std.json.Cursor.new(msg.view_of())
+        if c.str_or("type", "")? == "response" && c.str_or("id", "")? == id { return msg }
+    }
+}
+
+fn ask(fd: std.os.Fd, id: str, method: str, payload: str) needs { std.sys.Net } fails { std.sys.IoError } {
+    say(fd, "{\"type\":\"request\",\"id\":\"$id\",\"method\":\"$method\",\"payload\":$payload}")?
+}
+
+fn on_block(session: str, block: str, method: str, args: str) -> str {
+    "{\"session_id\":\"$session\",\"block_id\":\"$block\",\"method\":\"$method\",\"args\":$args}"
+}
+
+/// One found list per pane, the focused pane first.
+fn panes(focused: str, own: str, base: str, home: str) -> Vec<Found> needs { std.sys.Net, std.sys.Unix, std.sys.Fs } fails { std.sys.IoError, std.json.Bad } {
+    let fd = std.sys.Unix.connect("$home/Library/Application Support/rex/server.sock")?
+    defer std.sys.Net.close_quiet(move fd)
+    let r = dial(fd)?
+    say(fd, "{\"type\":\"hello\",\"client\":{\"kind\":\"cli\",\"platform\":\"macos\",\"name\":\"rex\",\"version\":\"1.0.1\"},\"api_revision\":31}")?
+    ask(fd, "find", "target.resolve", "{\"kinds\":[\"block\"],\"queries\":[\"$focused\"]}")?
+    let where_msg = reply(fd, mut r, "find")?
+    let spot = std.json.Cursor.new(where_msg.view_of()).field("payload")?.field("results")?.index(0)?.field("target")?
+    let session = spot.field("session_id")?.as_str()?
+    let window = spot.str_or("window_id", "")?
+
+    ask(fd, "join", "session.attach", "{\"session_id\":\"$session\"}")?
+    // Rex answers requests side by side, so wait to be attached before asking for more.
+    let _ = reply(fd, mut r, "join")?
+    ask(fd, "list", "session.list_blocks", "{\"session_id\":\"$session\"}")?
+    let ids: Vec<str> = [focused.clone()]
+    let list_msg = reply(fd, mut r, "list")?
+    let all = std.json.Cursor.new(list_msg.view_of()).field("payload")?.field("blocks")?
+    while all.next_elem()? is .Some(b) {
+        let id = b.str_or("block_id", "")?
+        if !window.is_empty() && b.str_or("window_id", "")? == window && id != focused && id != own { ids.push(id) }
+    }
+
+    let out: Vec<Found> = []
+    for id in ids {
+        ask(fd, "read", "block.method", on_block(session, id, "format", "{\"format\":\"html\",\"unwrap\":true,\"trim\":true,\"max_bytes\":983040}"))?
+        let msg = reply(fd, mut r, "read")?
+        let c = std.json.Cursor.new(msg.view_of())
+        // A pane that isn't a terminal answers with an error; it has nothing to list.
+        let .Some(body) = c.get_field("payload")? else { continue }
+        let page = body.str_or("content", "")?
+        if body.opt_u64("id")? is .Some(blob) {
+            page = ""
+            let total = body.u64_or("total", 0)?
+            let from = total.saturating_sub(TAIL)
+            loop {
+                ask(fd, "more", "block.method", on_block(session, id, "blob_read", "{\"id\":$blob,\"offset\":$from,\"max_bytes\":983040}"))?
+                let part_msg = reply(fd, mut r, "more")?
+                let part = std.json.Cursor.new(part_msg.view_of()).field("payload")?
+                let data = part.field("data")?.as_str()?
+                page.push(data)
+                from += data.len()
+                if data.is_empty() || part.bool_or("eof", true)? { break }
+            }
+        }
+        out.push(items_in(std.bytes.of_str(page).view_of(), base, home))
+    }
+    out
+}
+
+// ---------------------------------------------------------------- the picker
+
+/// `target<tab>what fzf shows`, one per line, without repeats.
+pub fn rows(all: Vec<Found>, home: str) -> str {
+    let out = ""
+    let seen: Set<str> = Set.new()
+    for pane in all {
+        for x in pane.urls { add_row(mut out, mut seen, x, home) }
+        for x in pane.files { add_row(mut out, mut seen, x, home) }
+    }
+    out
+}
+
+fn add_row(mut out: str, mut seen: Set<str>, x: Item, home: str) {
+    if seen.contains(x.target) { return }
+    // A folder of a file already listed is noise, often a wrapped path's first half.
+    if x.target.starts_with("/") {
+        let inside = "${x.target}/"
+        for s in seen.items_view() {
+            if s.starts_with(inside) { return }
+        }
+    }
+    seen.insert(x.target.clone())
+    let shown = x.target.clone()
+    if shown.starts_with("$home/") { shown = "~${x.target[home.len()..x.target.len()]}" }
+    if !x.label.is_empty() && !x.label.starts_with("http") { shown = "${x.label}  \x1b[2m${x.target}\x1b[0m" }
+    out.push("${x.target}\t$shown\n")
+}
+
+fn first_existing(paths: Vec<str>, fallback: str) -> str needs { std.sys.Fs } {
+    for p in paths {
+        if std.sys.Fs.exists(p) ?? false { return p.clone() }
+    }
+    fallback.clone()
+}
+
+/// The fzf colors .zshrc would normally load; there's no login shell here.
+fn colors(home: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let text = std.sys.Fs.read_text("$home/.config/fzf/current.sh") ?? ""
+    for w in std.text.split_whitespace(text) {
+        if w.starts_with("--color=") { out.push(w.trim_matches("\"")) }
+    }
+    out
+}
+
+/// Runs a program with `input` on stdin and returns what it prints.
+fn pipe(program: str, args: Vec<str>, input: str) -> str needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    for a in args { cmd.args.push(a.clone()) }
+    let how = std.sys.SpawnOptions { stderr: .Inherit, own_group: false, ..std.sys.SpawnOptions.piped() }
+    let child = std.sys.spawn_io(cmd, how)?
+    // fzf can be closed before it has read everything; that isn't an error.
+    child.write_all(input) ?? {}
+    child.close_stdin()
+    let out = std.bytes.Bytes.new()
+    while (child.read_stdout_some(mut out) ?? 0) > 0 {}
+    let _ = std.sys.IoChild.wait(move child)?
+    text_of(out.view_of())
+}
+
+fn run(program: str, args: Vec<str>) needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    for a in args { cmd.args.push(a.clone()) }
+    let _ = std.sys.Process.run_status(cmd)?
+}
+
+/// Adds a URL to the history the tmux plugin reads, keeping the last 100.
+fn remember(url: str, home: str) needs { std.sys.Fs, std.sys.Clock } fails { std.sys.IoError } {
+    let file = "$home/.tmux-link-history"
+    let old = (std.sys.Fs.read_text(file) ?? "").lines()
+    let out = ""
+    let skip = old.len().saturating_sub(99)
+    for i in skip..old.len() { out.push("${old[i]}\n") }
+    let secs = std.sys.Clock.wall().ns / 1_000_000_000
+    out.push("$secs $url\n")
+    std.sys.write_text(file, out)?
+}
+
+fn act(key: str, item: str, home: str) needs { std.sys.Fs, std.sys.Clock, std.sys.Process } fails { std.sys.IoError } {
+    let is_url = item.starts_with("http")
+    if key == "ctrl-y" || (is_url && key == "ctrl-f") {
+        let _ = pipe("/usr/bin/env", ["LANG=en_US.UTF-8", "/usr/bin/pbcopy"], item)?
+        return
+    }
+    if is_url {
+        remember(item, home)?
+        run("/usr/bin/open", [item.clone()])?
+        return
+    }
+    let path = item.clone()
+    let line = ""
+    if (try std.text.split_once(item, ":")).ok() is .Some(cut) {
+        path = cut.before.clone()
+        line = cut.after.clone()
+    }
+    if key == "ctrl-f" {
+        run("/usr/bin/open", ["-R", path])?
+        return
+    }
+    let args: Vec<str> = ["window", "new", "-c"]
+    let is_dir = try { std.sys.Fs.stat(path)?.kind is .Dir } catch { std.sys.IoError { .. } => false }
+    if is_dir {
+        args.push(path)
+    } else {
+        args.push(std.path.parent(path) ?? "/")
+        for a in ["--shell", "zsh", "--", "nvim"] { args.push(a.clone()) }
+        if !line.is_empty() { args.push("+$line") }
+        args.push(path)
+    }
+    run("$home$REX", args)?
+}
+
+fn go() needs { std.sys.Host } fails { std.sys.IoError, std.json.Bad } {
+    let args = std.os.args()
+    let list_only = args.len() > 0 && args[0] == "--list"
+    let first: u64 = 0
+    if list_only { first = 1 }
+    let home = std.sys.Env.var("HOME") ?? ""
+    let focused = args.get_cloned(first) ?? ""
+    let base = args.get_cloned(first + 1) ?? ""
+    if base.is_empty() { base = home.clone() }
+    let own = std.sys.Env.var("REX_BLOCK") ?? ""
+
+    let table = rows(panes(focused, own, base, home)?, home)
+    if list_only {
+        std.sys.Stdio.write_out(table)?
+        return
+    }
+    let fzf = first_existing(["$home/.local/bin/fzf", "/opt/homebrew/bin/fzf", "/usr/local/bin/fzf"], "fzf")
+    let opts = colors(home)
+    for a in ["--reverse", "--no-sort", "--no-info", "--ansi", "--prompt=link > ", "--expect=ctrl-y,ctrl-f",
+        "--delimiter=\t", "--with-nth=2", "--bind", "j:down,k:up,space:accept,enter:accept", "--color", "pointer:red",
+        "--header=↵/space: open · j/k: move · ctrl-f: finder · ctrl-y: copy"] {
+        opts.push(a.clone())
+    }
+    let picked = pipe(fzf, opts, table)?.lines()
+    if picked.len() < 2 { return }
+    let item = picked[1].split("\t")[0].clone()
+    if !item.is_empty() { act(picked[0], item, home)? }
+}
+
+pub fn main() -> u8 needs { std.sys.Host } {
+    try {
+        go()?
+        0
+    } catch {
+        std.sys.IoError { path, .. } => {
+            std.sys.Stdio.eprintln("rex-link-grab: can't use $path")
+            1
+        }
+        std.json.Bad { .. } => {
+            std.sys.Stdio.eprintln("rex-link-grab: Rex sent something I can't read")
+            1
+        }
+    }
+}
+
+test "links, labels, paths and order" {
+    provide { std.sys.MemFs } {
+        std.sys.write_text("/h/me/.zshrc", "x")?
+        std.sys.write_text("/h/me/a b.md", "x")?
+        let page = "see <a href=\"https://x.com/p?r=1&amp;t=all%20of\">re</div></a><a href=\"https://x.com/p?r=1&amp;t=all%20of\">ply</div></a> and https://example.com/a?b=1&amp;c=2.\n<div>~/.zshrc:12</div> nope/nothing\n<a href=\"file:///h/me/a%20b.md#L3-L9\">x</a> http://127.0.0.1:3000/x http://localhost:8080/y"
+        let f = items_in(std.bytes.of_str(page).view_of(), "/h/me", "/h/me")
+        let urls = [x.target.clone() for x in f.urls]
+        assert urls == ["http://localhost:8080/y", "http://127.0.0.1:3000/x", "https://example.com/a?b=1&c=2", "https://x.com/p?r=1&t=all%20of"]
+        assert f.urls[3].label == "re ply"
+        let files = [x.target.clone() for x in f.files]
+        assert files == ["/h/me/a b.md:3", "/h/me/.zshrc:12"]
+    }
+}
+
+test "a folder of a listed file is skipped" {
+    let f = Found { urls: [], files: [Item { target: "/h/a/b.md", label: "" }, Item { target: "/h/a", label: "" }] }
+    assert rows([f], "/h") == "/h/a/b.md\t~/a/b.md\n"
+}

@@ -141,8 +141,13 @@ rex.action{ name = "tips_popup", title = "Tips", run = function()
 end }
 -- Link grab (ctrl+a s), the tmux-link-grab plugin: fzf over the URLs and file
 -- paths on screen. Paths open in a new tab or Finder (see the script header).
+-- ~/.local/bin/linkgrab is the fast build, written in Blood (rex-link-grab/build.sh);
+-- a machine without it uses the Python script.
 rex.action{ name = "link_grab", title = "Link Grab", run = function(ctx)
-  popup(0.6, { os.getenv("HOME") .. "/.dotfiles/bin/rex-link-grab", ctx.block_id, focused_dir() or "" }, nil, "none")
+  local grab = os.getenv("HOME") .. "/.local/bin/linkgrab"
+  local f = io.open(grab, "r")
+  if f then f:close() else grab = os.getenv("HOME") .. "/.dotfiles/bin/rex-link-grab" end
+  popup(0.6, { grab, ctx.block_id, focused_dir() or "" }, nil, "none")
 end }
 bind("s", "link_grab")
 bind("g", "lazygit_popup")
