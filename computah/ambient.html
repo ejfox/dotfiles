@@ -1,0 +1,92 @@
+<!doctype html>
+<html class="kit" lang="en"><meta charset="utf-8"><title>AMBIENT</title>
+<link rel="stylesheet" href="kit.css">
+<!-- What's going on outside: the last hour of GOES-East, planes over the Hudson Valley, headlines word for word, the VPS.
+     Data: ambient.py on :7871. Grey throughout. Pink = a military plane. Amber = stale, or the VPS needs a hand. -->
+<style>
+html,body{margin:0;height:100%;overflow:hidden;cursor:none}
+body{display:grid;grid-template-columns:min(100vh,58vw) minmax(0,1fr);font-size:1.32vh;line-height:1.45}
+#sat{position:relative;height:100vh;overflow:hidden;background:#000}
+#sat canvas{width:100%;height:100%;object-fit:cover;display:block}
+#sat p{position:absolute;right:1.6vh;bottom:1.1vh;margin:0;color:#fff;text-shadow:0 0 .5vh #000,0 0 .5vh #000,0 0 1vh #000}
+main{display:grid;grid-template-rows:auto 41vh minmax(0,1fr) auto;gap:2vh;padding:1.6vh 2vh 1.5vh 2.4vh;min-width:0;min-height:0}
+header{display:flex;align-items:baseline;gap:2vh;white-space:nowrap}
+#clock{font-size:6.4vh;line-height:1;color:var(--hi);font-weight:600;letter-spacing:-.03em}
+header div+div{color:var(--dim)} #wx{margin-left:auto;text-align:right} #wx b{color:var(--hi);font-weight:600;font-size:2.6vh}
+h2{font-size:1em;margin:0 0 .5vh;color:var(--hi);font-weight:600;display:flex;justify-content:space-between;border-top:1px solid var(--rule);padding-top:.7vh;white-space:nowrap}
+h2 span{font-weight:400;color:var(--dim)} .old{color:var(--warn)!important}
+#air{display:grid;grid-template-columns:36vh minmax(0,1fr);gap:0 2vh;min-height:0;align-content:start} #air h2{grid-column:1/3}
+#air svg{width:36vh;height:36vh;display:block;overflow:hidden}
+#list{overflow:hidden;height:36vh} .pl{display:grid;grid-template-columns:8.5ch minmax(0,1fr) 9ch 5ch;gap:0 1.2ch;height:1.45em;white-space:nowrap}
+.pl *{overflow:hidden;text-overflow:ellipsis} .pl b{color:var(--hi);font-weight:400} .pl i{font-style:normal;color:var(--dim)} .pl u{text-decoration:none;text-align:right}
+.mil,.mil *{color:var(--fam-text)!important}
+#news{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 2.4vh;min-height:0;overflow:hidden} #news>div{overflow:hidden;min-height:0;display:flex;flex-direction:column} #news section{overflow:hidden;min-height:0;flex:1}
+.n{margin-bottom:.75vh;font-size:1.12em;line-height:1.32;color:var(--ink)} .n.fresh{color:var(--hi)} .n i{font-style:normal;color:var(--dim);font-size:.86em;white-space:nowrap}
+#vps{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,1.5fr);gap:0 3vh} #vps h2{grid-column:1/4}
+.r{display:grid;grid-template-columns:7ch minmax(0,1fr) auto;gap:0 1ch;white-space:nowrap} .r i{font-style:normal;color:var(--dim)} .r b{color:var(--hi);font-weight:400;text-align:right}
+.s{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1ch;white-space:nowrap} .s *{overflow:hidden;text-overflow:ellipsis} .s b{color:var(--hi);font-weight:400}
+#todo div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+</style>
+<body><div id="sat"><canvas id="cv" width="2400" height="2400"></canvas><p id="scan"></p></div>
+<main>
+<header><div id="clock"></div><div id="date"></div><div id="wx"></div></header>
+<div id="air"><h2>OVERHEAD <span id="airn"></span></h2><svg id="map" viewBox="0 0 400 400"></svg><div id="list"></div></div>
+<div id="news"><div><h2>WORLD <span id="wn"></span></h2><section id="world"></section></div><div><h2>HUDSON VALLEY <span id="ln"></span></h2><section id="local"></section></div></div>
+<div id="vps"><h2>VPS <span id="vn"></span></h2><div id="st"></div><div id="sites"></div><div id="todo"></div></div>
+</main>
+<script>
+const $=i=>document.getElementById(i), E=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt()+';')
+const hm=t=>new Date(t*1000).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})
+const num=n=>Number(n).toLocaleString('en-US')
+let d=null,rev=null,lines=[]
+function ago(t){const m=Math.max(0,Math.round((Date.now()/1000-t)/60));if(m<1)return 'now';if(m<60)return m+'m';if(m<1440)return Math.round(m/60)+'h';return Math.round(m/1440)+'d'}
+// a source that has gone quiet says so in amber, with the time of its last answer
+function stamp(id,src,limit,text){const e=$(id);if(!src){e.textContent='waiting';e.className='old';return}
+  const late=d.now-src.at>limit;e.className='';e.textContent=text;if(late){e.className='old';e.textContent='last read '+hm(src.at)}}
+
+// ---- satellite: play the hour once, hold the newest scan for half a minute, repeat
+const frames=new Map(),ctx=$('cv').getContext('2d');let order=[],at=0
+function loadScans(list){for(const f of list){if(frames.has(f.url))continue
+    const im=new Image();im.onload=()=>im.decode().then(()=>{im.ok=true;if(order.length&&f.url===order.at(-1).url)draw(order.length-1)});im.src=f.url;frames.set(f.url,im)}
+  order=list;for(const u of frames.keys())if(!list.some(f=>f.url===u))frames.delete(u)}
+function draw(i){const f=order[i],im=f&&frames.get(f.url);if(!im||!im.ok)return;ctx.drawImage(im,45,0,2355,2355,0,0,2400,2400);   // leaves off NOAA's white caption bar
+$('scan').textContent='GOES-East  '+hm(f.at)}
+function play(){if(!d||d.game||!order.length){setTimeout(play,2000);return}
+  if(at>=order.length)at=0
+  draw(at);const last=at===order.length-1;at++;setTimeout(play,last?30000:260)}
+
+// ---- planes: north up, 45 nautical miles around the middle of the valley
+const C=[-74.1,41.55],K=400/1.5,X=x=>200+(x-C[0])*Math.cos(C[1]*Math.PI/180)*K,Y=y=>200-(y-C[1])*K
+const TOWNS=[['Kingston',-73.997,41.927],['Poughkeepsie',-73.921,41.700],['Newburgh',-74.010,41.503],['Peekskill',-73.920,41.290],['Middletown',-74.423,41.446],['White Plains',-73.763,41.034]]
+function map(list){let s=lines.map(r=>`<path d="M${r.map(p=>X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('L')}" fill="none" stroke="#4a4a54" stroke-width=".8"/>`).join('')
+  s+=TOWNS.map(t=>`<text x="${X(t[1])}" y="${Y(t[2])}" fill="#6f6f78" font-size="8.5" text-anchor="middle">${t[0]}</text>`).join('')
+  for(const p of list){const c=p.mil?'#ff4d8d':'#fff',e=p.trail.at(-1),x=X(e[0]),y=Y(e[1])
+    s+=`<polyline points="${p.trail.map(q=>X(q[0]).toFixed(1)+','+Y(q[1]).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-opacity=".45" stroke-width=".9"/>`
+    s+=`<path d="M0-5L3 4L0 2L-3 4Z" fill="${c}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${p.track})"/>`}
+  $('map').innerHTML=s}
+// drop whatever would be cut in half; a shorter one further down can take its place
+function fit(box){for(const e of [...box.children])if(e.offsetTop+e.offsetHeight>box.offsetTop+box.clientHeight+1)e.remove()}
+
+function arrow(p){if(p.climb>300)return '↑';if(p.climb<-300)return '↓';return ' '}
+function paint(){const s=d.vps?.is
+  if(d.goes)loadScans(d.goes.is)
+  if(d.planes){const l=[...d.planes.is].sort((a,b)=>b.mil-a.mil||a.feet-b.feet);map(l)
+    $('list').innerHTML=l.map(p=>`<div class="pl ${p.mil?'mil':''}"><b>${E(p.name)}</b><i>${E(p.what)}</i><u>${num(p.feet)}${arrow(p)}</u><u>${p.knots}</u></div>`).join('')}
+  stamp('airn',d.planes,120,`${d.planes?.is.length} planes, lowest first · feet · knots`)
+  const news=(box,src)=>{if(!src)return;$(box).innerHTML=src.is.map(n=>`<div class="n ${d.now-n.at<7200?'fresh':''}">${E(n.title)} <i>${E(n.from)} ${ago(n.at)}</i></div>`).join('')}
+  news('world',d.world);news('local',d.local);stamp('wn',d.world,1800,'');stamp('ln',d.local,1800,'')
+  if(d.weather){const w=d.weather.is;let t='';if(w.c!=null)t=`<b>${Math.round(w.c*9/5+32)}°</b> `
+    let wind='';if(w.kmh!=null)wind=` · wind ${Math.round(w.kmh/1.609)} mph`
+    $('wx').innerHTML=t+E(w.sky)+wind+w.alerts.map(a=>`<br><span class="warn">${E(a)}</span>`).join('')}
+  if(s){const v=s.stats,g=n=>(n/1024).toFixed(1)
+    $('st').innerHTML=[['load',`${v.load1}  ${v.load5}`],['memory',`${g(v.mem_u)} of ${g(v.mem_t)} GB`],['disk',v.disk],['docker',`${v.up} of ${v.ctotal} up`],['banned',`${v.banned} addresses`]].map(r=>`<div class="r"><i>${r[0]}</i><span></span><b>${E(r[1])}</b></div>`).join('')
+    $('sites').innerHTML=s.sites.slice(0,5).map(x=>`<div class="s"><span>${E(x.name)}</span><b>${num(x.views)}</b></div>`).join('')
+    $('todo').innerHTML=[...s.todo,...s.uptime].slice(0,5).map(x=>`<div>${E(x)}</div>`).join('')}
+  stamp('vn',d.vps,300,`up ${s?.stats.uptime} · ${num(s?.stats.today_views||0)} views in 24 hours`)
+  for(const i of ['list','world','local'])fit($(i))}   // last, once every section has its real height
+function tick(){const n=new Date();$('clock').textContent=n.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'}).replace(/ .M/,'')
+  $('date').textContent=n.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}
+async function pull(){try{const r=await fetch('data.json');d=await r.json();if(rev&&d.rev!==rev)location.reload();rev=d.rev;paint()}catch(e){if(d){d.now=Date.now()/1000;paint()}}}
+fetch('ambient-map.json').then(r=>r.json()).then(j=>{lines=j;if(d)paint()})
+tick();setInterval(tick,1000);pull();setInterval(pull,10000);play()
+</script>

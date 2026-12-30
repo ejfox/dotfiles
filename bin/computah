@@ -2495,8 +2495,13 @@ PYEOF
         rssh "echo x> C:\\dev\\computah\\show\\clear.txt" >/dev/null 2>&1
         ps0="$(mktemp)"; awk '{printf "%s\r\n", $0}' "$(dirname "${BASH_SOURCE[0]}")/../computah/show.ps1" > "$ps0"
         scp -q "$ps0" "$REMOTE_USER@$h:$SHOW/run.ps1"; rm -f "$ps0"
-        rssh "schtasks /run /tn show-run >nul" >/dev/null 2>&1; sleep 4
-        rssh "if not exist C:\\dev\\computah\\show\\items mkdir C:\\dev\\computah\\show\\items & echo x> C:\\dev\\computah\\show\\full.txt" >/dev/null 2>&1
+        rssh "del C:\\dev\\computah\\show\\last-run.txt 2>nul & schtasks /run /tn show-run >nul" >/dev/null 2>&1
+        # the clear deletes full.txt and the old items, so wait until it says it's finished
+        for _ in $(seq 1 15); do
+          rssh "findstr cleared C:\\dev\\computah\\show\\last-run.txt" >/dev/null 2>&1 && break; sleep 1
+        done
+        # on its own line: after "if not exist … mkdir … &" cmd would only run it when the folder is missing
+        rssh "echo x> C:\\dev\\computah\\show\\full.txt" >/dev/null 2>&1
       else
         rssh "del C:\\dev\\computah\\show\\full.txt 2>nul" >/dev/null 2>&1
       fi

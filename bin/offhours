@@ -9,7 +9,7 @@
   offhours busy            what it must not interrupt right now: recording, call, or nothing
   offhours off           done for tonight: cover down, no re-cover
   offhours off --hard      same, and if Hammerspoon hangs, kill and relaunch it
-  offhours computah on|off the opt-in PC treat (an invitation to play on the 4K)
+  offhours computah on|off opt-in: satellite, planes, headlines and the VPS on the PC's 4K
   offhours lights on|off   opt-in: the room lights follow the pick
   offhours lights          print what the lights would do tonight, send nothing
   offhours pixel on|off    opt-in: the pixel canvas shows tonight's pick until 23:00
@@ -59,7 +59,7 @@ VAULT = f'{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/ejfox'
 MASTODON = 'ejfox'
 MODEL = 'fable'
 BEHIND = ['Messages', 'Weather', 'Discord']
-GAME = ('Uncrashed', 1682970)  # the PC treat's game: (name, Steam app id)
+AMBIENT = 'http://localhost:7871/'  # satellite, planes, headlines, VPS: ~/.dotfiles/computah/ambient.py, on the PC
 
 # Lights (opt-in). The pick names a room and that room gets its scene; the desk goes down.
 # These three rooms are the only ones ever touched. Each scene must exist IN that room on the
@@ -449,25 +449,13 @@ def open_behind():
 
 
 def computah_treat():
-    """Opt-in (`offhours computah on`): an invitation to play on the PC's 4K. Never during a game or stream."""
+    """Opt-in (`offhours computah on`): the ambient page fills the PC's 4K. Never during a game or stream."""
     if not os.path.exists(f'{STATE}/computah-on'):
         return 'computah: off'
     flags = pc(r'if exist C:\dev\computah\farm\GAME_ON (echo GAME) & if exist C:\dev\computah\farm\STREAM_ON (echo STREAM)')
     if flags:
         return f'computah: skipped ({flags.split()[0].lower()} on)'
-    # GPU jobs (renders, the editor, image/LLM servers) mean no game tonight
-    if pc('tasklist /nh | findstr /i "blender.exe UnrealEditor.exe sd-server.exe llama-server.exe"'):
-        line, link, small = 'The robots have the GPU tonight.', '#', 'nothing to check, they will report in the morning'
-    else:
-        line, link, small = f'Tonight: {GAME[0]}.', f'steam://rungameid/{GAME[1]}', 'click to play'
-    page = (f'<!doctype html><meta charset="utf-8"><title>offhours</title><style>html,body{{margin:0;height:100%;background:#000;'
-            f'color:#fff;font:600 7vw -apple-system,"Segoe UI",sans-serif}}a{{color:inherit;text-decoration:none;display:flex;'
-            f'height:100%;align-items:center;padding-left:8vw}}small{{display:block;font-weight:400;font-size:1.6vw;color:#555;'
-            f'margin-top:2vw}}</style><a target="_top" href="{link}"><div>{line}<small>{small}</small></div></a>')
-    path = f'{STATE}/computah.html'
-    with open(path, 'w') as f:
-        f.write(page)
-    return 'computah: ' + (sh([COMPUTAH, 'show', '--full', path], timeout=90) or 'no answer')
+    return 'computah: ' + (sh([COMPUTAH, 'show', '--full', AMBIENT], timeout=90) or 'no answer')
 
 
 def lights_plan(p):
