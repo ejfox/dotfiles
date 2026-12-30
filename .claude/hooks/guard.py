@@ -140,6 +140,20 @@ def check_release(cmd):
 DB_CLIENT = r"\b(psql|mysql|sqlite3|supabase|wrangler|turso|pg_restore)\b"
 
 
+def check_kill(cmd):
+    cmd = strip_heredocs(cmd, keep_if=r"\b(bash|sh|zsh)\b")
+    if re.search(r"\bssh\b", cmd) and not re.search(r"\b(pkill|killall)\b[^\n]*\bssh\b", cmd):
+        return
+    if not re.search(r"\b(bash|sh|zsh)\s+(-\w+\s+)*-c\b", cmd):
+        cmd = re.sub(r"'[^']*'|\"[^\"$`]*\"", "''", cmd)
+    by_name = re.search(r"(?:^|[;&|({`'\"]|\$\(|\b(?:then|do|else|sudo|exec|xargs|nohup)\s)\s*(?:/usr/bin/)?(?:pkill|killall)(?=\s|$)", cmd, re.M)
+    piped = re.search(r"\bpgrep\b[^\n]*\bkill\b|\bkill\b[^\n;]*\bpgrep\b", cmd)
+    everything = re.search(r"\bkill\s+(?:-\w+\s+)*(?:--\s+)?-1(?=\s*(?:$|[;&|]))", cmd, re.M)
+    if by_name or piped or everything:
+        block("killing processes by name can take down the user's windows and other sessions", check="kill",
+              tail="Save the PID when you start something (`echo $! > x.pid`), look at it (`ps -p PID -o command`), then `kill PID`.")
+
+
 def strip_heredocs(cmd, keep_if=None):
     lines, out, i = cmd.split("\n"), [], 0
     while i < len(lines):
@@ -318,6 +332,7 @@ def main():
     check_disk(cmd)
     check_secret_exfil(cmd)
     check_open(cmd)
+    check_kill(cmd)
     check_shell_edit(cmd)
     check_discord_curl(cmd)
     check_discord_script(cmd, data.get("cwd"))

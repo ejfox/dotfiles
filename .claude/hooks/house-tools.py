@@ -21,13 +21,16 @@ TOOLS = [
     ("transcription", r"WhisperModel\(|\bwhisperx [^|;]*\.\w|import whisper\b", r"vidkit",
      "Word timings and transcript checks: `vidkit.whisper` (`words`, `find`, `qc`), run on computah. Word ends come "
      "early, so cut with `audio.onset` and `audio.snap_end`."),
+    ("cutout", r"chromakey=|colorkey=|\brembg\b|backgroundremover|MatAnyone|RobustVideoMatting|BiRefNet|selfie_segmentation", r"vidkit|\bcutout \S",
+     "Cutting a person out of video: `cutout clip.mov [start end] [-o me.mov]`, or `vidkit.cutout` in a build script. computah "
+     "does it, and a ProRes 4444 with a transparent background comes back. For one still photo, rembg is fine."),
 ]
 FFMPEG = re.compile(r"(?:^|[\s|(\"'`/])ffmpeg[\"']?[\s,]")
 MENU = ("Have you seen our recipes? You're running ffmpeg, and these already exist: `level` (even out and master talking, "
-        "duck music), `yt-polish` (finished YouTube export), `vidkit` (whole-word cuts, halo captions, loudness, speed ramps, "
+        "duck music), `yt-polish` (finished YouTube export), `cutout` (a person off their background), `vidkit` (whole-word cuts, halo captions, loudness, speed ramps, "
         "datamosh, contact sheets, computah renders). Skills: best-of-excerpts (talking clips and verticals), beat-montage, ytp, "
         "supercut, web-capture, stem-split. A quick probe or convert is fine as is; for an edit, use one of these.")
-HOME_OF_TOOLS = re.compile(r"/code/vidkit/|/\.claude/(hooks|skills)/|/bin/(level|yt-polish)$|\.md$")
+HOME_OF_TOOLS = re.compile(r"/code/vidkit/|/\.claude/(hooks|skills)/|/bin/(level|yt-polish|cutout)$|\.md$")
 READING = re.compile(r"^\s*(rg|grep|git|cat|head|tail|sed -n|less|ls|find|bat|which|command -v|type|pgrep|ps|mdfind)\b")
 TAIL = " Details: the `vidkit` skill. If it can't do what you need, extend it there rather than writing another copy."
 
@@ -114,6 +117,9 @@ def test():
     assert hit(write("/x/build.py", 'af = "loudnorm=I=-16"')) == ["audio levels"]
     assert hit(write("/x/build.py", "drawtext=text=hi")) == ["captions"]
     assert hit(write("/x/t.py", "m = WhisperModel('medium.en')")) == ["transcription"]
+    assert hit(write("/x/m.py", "from rembg import remove")) == ["cutout"]
+    assert hit(bash("ffmpeg -i a.mov -vf chromakey=green b.mov")) == ["cutout"]
+    assert hit(bash("cutout take.mov 1:05 1:20 -o me.mov")) == []
     assert hit(bash("cd /x && ffmpeg -i a.mov b.mp4")) == ["ffmpeg"]
     assert hit(write("/x/cut.py", 'run(["ffmpeg", "-i", src])')) == ["ffmpeg"]
     assert hit(bash("ffmpeg -i a.mp4 -af loudnorm=I=-16:print_format=json -f null -")) == ["ffmpeg"]

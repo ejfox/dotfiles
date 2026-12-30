@@ -106,6 +106,18 @@ AS_BOT = [f"fetch('{API}', {{headers: {{Authorization: `Bot ${{t}}`}}}})", "fetc
 wrong += [("allowed", c) for c in AS_ME if not g.discord_script(c)] + [("blocked", c) for c in AS_BOT if g.discord_script(c)]
 wrong += [("allowed", c) for c in [f"curl -X POST {API} -H 'Authorization: abc' -d '{{}}'", f"curl {API} --json '{{}}'"] if not curl(c)] + \
          [("blocked", c) for c in [f"curl {API}", f"curl -X POST {API} -H 'Authorization: Bot abc' -d x", "rg 'discord.com/api' ."] if curl(c)]
+
+
+def kill(cmd):
+    try: g.check_kill(cmd)
+    except Blocked as e: return str(e)
+
+
+BY_NAME = ['pkill -f "worker.py run" -u $USER -n', "sleep 1; pkill node", "killall Dock", "sudo pkill -9 x", "x && /usr/bin/pkill -f y", "pgrep -f x | xargs kill",
+           "kill $(pgrep -f x)", "kill -9 -1", "bash -c 'pkill x'", "if true; then pkill x; fi", "touch S; pkill -f a 2>/dev/null; ps", "bash <<'E'\npkill x\nE"]
+BY_PID = ["kill 123", "kill $(cat x.pid)", "kill -9 123", "pgrep -fl worker", "rg 'pkill|killall' .", 'git commit -m "no more pkill"', "cat > n.md <<'E'\npkill x\nE",
+          "ssh vps 'pkill -f x'", "ps -p 1 -o command", 'echo "never run pkill -f"', "kill -0 123", "man pkill"]
+wrong += [("allowed", c) for c in BY_NAME if not kill(c)] + [("blocked", c) for c in BY_PID if kill(c)]
 for w in wrong: print("WRONG:", *w)
 
 if len(sys.argv) > 3:
