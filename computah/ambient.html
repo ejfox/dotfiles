@@ -8,7 +8,6 @@ html,body{margin:0;height:100%;overflow:hidden;cursor:none}
 body{display:grid;grid-template-columns:min(100vh,58vw) minmax(0,1fr);font-size:1.32vh;line-height:1.45}
 #sat{position:relative;height:100vh;overflow:hidden;background:#000}
 #sat canvas{display:block;image-rendering:pixelated}
-#sat p{position:absolute;left:0;bottom:0;margin:0;padding:.5vh 1.4vh;color:var(--ink);background:#000}
 main{display:grid;grid-template-rows:auto 41vh minmax(0,1fr) auto;gap:2vh;padding:1.6vh 2vh 1.5vh 2.4vh;min-width:0;min-height:0}
 header{display:flex;align-items:baseline;gap:2vh;white-space:nowrap}
 #clock{font-size:6.4vh;line-height:1;color:var(--hi);font-weight:600;letter-spacing:-.03em}
@@ -27,13 +26,14 @@ h2 span{font-weight:400;color:var(--dim)} .old{color:var(--warn)!important}
 .s{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1ch;white-space:nowrap} .s *{overflow:hidden;text-overflow:ellipsis} .s b{color:var(--hi);font-weight:400}
 #todo div{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
 </style>
-<body><div id="sat"><canvas id="cv" width="2400" height="2400"></canvas><p id="scan"></p></div>
+<body><div id="sat"><canvas id="cv"></canvas></div>
 <main>
 <header><div id="clock"></div><div id="date"></div><div id="wx"></div></header>
 <div id="air"><h2>OVERHEAD <span id="airn"></span></h2><svg id="map" viewBox="0 0 400 400"></svg><div id="list"></div></div>
 <div id="news"><div><h2>WORLD <span id="wn"></span></h2><section id="world"></section></div><div><h2>HUDSON VALLEY <span id="ln"></span></h2><section id="local"></section></div></div>
 <div id="vps"><h2>VPS <span id="vn"></span></h2><div id="st"></div><div id="sites"></div><div id="todo"></div></div>
 </main>
+<script src="ambient-goes.js"></script>
 <script>
 const $=i=>document.getElementById(i), E=s=>String(s??'').replace(/[&<>"]/g,c=>'&#'+c.charCodeAt()+';')
 const hm=t=>new Date(t*1000).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})
@@ -43,37 +43,6 @@ function ago(t){const m=Math.max(0,Math.round((Date.now()/1000-t)/60));if(m<1)re
 // a source that has gone quiet says so in amber, with the time of its last answer
 function stamp(id,src,limit,text){const e=$(id);if(!src){e.textContent='waiting';e.className='old';return}
   const late=d.now-src.at>limit;e.className='';e.textContent=text;if(late){e.className='old';e.textContent='last read '+hm(src.at)}}
-
-// ---- satellite: play the hour once, hold the newest scan for half a minute, repeat
-// 1-bit for the OLED: grey dots on true black, 3 screen pixels each. Ordered dither, so still ground doesn't shimmer
-// between scans. At most LIT of the dots are on, however cloudy the day; coasts, borders and bright towns stay solid.
-const DOT=3,LIT=.14,INK=[176,176,184],BLACK=48,frames=new Map(),cv=$('cv'),ctx=cv.getContext('2d')
-let order=[],at=0,bend=1.5
-const N=Math.floor($('sat').clientHeight*devicePixelRatio/DOT);cv.width=cv.height=N;cv.style.width=cv.style.height=N*DOT/devicePixelRatio+'px'
-let resized;addEventListener('resize',()=>{clearTimeout(resized);resized=setTimeout(()=>location.reload(),600)})   // the dots are cut to the window
-const BAYER=(()=>{let m=[[0]];while(m.length<8){const n=m.length;m=[...Array(2*n)].map((_,y)=>[...Array(2*n)].map((_,x)=>4*m[y%n][x%n]+[[0,2],[3,1]][y<n?0:1][x<n?0:1]))}return m.map(r=>r.map(v=>(v+.5)/64))})()
-function pixels(src,size,...crop){const c=new OffscreenCanvas(size,size),x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high'
-  x.drawImage(src,...crop,0,0,size,size);return [c,x.getImageData(0,0,size,size).data]}
-const light=(p,i)=>.3*p[i]+.59*p[i+1]+.11*p[i+2]
-function read(im){const [c,p]=pixels(im,N,45,0,2355,2355)   // leaves off NOAA's white caption bar
-  const S=Math.round(N/8),[small]=pixels(c,S,0,0,N,N),[,soft]=pixels(small,N,0,0,S,S),v=new Float32Array(N*N),line=new Uint8Array(N*N)
-  for(let i=0;i<N*N;i++){const l=light(p,i*4);v[i]=Math.min(1,Math.max(0,(l-BLACK)/(240-BLACK)));line[i]=l-light(soft,i*4)>52?1:0
-    if(i%N<N*.075&&i/N>N*.925)v[i]=line[i]=0}   // NOAA's logo turns to mush at this size; the caption credits them instead
-  return {ok:true,v,line}}
-function setBend({v}){let lo=1,hi=9;for(let k=0;k<12;k++){const g=(lo+hi)/2;let s=0,n=0;for(let i=0;i<v.length;i+=7){s+=v[i]**g;n++}if(s/n>LIT)lo=g;else hi=g}bend=Math.max(1.5,hi)}
-function loadScans(list){for(const f of list){if(frames.has(f.url))continue
-    const im=new Image();im.crossOrigin='anonymous';frames.set(f.url,{ok:false})
-    im.onload=()=>{frames.set(f.url,read(im));if(f.url===order.at(-1)?.url){setBend(frames.get(f.url));draw(order.length-1)}}
-    im.onerror=()=>frames.delete(f.url);im.src=f.url}
-  order=list;for(const u of frames.keys())if(!list.some(f=>f.url===u))frames.delete(u)}
-function draw(i){const f=order[i],s=f&&frames.get(f.url);if(!s||!s.ok)return
-  const out=ctx.createImageData(N,N),o=out.data
-  for(let y=0,k=0;y<N;y++)for(let x=0;x<N;x++,k++){const j=k*4;o[j+3]=255
-    if(s.line[k]||s.v[k]**bend>BAYER[y&7][x&7]){o[j]=INK[0];o[j+1]=INK[1];o[j+2]=INK[2]}}
-  ctx.putImageData(out,0,0);$('scan').textContent='NOAA GOES-East  '+hm(f.at)}
-function play(){if(!d||d.game||!order.length){setTimeout(play,2000);return}
-  if(at>=order.length)at=0
-  draw(at);const last=at===order.length-1;at++;setTimeout(play,last?30000:260)}
 
 // ---- planes: north up, 45 nautical miles around the middle of the valley
 const C=[-74.1,41.55],K=400/1.5,X=x=>200+(x-C[0])*Math.cos(C[1]*Math.PI/180)*K,Y=y=>200-(y-C[1])*K
@@ -89,7 +58,7 @@ function fit(box){for(const e of [...box.children])if(e.offsetTop+e.offsetHeight
 
 function arrow(p){if(p.climb>300)return '↑';if(p.climb<-300)return '↓';return ' '}
 function paint(){const s=d.vps?.is
-  if(d.goes)loadScans(d.goes.is)
+  if(d.goes)GOES.loadScans(d.goes.is)
   if(d.planes){const l=[...d.planes.is].sort((a,b)=>b.mil-a.mil||a.feet-b.feet);map(l)
     $('list').innerHTML=l.map(p=>`<div class="pl ${p.mil?'mil':''}"><b>${E(p.name)}</b><i>${E(p.what)}</i><u>${num(p.feet)}${arrow(p)}</u><u>${p.knots}</u></div>`).join('')}
   stamp('airn',d.planes,120,`${d.planes?.is.length} planes, lowest first · feet · knots`)
@@ -108,5 +77,5 @@ function tick(){const n=new Date();$('clock').textContent=n.toLocaleTimeString('
   $('date').textContent=n.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})}
 async function pull(){try{const r=await fetch('data.json');d=await r.json();if(rev&&d.rev!==rev)location.reload();rev=d.rev;paint()}catch(e){if(d){d.now=Date.now()/1000;paint()}}}
 fetch('ambient-map.json').then(r=>r.json()).then(j=>{lines=j;if(d)paint()})
-tick();setInterval(tick,1000);pull();setInterval(pull,10000);play()
+tick();setInterval(tick,1000);pull();setInterval(pull,10000);GOES.play()
 </script>

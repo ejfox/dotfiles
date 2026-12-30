@@ -23,6 +23,8 @@ PORT = 7871
 LAT, LON, MILES = 41.55, -74.1, 45
 GOES = 'https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/ne/GEOCOLOR/%s_GOES19-ABI-ne-GEOCOLOR-2400x2400.jpg'
 FRAMES = 12
+FILES = {'/kit.css': 'text/css', '/ambient-map.json': 'application/json', '/ambient-goes.json': 'application/json',
+         '/ambient-goes.js': 'text/javascript', '/ambient-goes.png': 'image/png'}
 WORLD = [('BBC', 'https://feeds.bbci.co.uk/news/world/rss.xml'), ('NPR', 'https://feeds.npr.org/1001/rss.xml')]
 FLUFF = re.compile(r'horoscope|crossword|recipe|\bguide\b|\btips\b|^letter|^opinion|^editorial|obituar|things to do|'
                    r'this weekend|workshop|concert|festival|cartoon|best .* to|should we|\bJV\b|varsity|agenda|meeting of', re.I)
@@ -136,8 +138,8 @@ class Page(BaseHTTPRequestHandler):
             kind = 'application/json'
         elif path in ('/', '/ambient.html'):
             body, kind = (HERE / 'ambient.html').read_bytes(), 'text/html; charset=utf-8'
-        elif path in ('/ambient-map.json', '/kit.css'):
-            body, kind = (HERE / path[1:]).read_bytes(), {'n': 'application/json', 's': 'text/css'}[path[-1]]
+        elif path in FILES:
+            body, kind = (HERE / path[1:]).read_bytes(), FILES[path]
         else:
             self.send_error(404)
             return
