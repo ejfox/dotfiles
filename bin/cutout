@@ -2,6 +2,7 @@
 # Cut a person out of camera footage: ProRes 4444 with a transparent background, made on computah.
 #   cutout clip.mov              -> clip-cutout.mov
 #   cutout clip.mov 1:05 1:20    only that stretch
+#   ... --split                  screen left, camera right: just the camera
 # The recipe lives in ~/code/vidkit/vidkit/cutout.py
 export PYTHONPATH="$HOME/code/vidkit"
 exec uv run -q --no-project python -m vidkit.cutout "$@"
