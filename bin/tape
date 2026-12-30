@@ -1,0 +1,6 @@
+#!/bin/bash
+# Analog tape damage on any finished video (ntsc-rs on computah).
+#   tape clip.mp4 [--wear 0..1] [--43]
+# The recipe lives in ~/code/vidkit/vidkit/tv.py
+export PYTHONPATH="$HOME/code/vidkit"
+exec uv run -q --no-project python -m vidkit.tv tape "$@"

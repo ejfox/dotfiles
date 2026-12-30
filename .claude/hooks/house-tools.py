@@ -27,10 +27,10 @@ TOOLS = [
 ]
 FFMPEG = re.compile(r"(?:^|[\s|(\"'`/])ffmpeg[\"']?[\s,]")
 MENU = ("Have you seen our recipes? You're running ffmpeg, and these already exist: `level` (even out and master talking, "
-        "duck music), `yt-polish` (finished YouTube export), `cutout` (a person off their background), `vidkit` (whole-word cuts, halo captions, loudness, speed ramps, "
+        "duck music), `yt-polish` (finished YouTube export), `cutout` (a person off their background), `over` (that cutout on top of anything), `tape` (VHS damage), `vidkit` (whole-word cuts, halo captions, loudness, speed ramps, "
         "datamosh, contact sheets, computah renders). Skills: best-of-excerpts (talking clips and verticals), beat-montage, ytp, "
         "supercut, web-capture, stem-split. A quick probe or convert is fine as is; for an edit, use one of these.")
-HOME_OF_TOOLS = re.compile(r"/code/vidkit/|/\.claude/(hooks|skills)/|/bin/(level|yt-polish|cutout)$|\.md$")
+HOME_OF_TOOLS = re.compile(r"/code/vidkit/|/\.claude/(hooks|skills)/|/bin/(level|yt-polish|cutout|over|tape)$|\.md$")
 READING = re.compile(r"^\s*(rg|grep|git|cat|head|tail|sed -n|less|ls|find|bat|which|command -v|type|pgrep|ps|mdfind)\b")
 TAIL = " Details: the `vidkit` skill. If it can't do what you need, extend it there rather than writing another copy."
 

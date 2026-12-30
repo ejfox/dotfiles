@@ -1,0 +1,6 @@
+#!/bin/bash
+# Put a cutout over B-roll, a screen recording, a picture or a color (computah renders it).
+#   over me.mov bridge.mp4 [--at left|center|right] [--size .8] [--shadow] [--trails 5]
+# The recipe lives in ~/code/vidkit/vidkit/tv.py
+export PYTHONPATH="$HOME/code/vidkit"
+exec uv run -q --no-project python -m vidkit.tv over "$@"
