@@ -7,8 +7,8 @@
 html,body{margin:0;height:100%;overflow:hidden;cursor:none}
 body{display:grid;grid-template-columns:min(100vh,58vw) minmax(0,1fr);font-size:1.32vh;line-height:1.45}
 #sat{position:relative;height:100vh;overflow:hidden;background:#000}
-#sat canvas{width:100%;height:100%;object-fit:cover;display:block}
-#sat p{position:absolute;right:1.6vh;bottom:1.1vh;margin:0;color:#fff;text-shadow:0 0 .5vh #000,0 0 .5vh #000,0 0 1vh #000}
+#sat canvas{display:block;image-rendering:pixelated}
+#sat p{position:absolute;left:0;bottom:0;margin:0;padding:.5vh 1.4vh;color:var(--ink);background:#000}
 main{display:grid;grid-template-rows:auto 41vh minmax(0,1fr) auto;gap:2vh;padding:1.6vh 2vh 1.5vh 2.4vh;min-width:0;min-height:0}
 header{display:flex;align-items:baseline;gap:2vh;white-space:nowrap}
 #clock{font-size:6.4vh;line-height:1;color:var(--hi);font-weight:600;letter-spacing:-.03em}
@@ -45,12 +45,32 @@ function stamp(id,src,limit,text){const e=$(id);if(!src){e.textContent='waiting'
   const late=d.now-src.at>limit;e.className='';e.textContent=text;if(late){e.className='old';e.textContent='last read '+hm(src.at)}}
 
 // ---- satellite: play the hour once, hold the newest scan for half a minute, repeat
-const frames=new Map(),ctx=$('cv').getContext('2d');let order=[],at=0
+// 1-bit for the OLED: grey dots on true black, 3 screen pixels each. Ordered dither, so still ground doesn't shimmer
+// between scans. At most LIT of the dots are on, however cloudy the day; coasts, borders and bright towns stay solid.
+const DOT=3,LIT=.14,INK=[176,176,184],BLACK=48,frames=new Map(),cv=$('cv'),ctx=cv.getContext('2d')
+let order=[],at=0,bend=1.5
+const N=Math.floor($('sat').clientHeight*devicePixelRatio/DOT);cv.width=cv.height=N;cv.style.width=cv.style.height=N*DOT/devicePixelRatio+'px'
+let resized;addEventListener('resize',()=>{clearTimeout(resized);resized=setTimeout(()=>location.reload(),600)})   // the dots are cut to the window
+const BAYER=(()=>{let m=[[0]];while(m.length<8){const n=m.length;m=[...Array(2*n)].map((_,y)=>[...Array(2*n)].map((_,x)=>4*m[y%n][x%n]+[[0,2],[3,1]][y<n?0:1][x<n?0:1]))}return m.map(r=>r.map(v=>(v+.5)/64))})()
+function pixels(src,size,...crop){const c=new OffscreenCanvas(size,size),x=c.getContext('2d',{willReadFrequently:true});x.imageSmoothingQuality='high'
+  x.drawImage(src,...crop,0,0,size,size);return [c,x.getImageData(0,0,size,size).data]}
+const light=(p,i)=>.3*p[i]+.59*p[i+1]+.11*p[i+2]
+function read(im){const [c,p]=pixels(im,N,45,0,2355,2355)   // leaves off NOAA's white caption bar
+  const S=Math.round(N/8),[small]=pixels(c,S,0,0,N,N),[,soft]=pixels(small,N,0,0,S,S),v=new Float32Array(N*N),line=new Uint8Array(N*N)
+  for(let i=0;i<N*N;i++){const l=light(p,i*4);v[i]=Math.min(1,Math.max(0,(l-BLACK)/(240-BLACK)));line[i]=l-light(soft,i*4)>52?1:0
+    if(i%N<N*.075&&i/N>N*.925)v[i]=line[i]=0}   // NOAA's logo turns to mush at this size; the caption credits them instead
+  return {ok:true,v,line}}
+function setBend({v}){let lo=1,hi=9;for(let k=0;k<12;k++){const g=(lo+hi)/2;let s=0,n=0;for(let i=0;i<v.length;i+=7){s+=v[i]**g;n++}if(s/n>LIT)lo=g;else hi=g}bend=Math.max(1.5,hi)}
 function loadScans(list){for(const f of list){if(frames.has(f.url))continue
-    const im=new Image();im.onload=()=>im.decode().then(()=>{im.ok=true;if(order.length&&f.url===order.at(-1).url)draw(order.length-1)});im.src=f.url;frames.set(f.url,im)}
+    const im=new Image();im.crossOrigin='anonymous';frames.set(f.url,{ok:false})
+    im.onload=()=>{frames.set(f.url,read(im));if(f.url===order.at(-1)?.url){setBend(frames.get(f.url));draw(order.length-1)}}
+    im.onerror=()=>frames.delete(f.url);im.src=f.url}
   order=list;for(const u of frames.keys())if(!list.some(f=>f.url===u))frames.delete(u)}
-function draw(i){const f=order[i],im=f&&frames.get(f.url);if(!im||!im.ok)return;ctx.drawImage(im,45,0,2355,2355,0,0,2400,2400);   // leaves off NOAA's white caption bar
-$('scan').textContent='GOES-East  '+hm(f.at)}
+function draw(i){const f=order[i],s=f&&frames.get(f.url);if(!s||!s.ok)return
+  const out=ctx.createImageData(N,N),o=out.data
+  for(let y=0,k=0;y<N;y++)for(let x=0;x<N;x++,k++){const j=k*4;o[j+3]=255
+    if(s.line[k]||s.v[k]**bend>BAYER[y&7][x&7]){o[j]=INK[0];o[j+1]=INK[1];o[j+2]=INK[2]}}
+  ctx.putImageData(out,0,0);$('scan').textContent='NOAA GOES-East  '+hm(f.at)}
 function play(){if(!d||d.game||!order.length){setTimeout(play,2000);return}
   if(at>=order.length)at=0
   draw(at);const last=at===order.length-1;at++;setTimeout(play,last?30000:260)}
