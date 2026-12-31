@@ -87,7 +87,7 @@ function days(l){let s='';for(let i=0,n=0;i<l.length&&n<7;i++){if(!l[i].day)cont
   let kind='';if(r)kind='rain';if(r&&/snow/i.test(p.sky+(q?.sky||'')))kind='snow'
   s+=`<div><i>${new Date(p.at*1000).toLocaleDateString('en-US',{weekday:'short'})}</i><br><b>${p.f}</b> <i>${q?.f??''}</i><br>${r}&nbsp;<br>${kind}&nbsp;</div>`}return s}
 function rail(t){return t.next.slice(0,4).map(x=>{let late='on time',c='';if(x.late>1)late=`<b>${x.late}m late</b>`;else late=`<i>${late}</i>`;if(x.late>=15)c='mil'
-    return `<div class="r ${c}"><b>${ap(x.at)}</b><span>${E(x.to)}</span>${late}</div>`}).join('')+t.alerts.slice(0,1).map(a=>`<p>${E(a.replace(/^.* because of (an? )?/,'Late trains: '))}</p>`)   // the times above already say which ones.join('')}
+    return `<div class="r ${c}"><b>${ap(x.at)}</b><span>${E(x.to)}</span>${late}</div>`}).join('')+t.alerts.slice(0,1).map(a=>`<p>${E(a.replace(/^.* because of (an? )?/,'Late trains: '))}</p>`).join('')}
 
 // ---- stations: degrees, wind, gust, rain since midnight. A blank is a reading the station doesn't send or NWS doesn't trust
 const F=c=>Math.round(c*9/5+32),mph=k=>Math.round(k/1.609)
