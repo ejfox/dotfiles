@@ -198,7 +198,7 @@ function outlines() {
   base = new OffscreenCanvas(P, P); const x = base.getContext('2d'); zoomed(x); x.lineJoin = 'round'
   for (const [set, g, w] of [['border', 88, 1.1], ['coast', 150, 1.3]]) { x.strokeStyle = grey(g); x.lineWidth = w / Z; x.beginPath(); for (const l of geo[set]) l.forEach((p, i) => i ? x.lineTo(...p) : x.moveTo(...p)); x.stroke() }
 }
-function label(text, x, y, g, align = 'left', size = 1.15) {
+function label(text, x, y, g, align = 'left', size = 1.1) {
   ctx.font = `${size * VH}px ${getComputedStyle(document.body).fontFamily}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'
   ctx.strokeStyle = '#000'; ctx.lineWidth = .55 * VH; ctx.strokeText(text, x, y); ctx.fillStyle = grey(g); ctx.fillText(text, x, y)
 }
@@ -221,11 +221,12 @@ function draw(i) {
   caption(i, f, s)
 }
 function caption(i, f, s) {
-  const bar = 6.2 * VH, y = P - bar; ctx.fillStyle = '#000'; ctx.fillRect(0, y, P, bar)
-  order.forEach((_, k) => { ctx.fillStyle = grey(k <= i ? 200 : 60); ctx.fillRect(1.4 * VH + k * 1.7 * VH, y + 1.2 * VH, 1.4 * VH, 2) })
-  label(`NOAA GOES-East ${new Date(f.at * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`, 1.4 * VH, y + 2.8 * VH, 235)
-  label('white: planes · dots: cloud, brighter for town lights', P - 1.4 * VH, y + 2.8 * VH, 150, 'right')
-  label('lines: cloud tops in °F, colder is taller · grey arrows: cloud in the next hour, mph', P - 1.4 * VH, y + 4.6 * VH, 150, 'right')
+  // on the page's 64 lines, level with the last three on the right
+  const u = P / 64, y = P - 4 * u, one = 2 * VH, two = P / 3; ctx.fillStyle = '#000'; ctx.fillRect(0, y, P, 4 * u)
+  order.forEach((_, k) => { ctx.fillStyle = grey(k <= i ? 200 : 60); ctx.fillRect(one + k * 1.7 * VH, y + 2.5 * u, 1.4 * VH, 2) })
+  label(`NOAA GOES-East ${new Date(f.at * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`, one, y + 1.5 * u, 235)
+  label('White: planes · Dots: cloud, brighter for town lights', two, y + 1.5 * u, 150)
+  label('Lines: cloud tops in °F, colder is taller · Grey arrows: cloud in the next hour, mph', two, y + 2.5 * u, 150)
 }
 
 // ---- loading: one scan at a time, newest first
