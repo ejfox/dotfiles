@@ -30,7 +30,7 @@ from pathlib import Path
 HERE = Path(__file__).parent
 FARM = Path(r'C:\dev\computah\farm')
 PORT = 7871
-LAT, LON, MILES = 41.55, -74.1, 45
+LAT, LON, MILES, NEAR = 41.45, -74.05, 150, 50  # nautical miles for the map; land miles from the town for the list
 TOWN = {'name': 'Hudson Valley', 'lat': LAT, 'lon': LON, 'stations': [], 'streams': [], 'tide': '8518935', 'devices': []}
 if (HERE / 'ambient-here.json').exists():
     TOWN.update(json.loads((HERE / 'ambient-here.json').read_text()))
@@ -319,10 +319,12 @@ def planes():
     found = json.loads(get(f'https://opendata.adsb.fi/api/v2/lat/{LAT}/lon/{LON}/dist/{MILES}'))
     out, now = [], time.time()
     seen = found.get('aircraft') or found.get('ac') or []
-    calls = {(a.get('flight') or '').strip() for a in seen}
+    seen = [a for a in seen if 'lat' in a]
+    far = {a['hex']: miles((TOWN['lat'], TOWN['lon']), (a['lat'], a['lon'])) for a in seen}
+    calls = {(a.get('flight') or '').strip() for a in seen if far[a['hex']] < NEAR + 15}
     learn([c for c in calls if re.fullmatch(r'[A-Z]{3}\d\w*', c) and c not in routes][:12])
     for a in seen:
-        if 'lat' not in a or not isinstance(a.get('alt_baro'), (int, float)):
+        if not isinstance(a.get('alt_baro'), (int, float)):
             continue
         trail = trails.setdefault(a['hex'], [])
         trail.append((now, round(a['lon'], 4), round(a['lat'], 4)))
@@ -330,11 +332,11 @@ def planes():
         out.append({'name': (a.get('flight') or '').strip() or a.get('r') or a['hex'], 'what': a.get('desc') or a.get('t') or '',
                     'owner': a.get('ownOp') or '', 'feet': a['alt_baro'], 'knots': round(a.get('gs') or 0),
                     'climb': a.get('baro_rate') or 0, 'track': a.get('track') or 0, 'mil': bool((a.get('dbFlags') or 0) & 1),
-                    'miles': round(miles((TOWN['lat'], TOWN['lon']), (a['lat'], a['lon']))), 'route': route(a),
-                    'set': a.get('nav_altitude_mcp'), 'squawk': a.get('squawk') or '', 'trail': [p[1:] for p in trail]})
+                    'miles': round(far[a['hex']]), 'route': route(a),
+                    'set': a.get('nav_altitude_mcp'), 'squawk': a.get('squawk') or '', 'trail': [p[1:] for p in trail[-(30 if far[a['hex']] < NEAR + 15 else 1):]]})
     for h in [h for h, t in trails.items() if now - t[-1][0] > 600]:
         del trails[h]
-    for p in out:  # remember each one at its closest to the house
+    for p in (p for p in out if p['miles'] <= NEAR):  # remember each one at its closest to the house
         old = gone.get(p['name'])
         if not old or now - old['at'] > 3600 or p['miles'] < old['miles']:
             old = {k: p[k] for k in ('name', 'what', 'owner', 'miles', 'feet', 'route', 'squawk')}

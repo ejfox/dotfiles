@@ -1,4 +1,5 @@
-// The satellite half of ambient.html: GOES-East over the Northeast, taken apart and redrawn for a black OLED.
+// The satellite half of ambient.html: GOES-East zoomed to the Hudson Valley and its neighbors, taken apart and redrawn for a black OLED.
+// ambient.html draws the planes over it, placed with GOES.xy.
 //   dots      cloud, from NOAA's color picture: denser = thicker. Two screen pixels each, blue-noise dither (fixed, so still ground doesn't shimmer)
 //   white     town lights, night only
 //   lines     cloud-top temperature from the infrared band, at -20, -40 and -60 °F. Colder = taller, and more likely to be raining or snowing
@@ -10,17 +11,18 @@
 // ambient-goes.png: green = the lines NOAA paints on, so they can be left out; blue = the 64x64 noise tile.
 const GOES = (() => {
 const SRC = 2355, OFF = 45, CELL = 2          // the picture without NOAA's caption bar; screen pixels per dot
-const LIT = .17, CLOUD = 158, LAMP = 255      // most dots that may be on; brightness of cloud and of lights
+const W = 785, MID = [41.45, -74.05]          // how much of the picture shows (half a km each), and what's in the middle
+const LIT = .17, CLOUD = 135, LAMP = 185      // most dots that may be on; brightness of cloud and of lights
 const G = 589, KM = 0.5 * SRC / G             // the temperature grid, about 2 km a cell
 const LEVELS = [[-20, 205, 1.4], [-40, 230, 2], [-60, 255, 2.8]]   // °F, grey, line width
-const PLACES = [['Albany', 42.65, -73.76], ['New York', 40.71, -74.01, 1], ['Boston', 42.36, -71.06], ['Buffalo', 42.89, -78.88], ['Montréal', 45.5, -73.57],
-  ['Washington', 38.9, -77.04], ['Pittsburgh', 40.44, -80], ['Toronto', 43.65, -79.38], ['Portland', 43.66, -70.26], ['Norfolk', 36.85, -76.29]]
-const VALLEY = [41.55, -74.1]                 // the middle of the plane map, and the box drawn here is what that map covers
+const PLACES = [['Albany', 42.65, -73.76], ['New York', 40.71, -74.01, 1], ['Hartford', 41.76, -72.68], ['New Haven', 41.31, -72.92], ['Scranton', 41.41, -75.66],
+  ['Binghamton', 42.1, -75.91], ['Allentown', 40.6, -75.47], ['Kingston', 41.93, -74], ['Poughkeepsie', 41.7, -73.92], ['Pittsfield', 42.45, -73.25], ['Trenton', 40.22, -74.76]]
 const sat = document.getElementById('sat'), cv = document.getElementById('cv'), ctx = cv.getContext('2d')
-const N = Math.floor(sat.clientHeight * devicePixelRatio / CELL), P = N * CELL, Z = P / SRC, VH = P / 100
+const N = Math.floor(sat.clientHeight * devicePixelRatio / CELL), P = N * CELL, Z = P / W, VH = P / 100
 cv.width = cv.height = P; cv.style.width = cv.style.height = P / devicePixelRatio + 'px'
 let resized; addEventListener('resize', () => { clearTimeout(resized); resized = setTimeout(() => location.reload(), 600) })
 const frames = new Map()
+let X0 = 0, Y0 = 0
 let order = [], at = 0, geo = null, painted, noise, tempOf, base, drift = [], busy = false
 
 const C = f => (f - 32) * 5 / 9
@@ -34,6 +36,9 @@ function place(lat, lon) {
   return [Math.asin(-y / Math.hypot(x, y, z)) / 13.9996e-6 + geo.at[1] - OFF, -Math.atan(z / x) / 13.9996e-6 + geo.at[2]]
 }
 
+const xy = (lat, lon) => { const p = place(lat, lon); return [(p[0] - X0) * Z, (p[1] - Y0) * Z] }
+const zoomed = (c, k = Z) => c.setTransform(k, 0, 0, k, -X0 * Z, -Y0 * Z)
+
 async function pixels(url) {
   const r = await fetch(url); if (!r.ok) throw Error(r.status)
   const im = await createImageBitmap(await r.blob()), c = new OffscreenCanvas(im.width, im.height), x = c.getContext('2d', { willReadFrequently: true })
@@ -41,13 +46,13 @@ async function pixels(url) {
 }
 
 // average the picture into size x size cells, skipping NOAA's lines; a cell that is all line takes its neighbors' color
-function cells(p, size) {
+function cells(p, size, x0 = 0, y0 = 0, w = SRC) {
   const sum = new Float32Array(size * size * 3), n = new Uint16Array(size * size)
-  for (let y = 0; y < SRC; y++) {
-    const row = (y * size / SRC | 0) * size
-    for (let x = 0; x < SRC; x++) {
-      const s = y * 2400 + x + OFF; if (painted[s]) continue
-      const k = row + (x * size / SRC | 0), i = s * 4
+  for (let y = 0; y < w; y++) {
+    const row = (y * size / w | 0) * size
+    for (let x = 0; x < w; x++) {
+      const s = (y + y0) * 2400 + x + x0 + OFF; if (painted[s]) continue
+      const k = row + (x * size / w | 0), i = s * 4
       sum[k * 3] += p[i]; sum[k * 3 + 1] += p[i + 1]; sum[k * 3 + 2] += p[i + 2]; n[k]++
     }
   }
@@ -64,6 +69,16 @@ function cells(p, size) {
     empty = empty.filter(k => !n[k])
   }
   return sum
+}
+
+// the part that shows, smoothly enlarged to one value per dot
+function enlarge(p) {
+  const c = cells(p, W, X0, Y0, W), o = new Float32Array(N * N * 3)
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const u = Math.max(0, Math.min(W - 1.001, (x + .5) * W / N - .5)), v = Math.max(0, Math.min(W - 1.001, (y + .5) * W / N - .5)), i = u | 0, j = v | 0, a = u - i, b = v - j
+    for (let q = 0; q < 3; q++) { const at = (m, n) => c[(n * W + m) * 3 + q]; o[(y * N + x) * 3 + q] = (at(i, j) * (1 - a) + at(i + 1, j) * a) * (1 - b) + (at(i, j + 1) * (1 - a) + at(i + 1, j + 1) * a) * b }
+  }
+  return o
 }
 
 function blur(v, n, r) {   // two box passes each way, edges held
@@ -100,7 +115,7 @@ function contour(t, c) {
       for (const j of [x && k - 1, x < G - 1 && k + 1, k - G, k + G]) if (j > 0 && j < G * G && inside[j] && !seen[j]) { seen[j] = 1; blob.push(j) } }
     if (blob.length < 90) for (const k of blob) inside[k] = 0
   }
-  const path = new Path2D(), spots = [], v = i => inside[i] ? Math.min(t[i], c - .01) : Math.max(t[i], c + .01), s = P / G
+  const path = new Path2D(), spots = [], v = i => inside[i] ? Math.min(t[i], c - .01) : Math.max(t[i], c + .01), s = SRC / G
   for (let y = 0; y < G - 1; y++) for (let x = 0; x < G - 1; x++) {
     const i = y * G + x, q = [i, i + 1, i + G + 1, i + G], m = inside[q[0]] + inside[q[1]] + inside[q[2]] + inside[q[3]]
     if (!m || m === 4) continue
@@ -113,16 +128,15 @@ function contour(t, c) {
 }
 
 async function read(f) {
-  const p = await pixels(f.url), c = cells(p, N), v = new Float32Array(N * N), lamp = new Uint8Array(N * N)
+  const p = await pixels(f.url), c = enlarge(p), v = new Float32Array(N * N), lamp = new Uint8Array(N * N)
   for (let k = 0; k < N * N; k++) {
     const r = c[k * 3], g = c[k * 3 + 1], b = c[k * 3 + 2], l = .3 * r + .59 * g + .11 * b, x = k % N, y = k / N | 0
-    const warm = Math.min(1, Math.max(0, (r - b - 14) / 40)), logo = x < N * .075 && y > N * .925
-    if (logo) continue
+    const warm = Math.min(1, Math.max(0, (r - b - 14) / 40))
     v[k] = Math.max(0, Math.min(1, (l - 52) / 185)) * (1 - warm)
     if (warm > .6 && r > 95 && (r - 95) / 170 > noise[(y & 63) * 64 + (x & 63)]) lamp[k] = 1
   }
   // bring up the texture inside a cloud deck: each dot is judged a little against its surroundings
-  const wide = blur(v, N, Math.round(N / 60)); for (let k = 0; k < v.length; k++) v[k] = Math.max(0, Math.min(1, v[k] + .9 * (v[k] - wide[k])))
+  const wide = blur(v, N, Math.round(N / 20)); for (let k = 0; k < v.length; k++) v[k] = Math.max(0, Math.min(1, v[k] + .9 * (v[k] - wide[k])))
   const out = { ok: true, v, lamp }
   try {
     const q = cells(await pixels(f.url.replaceAll('GEOCOLOR', '13')), G), t = new Float32Array(G * G)
@@ -158,7 +172,8 @@ function movement(now, then, hours) {
     return (ab / n - a * b / n / n) / Math.sqrt(va * vb)
   }
   const edge = R + reach + 2
-  for (let y = edge; y < G - edge; y += 46) for (let x = edge; x < G - edge; x += 46) {
+  for (let y = edge; y < G - edge; y += 34) for (let x = edge; x < G - edge; x += 34) {
+    if (x * SRC / G < X0 - 60 || x * SRC / G > X0 + W + 60 || y * SRC / G < Y0 - 60 || y * SRC / G > Y0 + W + 60) continue   // out of view
     let best = [-1, 0, 0]
     for (let dy = -reach; dy <= reach; dy += 3) for (let dx = -reach; dx <= reach; dx += 3) { const s = score(x, y, dx, dy); if (s > best[0]) best = [s, dx, dy] }
     for (let dy = best[2] - 2, y1 = dy + 4, x0 = best[1] - 2; dy <= y1; dy++) for (let dx = x0; dx <= x0 + 4; dx++) { const s = score(x, y, dx, dy); if (s > best[0]) best = [s, dx, dy] }
@@ -180,7 +195,7 @@ function mph(a) {   // the picture is squeezed toward the horizon, so measure on
 
 // ---- drawing
 function outlines() {
-  base = new OffscreenCanvas(P, P); const x = base.getContext('2d'); x.scale(Z, Z); x.lineJoin = 'round'
+  base = new OffscreenCanvas(P, P); const x = base.getContext('2d'); zoomed(x); x.lineJoin = 'round'
   for (const [set, g, w] of [['border', 88, 1.1], ['coast', 150, 1.3]]) { x.strokeStyle = grey(g); x.lineWidth = w / Z; x.beginPath(); for (const l of geo[set]) l.forEach((p, i) => i ? x.lineTo(...p) : x.moveTo(...p)); x.stroke() }
 }
 function label(text, x, y, g, align = 'left', size = 1.15) {
@@ -194,31 +209,28 @@ function draw(i) {
   ctx.imageSmoothingEnabled = false; ctx.drawImage(s.dots, 0, 0, P, P); ctx.drawImage(base, 0, 0)
   const taken = []
   const free = (x, y, r) => { if (x < 6 * VH || y < 3 * VH || x > P - 6 * VH || y > P - 9 * VH || taken.some(t => Math.hypot(t[0] - x, t[1] - y) < r)) return false; taken.push([x, y]); return true }
-  const towns = PLACES.map(([name, lat, lon, big]) => [name, ...place(lat, lon).map(a => a * Z), big]); for (const [, x, y] of towns) taken.push([x, y], [x + 5 * VH, y])
-  if (s.lines) LEVELS.forEach(([deg, g, w], k) => { ctx.lineCap = 'round'; ctx.strokeStyle = '#000'; ctx.lineWidth = w + 6; ctx.stroke(s.lines[k].path); ctx.strokeStyle = grey(g); ctx.lineWidth = w; ctx.stroke(s.lines[k].path) })
+  const towns = PLACES.map(([name, lat, lon, big]) => [name, ...xy(lat, lon), big]); for (const [, x, y] of towns) taken.push([x, y], [x + 5 * VH, y])
+  if (s.lines) LEVELS.forEach(([deg, g, w], k) => { zoomed(ctx); ctx.lineCap = 'round'; ctx.strokeStyle = '#000'; ctx.lineWidth = (w + 6) / Z; ctx.stroke(s.lines[k].path); ctx.strokeStyle = grey(g); ctx.lineWidth = w / Z; ctx.stroke(s.lines[k].path); ctx.resetTransform() })
   for (const [name, x, y, big] of towns) { ctx.fillStyle = '#000'; ctx.fillRect(x - 4, y - 4, 9, 9); ctx.fillStyle = '#fff'; ctx.fillRect(x - 2, y - 2, 5, 5); label(name, x + .9 * VH, y, big ? 235 : 190) }
-  if (s.lines && i === order.length - 1) LEVELS.forEach(([deg, g], k) => { let n = 0; for (const p of s.lines[k].spots) if (n < 4 && free(p[0], p[1], 11 * VH)) { n++; label(deg + '°', p[0], p[1], Math.max(150, g), 'center', 1.05) } })
+  if (s.lines && i === order.length - 1) LEVELS.forEach(([deg, g], k) => { let n = 0; for (const q of s.lines[k].spots) { const p = [(q[0] - X0) * Z, (q[1] - Y0) * Z]; if (n < 4 && free(p[0], p[1], 11 * VH)) { n++; label(deg + '°', p[0], p[1], Math.max(150, g), 'center', 1.05) } } })
   if (i === order.length - 1) for (const a of drift) {
-    const k = P / G, x = (a.x + .5) * k, y = (a.y + .5) * k, X = x + a.dx * k, Y = y + a.dy * k, t = Math.atan2(Y - y, X - x), h = .9 * VH
-    for (const [c, w] of [['#000', 5], ['#fff', 1.6]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(X, Y); ctx.moveTo(X - h * Math.cos(t - .45), Y - h * Math.sin(t - .45)); ctx.lineTo(X, Y); ctx.lineTo(X - h * Math.cos(t + .45), Y - h * Math.sin(t + .45)); ctx.stroke() }
+    const k = SRC / G * Z, x = (a.x + .5) * k - X0 * Z, y = (a.y + .5) * k - Y0 * Z, X = x + a.dx * k, Y = y + a.dy * k, t = Math.atan2(Y - y, X - x), h = .9 * VH
+    for (const [c, w] of [['#000', 5], ['#8a8a92', 1.6]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(X, Y); ctx.moveTo(X - h * Math.cos(t - .45), Y - h * Math.sin(t - .45)); ctx.lineTo(X, Y); ctx.lineTo(X - h * Math.cos(t + .45), Y - h * Math.sin(t + .45)); ctx.stroke() }
     if (a.mph) label(Math.round(a.mph), x - 1.1 * VH * Math.cos(t), y - 1.1 * VH * Math.sin(t), 200, 'center', 1)
   }
-  // what the plane map covers
-  const w = .75 / Math.cos(VALLEY[0] * Math.PI / 180), box = [[.75, -w], [.75, w], [-.75, w], [-.75, -w]].map(([a, b]) => place(VALLEY[0] + a, VALLEY[1] + b).map(q => q * Z))
-  ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.beginPath(); box.forEach((p, j) => j ? ctx.lineTo(...p) : ctx.moveTo(...p)); ctx.closePath(); ctx.stroke()
   caption(i, f, s)
 }
 function caption(i, f, s) {
   const bar = 6.2 * VH, y = P - bar; ctx.fillStyle = '#000'; ctx.fillRect(0, y, P, bar)
   order.forEach((_, k) => { ctx.fillStyle = grey(k <= i ? 200 : 60); ctx.fillRect(1.4 * VH + k * 1.7 * VH, y + 1.2 * VH, 1.4 * VH, 2) })
   label(`NOAA GOES-East ${new Date(f.at * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`, 1.4 * VH, y + 2.8 * VH, 235)
-  label('dots: cloud · white: town lights · box: the plane map', P - 1.4 * VH, y + 2.8 * VH, 150, 'right')
-  label('lines: cloud tops in °F, colder is taller · arrows: the next hour, mph', P - 1.4 * VH, y + 4.6 * VH, 150, 'right')
+  label('white: planes · dots: cloud, brighter for town lights', P - 1.4 * VH, y + 2.8 * VH, 150, 'right')
+  label('lines: cloud tops in °F, colder is taller · grey arrows: cloud in the next hour, mph', P - 1.4 * VH, y + 4.6 * VH, 150, 'right')
 }
 
 // ---- loading: one scan at a time, newest first
 const ready = Promise.all([fetch('ambient-goes.json').then(r => r.json()), pixels('ambient-goes.png'), document.fonts.ready]).then(([j, p]) => {
-  geo = j; painted = new Uint8Array(2400 * 2400); for (let i = 0; i < painted.length; i++) painted[i] = p[i * 4 + 1] > 127 ? 1 : 0
+  geo = j; [X0, Y0] = place(...MID).map(a => Math.round(a - W / 2)); painted = new Uint8Array(2400 * 2400); for (let i = 0; i < painted.length; i++) painted[i] = p[i * 4 + 1] > 127 ? 1 : 0
   noise = new Float32Array(4096); for (let i = 0; i < 4096; i++) noise[i] = (p[((i >> 6) * 2400 + (i & 63)) * 4 + 2] + .5) / 256
   tempOf = scale(j.temp); outlines()
 })
@@ -240,5 +252,5 @@ function play() {
   if (at >= order.length) at = 0
   draw(at); const last = at === order.length - 1; at++; setTimeout(play, last ? 30000 : 260)
 }
-return { loadScans, play, state: () => ({ done: !!order.length && !busy, scans: frames.size, infrared: [...frames.values()].filter(s => s.temp).length, arrows: drift.map(a => [Math.round(a.mph), Math.round(a.from), +a.lat.toFixed(1), +a.lon.toFixed(1)]) }) }
+return { loadScans, play, ready, towns: () => PLACES, xy: (lat, lon) => geo ? xy(lat, lon).map(a => a / VH) : [NaN, NaN], state: () => ({ done: !!order.length && !busy, scans: frames.size, infrared: [...frames.values()].filter(s => s.temp).length, arrows: drift.map(a => [Math.round(a.mph), Math.round(a.from), +a.lat.toFixed(1), +a.lon.toFixed(1)]) }) }
 })()
