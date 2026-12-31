@@ -1,0 +1,38 @@
+#!/usr/bin/env python3
+"""year: the whole year as a field of days. Past days are lit, today is pink, the rest wait."""
+import os, sys
+from datetime import date
+
+sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+from pixelkit import connect, dot, rgb
+
+today = date.today()
+first = date(today.year, 1, 1)
+total = (date(today.year + 1, 1, 1) - first).days
+n = (today - first).days + 1
+
+cv = connect()
+cv.clear()
+cv.enter_text(str(today.year), 10, 14, size=5, color="white", style="implode", secs=6)
+cv.type(f"day {n} of {total}", y=46, color="mauve", align="right")
+past, ahead = [], []
+for i in range(total):  # a column per week, a row per weekday, like the commit graph
+    col, row = divmod(i + first.weekday(), 7)
+    x, y = 11 + col * 5.65, 84 + row * 16
+    if i + 1 < n:
+        past.append(dot(x, y, rgb("teal"), 4))
+    elif i + 1 > n:
+        ahead.append(dot(x, y, rgb("dkteal"), 4))
+    else:
+        now = (x, y)
+cv.enter(ahead, style="dither", secs=2)
+cv.enter(past, style="order", secs=8)
+cv.rect(now[0] - 1, now[1] - 1, 6, 6, color="pink")
+left = total - n
+note = f"{left} days left"
+if left == 0:
+    note = f"last day. {today.year + 1} starts at midnight"
+if n == 1:
+    note = "happy new year"
+cv.type(note, 10, 212, size=1, color="body")
+sys.exit(0 if cv.ok else 1)

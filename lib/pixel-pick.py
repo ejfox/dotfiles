@@ -62,16 +62,18 @@ def time_affinity(hour):
     """scene -> extra tickets by time of day."""
     if 5 <= hour < 11:      # morning: opening credits, then the day's step
         return {"greeting": 3, "email": 3, "todos": 3, "weather": 2, "commits": 1,
-                "action": 3, "tally": 2, "credits": 4}
+                "action": 3, "tally": 2, "credits": 4, "agenda": 5, "know": 5, "artie": 4}
     if 11 <= hour < 17:     # workday: the hive and the monitor
         return {"fleet": 2, "commits": 2, "wpm": 2, "rescuetime": 2, "email": 1,
-                "action": 1, "knock": 1, "found": 1, "hive": 2, "vitals": 1}
+                "action": 1, "knock": 1, "found": 1, "hive": 2, "vitals": 1,
+                "agenda": 4, "know": 3, "artie": 2, "overhead": 3}
     if 17 <= hour < 22:     # evening: the city lights up
         return {"reading": 3, "last-film": 2, "now-playing": 2, "said": 2, "bloom": 1,
-                "found": 2, "wilt": 2, "held": 1, "skyline": 3, "transmission": 1}
+                "found": 2, "wilt": 2, "held": 1, "skyline": 3, "transmission": 1,
+                "agenda": 2, "know": 3, "artie": 3, "overhead": 4}
     return {"cipher": 2, "constellation": 2, "ambient-dots": 2,  # late night
             "foundation": 1, "clock": 1, "knock": 1,
-            "skyline": 3, "transmission": 2, "hive": 1}
+            "skyline": 3, "transmission": 2, "hive": 1, "overhead": 4}
 
 
 def brief_boosts():
@@ -167,6 +169,19 @@ def main():
             boost("tonight", 200, "tonight's pick")
     except Exception:
         pass
+
+    # something on the calendar starts within the hour -> the agenda, about every other slot
+    try:
+        with open(os.path.join(HOME, ".local/state/pixel/agenda.json")) as f:
+            events = json.load(f)["events"]
+        if any(0 < e[0] - time.time() < 3600 for e in events):
+            boost("agenda", 60, "starts within the hour")
+    except Exception:
+        pass
+
+    # the last day of the year and the first
+    if time.strftime("%m-%d") in ("12-31", "01-01"):
+        boost("year", 12, "new year")
 
     # emails sent today -> celebrate the grind (only while it's still today)
     try:

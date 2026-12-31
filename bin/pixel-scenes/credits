@@ -7,12 +7,17 @@ import os, sys, time
 from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
-from pixelkit import connect
+from pixelkit import _run, connect
 from briefdata import brief, things
 from rhythm import events
 
 cv = connect()
-b, t = brief(), things()
+b = brief()
+try:
+    t = things()
+except SystemExit:  # an old Things export only costs this scene one line
+    t = {}
+    _run["skip"] = None
 
 # yesterday's numbers ("previously")
 yday = (datetime.now() - timedelta(days=1)).strftime("%Y-%m-%d")

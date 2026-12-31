@@ -9,6 +9,7 @@
 # first run (may need one manual approval). Logs to /tmp/pixel-email.log.
 set -u
 LOG=/tmp/pixel-email.log
+"$HOME/.dotfiles/bin/pixel-facts"  # the hourly trip to the VPS for the other scenes
 
 count=$(osascript <<'EOF' 2>>"$LOG"
 set midnight to (current date)

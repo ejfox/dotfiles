@@ -1,0 +1,69 @@
+#!/usr/bin/env python3
+"""know: the short list of what's worth knowing right now, from the ambient page on the PC.
+Always: weather and the next trains. Only when true: alerts, aurora, high water, quakes, an old backup, lights that
+don't answer, things that need a hand. Pink = look now, teal = rare or nice."""
+import os, sys, time
+
+sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+from around import computah, fresh, private
+from pixelkit import connect, skip
+
+d = computah()
+now = time.time()
+rows = []  # (rank, label, text, color)
+
+
+def add(rank, label, text, color="body"):
+    rows.append((rank, label, text, color))
+
+
+sky, hours = fresh(d, "weather", 7200), fresh(d, "forecast", 14400)
+for a in (sky or {}).get("alerts") or []:
+    add(0, "alert", a if isinstance(a, str) else a.get("event", ""), "pink")
+if hours:
+    ahead = [h for h in hours if now - 3600 < h["at"] < now + 64800]
+    temps = [h["f"] for h in ahead]
+    wet = [h for h in ahead if h["wet"] >= 40]
+    text = f"{temps[0]}F {ahead[0]['sky']}, {min(temps)} to {max(temps)} ahead"
+    add(3, "sky", text)
+    if wet:
+        add(2, "wet", f"{wet[0]['wet']}% {wet[0]['sky']} at {time.strftime('%-I%p', time.localtime(wet[0]['at']))}", "teal")
+trains = fresh(d, "trains", 900)
+city = [t for t in (trains or {}).get("next", []) if t["to"] == "Grand Central" and t["at"] > now + 600][:2]
+if city:
+    late = max(t["late"] or 0 for t in city)
+    text, color = " and ".join(time.strftime("%-I:%M", time.localtime(t["at"])) for t in city), "body"
+    if late >= 15:
+        text, color = f"{text}, {late} min late", "pink"
+    add(4, "to nyc", text, color)
+air = fresh(d, "air", 10800) or {}
+if (air.get("kp") or 0) >= 6:
+    add(1, "aurora", f"possible tonight, kp {round(air['kp'])}", "teal")
+if (air.get("aqi") or 0) > 100:
+    add(1, "air", f"quality {air['aqi']}, unhealthy for some", "pink")
+for q in air.get("quakes") or []:
+    add(1, "quake", f"{q['size']} nearby", "teal")
+for r in fresh(d, "streams", 10800) or []:
+    if r.get("usual") and r["flow"] >= 10 * r["usual"]:
+        add(1, "river", f"one nearby is at {r['flow'] / r['usual']:.0f}x its usual flow", "teal")
+house = fresh(d, "house", 900) or {}
+if house.get("backup") and now - house["backup"] > 2 * 86400:
+    add(0, "backup", f"{(now - house['backup']) / 86400:.0f} days old", "pink")
+if house.get("lost"):
+    add(5, "lights", f"{len(house['lost'])} not answering")
+for t in private((fresh(d, "vps", 900) or {}).get("todo") or [])[:3]:
+    add(6, "fix", t)
+if not rows:
+    skip("nothing fresh from the PC")
+
+cv = connect()
+cv.clear()
+cv.decode("good to know", 10, 14, size=2, color="white", secs=1)
+y = 46
+for _, label, text, color in sorted(rows, key=lambda r: r[0]):
+    if y > 214:
+        break
+    cv.beat(0.25)
+    cv.text(label, 10, y, color="mauve")
+    y = cv.para(text.lower(), 64, y, color=color, max_lines=2, typed=True) + 9
+sys.exit(0 if cv.ok else 1)

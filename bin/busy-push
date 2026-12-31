@@ -2,11 +2,13 @@
 """Tell the VPS when EJ is busy, so Artie never phones during a meeting (coachartie2 scripts/call-person.ts).
 
 Sends start and end times from every calendar on this Mac for the next two days. No titles, no names.
-All-day events don't count. If anything looks wrong it sends nothing: the list on the VPS goes stale,
+It also saves the week's titles on this Mac only, for the pixel canvas (save_agenda), because this job
+already has the calendar permission. All-day events don't count. If anything looks wrong it sends nothing: the list on the VPS goes stale,
 and Artie doesn't call on a stale list. Runs every 10 minutes from com.ejfox.busy-push.
 """
 import datetime
 import json
+import os
 import re
 import subprocess
 import sys
@@ -47,6 +49,30 @@ for line in out.splitlines():
     if m[4]:
         end = epoch(m[3] or m[1], m[4])
     busy.add((start, end))
+
+
+def save_agenda():
+    """~/.local/state/pixel/agenda.json: the next 7 days, without the daily blocks. Never leaves this Mac."""
+    sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+    from around import STATE, private
+    out = ical("-nrd", "-ea", "-b", "- ", "-iep", "title,datetime", "-po", "datetime,title", "-ps", "/ | /",
+               "-df", "%Y-%m-%d", "-tf", "%H:%M", "eventsToday+7")
+    events = set()
+    for line in private(out.splitlines()):  # the calendar's name is still on the line here, so it counts too
+        when, _, title = line.partition(" | ")
+        m = LINE.match(when)
+        title = re.sub(r"\s*\([^()]*\)$", "", title).encode("ascii", "ignore").decode().strip()
+        if m and m[4] and title and not re.match(r"lunch|decompress|analog wind down", title, re.I):
+            events.add((epoch(m[1], m[2]), epoch(m[3] or m[1], m[4]), title))
+    with open(STATE + "/agenda.json.tmp", "w") as f:
+        json.dump({"at": int(time.time()), "events": sorted(events)}, f)
+    os.replace(STATE + "/agenda.json.tmp", STATE + "/agenda.json")
+
+
+try:
+    save_agenda()
+except Exception as e:  # Artie's busy list matters more than a picture
+    print("agenda not saved:", repr(e)[:200], file=sys.stderr)
 
 body = json.dumps({"at": int(time.time()), "busy": sorted(busy)})
 subprocess.run(

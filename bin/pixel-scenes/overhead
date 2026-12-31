@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""overhead: the newest GOES-East cloud over the Northeast as dots, with the planes in the air now on top.
+Same data as the ambient page on the PC. White = the ten nearest, grey = the rest, teal = rare, pink = military or emergency."""
+import io, json, math, os, subprocess, sys, time
+
+sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+from around import computah, fresh
+from pixelkit import connect, dot, skip
+
+import numpy as np
+from PIL import Image
+
+HERE = os.path.expanduser("~/.dotfiles/computah/")
+MID, WIDE, CELL, ROWS = (41.45, -74.05), 640, 2, 104  # the middle, source pixels across, screen pixels a dot, rows of dots
+d = computah()
+planes, scans = fresh(d, "planes", 300), fresh(d, "goes", 3600)
+if not planes or not scans:
+    skip("no planes or no satellite picture")
+raw = subprocess.run(["curl", "-sf", "--max-time", "15", scans[-1]["url"]], capture_output=True).stdout
+if not raw:
+    skip("NOAA didn't send the picture")
+with open(HERE + "ambient-goes.json") as f:
+    at = json.load(f)["at"]
+
+
+def place(lat, lon):
+    """Where a spot on the ground lands in the picture (GOES fixed grid), as in ambient-goes.js."""
+    H, a, b, k = 42164160, 6378137, 6356752.31414, math.pi / 180
+    r2, l = (b / a) ** 2, (lon + 75) * k
+    p = math.atan(r2 * math.tan(lat * k))
+    r = b / math.sqrt(1 - (1 - r2) * math.cos(p) ** 2)
+    x, y, z = H - r * math.cos(p) * math.cos(l), -r * math.cos(p) * math.sin(l), r * math.sin(p)
+    return math.asin(-y / math.hypot(x, y, z)) / 13.9996e-6 + at[1], -math.atan(z / x) / 13.9996e-6 + at[2]
+
+
+cols = 320 // CELL
+step = WIDE // cols
+mx, my = place(*MID)
+x0, y0 = int(mx - WIDE / 2), int(my - ROWS * step / 2)
+box = (x0, y0, x0 + WIDE, y0 + ROWS * step)
+mask = np.asarray(Image.open(HERE + "ambient-goes.png").convert("RGB"))
+lines = mask[box[1]:box[3], box[0]:box[2], 1] > 127
+noise = mask[:64, :64, 2] / 255
+pic = np.asarray(Image.open(io.BytesIO(raw)).convert("RGB").crop(box)).min(axis=2).astype(float)
+pic[lines] = np.nan  # the borders NOAA paints on
+blocks = pic.reshape(ROWS, step, cols, step).swapaxes(1, 2).reshape(ROWS, cols, -1)
+some = ~np.isnan(blocks).all(axis=2)
+cloud = np.zeros((ROWS, cols))
+cloud[some] = np.nanmean(blocks[some], axis=1)
+low, high = np.percentile(cloud[some], (35, 99.5))
+cloud = np.clip((cloud - low) / max(high - low, 25), 0, 1) ** 1.3 * .55
+tile = np.tile(noise, (ROWS // 64 + 1, cols // 64 + 1))[:ROWS, :cols]
+ys, xs = np.nonzero(cloud > tile)
+grey = [dot(x * CELL, 14 + y * CELL, (84, 78, 96), CELL) for y, x in zip(ys, xs)]
+
+
+def look(p):
+    if p["squawk"] in ("7500", "7600", "7700") or p["mil"] and p["miles"] <= 50:
+        return 3, "pink"
+    if p.get("rare"):
+        return 2, "teal"
+    if p["miles"] <= nearest:
+        return 1, "white"
+    return 0, "mauve"
+
+
+nearest = sorted(p["miles"] for p in planes)[:10][-1]
+seen = []
+for p in planes:
+    if not p["trail"]:
+        continue
+    lon, lat = p["trail"][-1]
+    x, y = place(lat, lon)
+    x, y = (x - x0) / step * CELL, 14 + (y - y0) / step * CELL
+    if 4 < x < 316 and 18 < y < 14 + ROWS * CELL - 4:
+        seen.append((look(p), x, y, p))
+if not seen:
+    skip("no planes on the map")
+seen.sort(key=lambda s: (s[0][0], -s[3]["miles"]))
+
+cv = connect()
+cv.clear()
+cv.text(f"overhead  {len(seen)} planes", 10, 3, color="mauve")
+cv.enter(grey, style="scanline", secs=6)
+for (rank, color), x, y, p in seen:
+    a = math.radians(p["track"])
+    if rank:
+        cv.line(x - 9 * math.sin(a), y + 9 * math.cos(a), x, y, "dustrose")
+        cv.circle(x, y, 2, color)
+    else:
+        cv.rect(x, y, 2, 2, color=color)
+used = []
+for (rank, color), x, y, p in [s for s in reversed(seen) if s[0][0]]:  # most interesting first
+    w = len(p["name"]) * 6
+    for tx, ty in ((x + 6, y - 4), (x - 6 - w, y - 4), (x - w / 2, y - 14), (x - w / 2, y + 7)):
+        spot = (tx, ty, tx + w, ty + 8)
+        if tx < 2 or tx + w > 318 or ty < 16 or ty > 210:
+            continue
+        if any(spot[0] < u[2] and u[0] < spot[2] and spot[1] < u[3] and u[1] < spot[3] for u in used):
+            continue
+        cv.rect(tx - 1, ty - 1, w + 1, 9, color="black")
+        cv.text(p["name"], int(tx), int(ty), color=color)
+        used.append(spot)
+        break
+    if len(used) >= 7:
+        break
+top = seen[-1][3]
+kind = " ".join(top["what"].split()[1:]) or top["what"]
+route = " > ".join((r.get("city") or r.get("code") or "") if isinstance(r, dict) else str(r) for r in top["route"] or [])
+note = [top["name"], top.get("rare") or "", route or kind.lower(), f"{top['feet']:,} ft"]
+cv.rect(0, 224, 320, 16, color="black")
+cv.type("  ".join(n for n in note if n), 10, 228, color=seen[-1][0][1])
+sys.exit(0 if cv.ok else 1)

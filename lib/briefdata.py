@@ -1,12 +1,12 @@
 """briefdata — the morning brief's facts, for pixel scenes.
 
 The VPS brief writes /home/debian/briefs/facts.json (every 30 min, plus each
-brief slot); things-bridge pulls it to ~/.local/state/pixel/brief.json. Scenes
+brief slot); pixel-facts pulls it to ~/.local/state/pixel/brief.json. Scenes
 only ever read that local file, so they never touch the network at draw time.
 Things data comes straight from the local things-bridge export.
 
     from briefdata import brief, things, age_min
-    b = brief()            # {} when missing/unreadable
+    b = brief()            # skips the scene when missing or over a day old
     b.get("ips", [])
 """
 import json
@@ -26,12 +26,21 @@ def _load(path):
         return {}
 
 
+def _today(d, key):
+    """The file if it is under a day old. Older news isn't news: the scene skips instead of drawing it."""
+    age = age_min(d, key)
+    if age is None or age > 1440:
+        from pixelkit import skip
+        skip(f"{key} is over a day old")
+    return d
+
+
 def brief():
-    return _load(BRIEF)
+    return _today(_load(BRIEF), "generated_at")
 
 
 def things():
-    return _load(THINGS)
+    return _today(_load(THINGS), "exported_at")
 
 
 def age_min(d, key="generated_at"):

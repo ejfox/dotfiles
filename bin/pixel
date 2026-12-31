@@ -100,8 +100,7 @@ case "$cmd" in
     [ -z "$MSG" ] && { echo "pixel say: need a message" >&2; exit 1; }
     # ZEN (2026-11-25): the same send also lands on the NET-RUNNER wall (netrunner.py POST /zen:
     # the text huge + a moodboard from the cue engine, a few minutes, then the wall returns).
-    # Runs BEFORE the canvas ping on purpose: the canvas has been offline since October and the
-    # wall is its stand-in. Loopback-only endpoint, so the post rides the existing ssh to the PC;
+    # Runs BEFORE the canvas ping on purpose: when the canvas is dark, the wall is its stand-in. Loopback-only endpoint, so the post rides the existing ssh to the PC;
     # the message travels as JSON on stdin, never as a command literal. Background, silent, never
     # fails the send. PIXEL_WALL_CMD overrides the transport (tests point it at a local server).
     (

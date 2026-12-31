@@ -1,0 +1,49 @@
+#!/usr/bin/env python3
+"""artie: what Coach Artie flagged in the last digest he sent, one line per source, plus how many asks
+are waiting on EJ in Discord. A count only: no names, no quotes, no money."""
+import os, re, sys, time
+from datetime import datetime, timezone
+
+sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+from around import STATE, private
+from briefdata import brief
+from pixelkit import connect, skip
+
+FEEDS = {"contractwatch", "donorwatch", "polymarket", "honeypot", "filingwatch", "spend-watch"}  # news feeds and money
+try:
+    with open(f"{STATE}/digest.txt") as f:
+        lines = f.read().splitlines()
+except OSError:
+    skip("no digest")
+flags = {}  # source -> [text, how many more]
+for line in private([l for l in lines if not re.search(r"credit|\$|limit", l, re.I)]):
+    m = re.match(r"([\w.-]+): (.+) \(raised (\S+ \S+) UTC\)$", line)
+    if not m or m[1] in FEEDS:
+        continue
+    if time.time() - datetime.fromisoformat(m[3]).replace(tzinfo=timezone.utc).timestamp() > 36 * 3600:
+        continue
+    if m[1] in flags:
+        flags[m[1]][1] += 1
+    else:
+        flags[m[1]] = [m[2], 0]
+waiting = (brief().get("waiting") or {}).get("count") or 0
+if not flags and not waiting:
+    skip("artie has nothing")
+
+cv = connect()
+cv.clear()
+cv.decode("artie says", 10, 14, size=2, color="hotpink", secs=1)
+y = 46
+if waiting:
+    cv.type(f"{waiting} asks waiting on you in discord", 10, y, color="white")
+    y += 22
+for source, (text, more) in list(flags.items())[:5]:
+    if y > 200:
+        break
+    cv.beat(0.3)
+    extra = ""
+    if more:
+        extra = f"  +{more} more"
+    cv.text(source + extra, 10, y, color="teal")
+    y = cv.para(re.sub(r"\s*\([^)]*\)?", "", text).lower(), 10, y + 11, color="body", max_lines=2, typed=True) + 8
+sys.exit(0 if cv.ok else 1)

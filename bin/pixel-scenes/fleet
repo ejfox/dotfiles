@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """fleet — claude agents: needs-you / working / idle counts (robots -t)
-plus which tmux windows they live in."""
+plus the Rex panes that are open."""
 import os, re, sys, time
 
 sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+from around import rex_tabs
 from pixelkit import connect, sh, skip
 
 counts = sh([os.path.expanduser("~/.dotfiles/bin/robots"), "-t"]).strip()
@@ -29,18 +30,8 @@ for cx, val, label, color in [
             align="center")
 cv.rect(10, 115, 300, 1, color="dustrose")
 
-y, rows = 130, 0
-for l in sh(["tmux", "list-panes", "-a", "-F",
-             "#{session_name}:#{window_index} #{pane_current_command} #{pane_current_path}"]
-            ).splitlines():
-    p = l.split()
-    if len(p) < 3 or "claude" not in p[1]:
-        continue
-    cv.decode(f"{p[0]} {os.path.basename(p[2])}", 15, y, color="body", secs=0.5)
-    y += 14
-    rows += 1
-    if rows >= 6:
-        break
+for i, (tab, name) in enumerate([(t, p) for t, _, panes in rex_tabs() for p in panes if p][:6]):
+    cv.decode(f"{tab} {name}", 15, 130 + i * 14, color="body", secs=0.5)
 
 cv.text(time.strftime("%H:%M"), y=225, color="dustrose", align="right")
 

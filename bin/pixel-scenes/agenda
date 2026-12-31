@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""agenda: the next thing on the calendar, big, with how long until it starts, then the three after it."""
+import os, sys, time
+
+sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+from around import agenda
+from pixelkit import connect, skip
+
+
+def clock(t):
+    return time.strftime("%-I:%M%p", time.localtime(t)).lower().replace(":00", "")
+
+
+def day(t):
+    if time.strftime("%F", time.localtime(t)) == time.strftime("%F"):
+        return "today"
+    return time.strftime("%a", time.localtime(t)).lower()
+
+
+events = agenda() or skip("nothing on the calendar this week")
+start, end, title = events[0]
+left = int((start - time.time()) / 60)
+color = "teal"
+if left <= 0:
+    when = f"now, until {clock(end)}"
+    color = "pink"
+elif left < 60:
+    when = f"in {left} min"
+    color = "pink"
+elif left < 600:
+    when = f"in {left // 60}h {left % 60:02d}m"
+else:
+    when = f"{day(start)} {clock(start)}"
+
+cv = connect()
+cv.clear()
+cv.text("next up", 10, 15, color="mauve")
+cv.decode(when, 10, 40, size=3, color=color, secs=1.5)
+y = cv.para(title.lower(), 10, 78, size=2, color="white", max_lines=2, typed=True)
+cv.type(f"{day(start)} {clock(start)} to {clock(end)}", 10, y + 4, color="mauve")
+if events[1:]:
+    cv.grow(10, 150, 300, 1, color="dustrose", frm="left")
+for i, (s, _, t) in enumerate(events[1:4]):
+    cv.beat(0.3)
+    cv.text(f"{day(s)} {clock(s)}", 10, 166 + i * 20, color="teal")
+    cv.type(t.lower(), 95, 166 + i * 20, color="body")
+sys.exit(0 if cv.ok else 1)

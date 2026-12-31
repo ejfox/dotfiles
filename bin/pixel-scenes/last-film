@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """last-film — latest Letterboxd film, year, star rating, loved."""
-import os, re, sys
+import os, re, sys, time
 
 sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
 from pixelkit import connect, skip
@@ -10,7 +10,8 @@ s = stats()
 film = dig(s, "letterboxd", "films", 0) or {}
 title = film.get("title") or skip("no letterboxd film in stats")
 rating = float(film.get("rating") or 0)
-total = dig(s, "letterboxd", "stats", "totalFilms") or 0
+this = time.strftime("%Y")  # counted here: the feed's totalFilms covers more than one year
+total = sum((f.get("watchedDate") or "").startswith(this) for f in dig(s, "letterboxd", "films") or [])
 
 m = re.search(r"\s*\((\d{4})\)$", title)  # "Poor Things (2023)" -> year shown separately
 year = m.group(1) if m else ""
@@ -19,7 +20,8 @@ title = title[: m.start()] if m else title
 cv = connect()
 cv.clear()
 cv.text("last watched", 10, 15, color="mauve")
-cv.text(f"{total} this year", y=15, color="mauve", align="right")
+if total:
+    cv.text(f"{total} in {this}", y=15, color="mauve", align="right")
 cv.para(title, 15, 55, size=3, color="pink", max_lines=2, line_h=40,
         style="scanline", secs=5)  # through the projector gate
 if year:

@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# pixel-facts: fetch what the pixel scenes read from the VPS: the brief's facts and the last digest Artie sent.
+# pixel-email-refresh runs it every hour. things-bridge used to pull the facts, but it is paused (tmux permission
+# prompts, 2026-12-22). This never touches the Things database. A bad download leaves the old file alone.
+set -u
+STATE="$HOME/.local/state/pixel"
+mkdir -p "$STATE"
+vps() { ssh -o BatchMode=yes -o ConnectTimeout=10 vps "$1" 2>/dev/null; }
+
+vps 'cat /home/debian/briefs/facts.json' > "$STATE/brief.json.tmp"
+if python3 -c 'import json,sys; json.load(open(sys.argv[1]))["generated_at"]' "$STATE/brief.json.tmp" 2>/dev/null; then
+  mv "$STATE/brief.json.tmp" "$STATE/brief.json"
+fi
+vps 'cat "$(ls -t /home/debian/briefs/digest-20*.txt | head -1)"' > "$STATE/digest.txt.tmp"
+if grep -q '(raised 20' "$STATE/digest.txt.tmp"; then
+  mv "$STATE/digest.txt.tmp" "$STATE/digest.txt"
+fi
+rm -f "$STATE"/*.tmp
+exit 0
