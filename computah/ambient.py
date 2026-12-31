@@ -1,19 +1,24 @@
 """ambient: collects what the 4K ambient page shows and serves both on :7871 (ambient.html, /data.json).
 
-Satellite (NOAA GOES-East), planes (adsb.fi, a point in the middle of the Hudson Valley, never the house),
-headlines word for word (BBC, NPR, NYT, Guardian, countywatch), weather (NWS, Stewart airport), tides and creeks (NOAA),
-local meetings (countywatch), and the VPS and this PC as NET-RUNNER sees them.
+Satellite (NOAA GOES-East), planes (adsb.fi, a point in the middle of the Hudson Valley, never the house) with the
+usual route for the flight number (adsbdb, adsb.lol) and FAA airport delays, headlines word for word (BBC, NPR, NYT,
+Guardian, countywatch), weather (NWS, plus home stations it checks; their rain from findu.com), tides and creeks (NOAA,
+USGS), local meetings (countywatch), and the VPS and this PC as NET-RUNNER sees them.
+Which town, stations, tide and streams: ambient-here.json next to this file, private, not in git (copy in ~/house/live).
 Each source has its own clock and keeps its last good answer; the page shows how old that is.
 Runs on computah as svc `ambient`. Page and code live in ~/.dotfiles/computah. Standard library only.
 """
 import datetime as dt
 import html
 import json
+import math
 import re
 import threading
 import time
+import urllib.error
 import urllib.request
 import xml.etree.ElementTree as ET
+from concurrent.futures import ThreadPoolExecutor
 from email.utils import parsedate_to_datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -22,24 +27,28 @@ HERE = Path(__file__).parent
 FARM = Path(r'C:\dev\computah\farm')
 PORT = 7871
 LAT, LON, MILES = 41.55, -74.1, 45
+TOWN = {'name': 'Hudson Valley', 'lat': LAT, 'lon': LON, 'stations': [], 'streams': [], 'tide': '8518935'}
+if (HERE / 'ambient-here.json').exists():
+    TOWN.update(json.loads((HERE / 'ambient-here.json').read_text()))
+AIRPORTS = ['JFK', 'LGA', 'EWR', 'HPN', 'SWF', 'TEB']  # close enough that the code says more than the city
 GOES = 'https://cdn.star.nesdis.noaa.gov/GOES19/ABI/SECTOR/ne/GEOCOLOR/%s_GOES19-ABI-ne-GEOCOLOR-2400x2400.jpg'
 FRAMES = 12
 FILES = {'/kit.css': 'text/css', '/ambient-map.json': 'application/json', '/ambient-goes.json': 'application/json',
          '/ambient-goes.js': 'text/javascript', '/ambient-goes.png': 'image/png'}
 WORLD = [('BBC', 'https://feeds.bbci.co.uk/news/world/rss.xml'), ('NPR', 'https://feeds.npr.org/1001/rss.xml'),
          ('NYT', 'https://rss.nytimes.com/services/xml/rss/nyt/HomePage.xml'), ('Guardian', 'https://www.theguardian.com/world/rss')]
-TIDES = ('https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?begin_date=%s&range=48&station=8518935'  # Newburgh
+TIDES = ('https://api.tidesandcurrents.noaa.gov/api/prod/datagetter?begin_date=%s&range=48&station=%s'
          '&product=predictions&datum=MLLW&time_zone=gmt&interval=hilo&units=english&format=json')
 CREEKS = [('Rondout, Rosendale', 'ROSN6'), ('Wallkill, Gardiner', 'GRDN6')]
 FLUFF = re.compile(r'horoscope|crossword|recipe|\bguide\b|\btips\b|^letter|^opinion|^editorial|obituar|things to do|'
                    r'this weekend|workshop|concert|festival|cartoon|best .* to|should we|\bJV\b|varsity|agenda|meeting of', re.I)
 
-data, lock, trails, scans = {}, threading.Lock(), {}, []
+data, lock, trails, scans, routes, usual = {}, threading.Lock(), {}, [], {}, {}
 
 
-def get(url, method='GET'):
+def get(url, method='GET', wait=20):
     ask = urllib.request.Request(url, method=method, headers={'User-Agent': 'ambient-display/1.0'})
-    with urllib.request.urlopen(ask, timeout=20) as r:
+    with urllib.request.urlopen(ask, timeout=wait) as r:
         return r.read()
 
 
@@ -61,10 +70,97 @@ def goes():
     return [{'url': GOES % t.strftime('%Y%j%H%M'), 'at': t.timestamp()} for t in scans]
 
 
+def miles(a, b):
+    (y1, x1), (y2, x2) = [[math.radians(v) for v in p] for p in (a, b)]
+    h = math.sin((y2 - y1) / 2) ** 2 + math.cos(y1) * math.cos(y2) * math.sin((x2 - x1) / 2) ** 2
+    return 7918 * math.asin(math.sqrt(h))
+
+
+def bearing(a, b):
+    (y1, x1), (y2, x2) = [[math.radians(v) for v in p] for p in (a, b)]
+    return math.degrees(math.atan2(math.sin(x2 - x1) * math.cos(y2),
+                                   math.cos(y1) * math.sin(y2) - math.sin(y1) * math.cos(y2) * math.cos(x2 - x1))) % 360
+
+
+def legs(call):
+    """Every leg two free databases list for this flight number. They are often old, so fits() decides what to believe."""
+    out = []
+    for url in (f'https://api.adsbdb.com/v0/callsign/{call}', f'https://vrs-standing-data.adsb.lol/routes/{call[:2]}/{call}.json'):
+        try:
+            got = json.loads(get(url))
+        except urllib.error.HTTPError as e:
+            if e.code != 404:
+                raise
+            continue
+        if 'response' in got:
+            f = got['response']['flightroute']
+            stops = [{'code': a['iata_code'], 'city': a['municipality'], 'at': (a['latitude'], a['longitude'])}
+                     for a in (f['origin'], f['destination'])]
+        else:
+            stops = [{'code': a['iata'], 'city': a['location'], 'at': (a['lat'], a['lon'])} for a in got['_airports']]
+        out += [(a, b) for a, b in zip(stops, stops[1:]) if a['code'] != b['code']]
+    return out
+
+
+def fits(leg, a):
+    """How far out of the way this plane is for that leg, in miles; None if its place, heading or climb rules the leg out."""
+    here, (start, end) = (a['lat'], a['lon']), leg
+    gone, left, climb = miles(start['at'], here), miles(here, end['at']), a.get('baro_rate') or 0
+    # the altitude the autopilot is set for gives a departure away; below 9,000 it can be a missed-approach setting
+    dial = a.get('nav_altitude_mcp') or a['alt_baro']
+    up, down = climb > 700 or dial > max(9000, a['alt_baro'] + 2000), climb < -700 or dial < a['alt_baro'] - 2000
+    extra = gone + left - miles(start['at'], end['at'])
+    off = abs((bearing(here, end['at']) - (a.get('track') or 0) + 180) % 360 - 180)
+    if extra > 40 + .06 * (gone + left) or (off > 50 and gone > 45 and left > 70):
+        return None
+    if (up and a['alt_baro'] < 25000 and gone > 200) or (down and left > 250):
+        return None
+    return extra
+
+
+def route(a):
+    good = [(fits(leg, a), i) for i, leg in enumerate(routes.get((a.get('flight') or '').strip()) or [])]
+    good = [g for g in good if g[0] is not None]
+    if not good:
+        return None
+    return [{'code': s['code'], 'city': s['city']} for s in routes[a['flight'].strip()][min(good)[1]]]
+
+
+def learn(calls):
+    def one(call):
+        try:
+            routes[call] = legs(call)
+        except (OSError, ValueError, KeyError, TypeError) as e:  # not an answer: ask again next time round
+            print('route', call, repr(e)[:100], flush=True)
+    with ThreadPoolExecutor(4) as pool:
+        list(pool.map(one, calls))
+    while len(routes) > 3000:
+        del routes[next(iter(routes))]
+
+
+def delays():
+    """FAA ground stops and delays at the airports these planes are using."""
+    out = []
+    for kind in ET.fromstring(get('https://nasstatus.faa.gov/api/airport-status-information')).iter('Delay_type'):
+        name = kind.findtext('Name') or ''
+        for d in kind.iter():
+            if 'Closure' in name or d.findtext('ARPT') not in AIRPORTS:
+                continue
+            word = 'delays'
+            if 'Stop' in name:
+                word = 'ground stop'
+            time_ = d.findtext('Avg') or d.findtext('.//Max') or d.findtext('End_Time') or ''
+            out.append({'airport': d.findtext('ARPT'), 'what': word, 'time': time_, 'why': (d.findtext('Reason') or '').split(':')[0]})
+    return out
+
+
 def planes():
     found = json.loads(get(f'https://opendata.adsb.fi/api/v2/lat/{LAT}/lon/{LON}/dist/{MILES}'))
     out, now = [], time.time()
-    for a in found.get('aircraft') or found.get('ac') or []:
+    seen = found.get('aircraft') or found.get('ac') or []
+    calls = {(a.get('flight') or '').strip() for a in seen}
+    learn([c for c in calls if re.fullmatch(r'[A-Z]{3}\d\w*', c) and c not in routes][:12])
+    for a in seen:
         if 'lat' not in a or not isinstance(a.get('alt_baro'), (int, float)):
             continue
         trail = trails.setdefault(a['hex'], [])
@@ -73,7 +169,8 @@ def planes():
         out.append({'name': (a.get('flight') or '').strip() or a.get('r') or a['hex'], 'what': a.get('desc') or a.get('t') or '',
                     'owner': a.get('ownOp') or '', 'feet': a['alt_baro'], 'knots': round(a.get('gs') or 0),
                     'climb': a.get('baro_rate') or 0, 'track': a.get('track') or 0, 'mil': bool((a.get('dbFlags') or 0) & 1),
-                    'miles': round(a.get('dst') or 0), 'trail': [p[1:] for p in trail]})
+                    'miles': round(miles((TOWN['lat'], TOWN['lon']), (a['lat'], a['lon']))), 'route': route(a),
+                    'set': a.get('nav_altitude_mcp'), 'squawk': a.get('squawk') or '', 'trail': [p[1:] for p in trail]})
     for h in [h for h, t in trails.items() if now - t[-1][0] > 600]:
         del trails[h]
     return out
@@ -98,24 +195,75 @@ def world():
 
 
 def forecast():
-    spot = json.loads(get(f'https://api.weather.gov/points/{LAT},{LON}'))['properties']['forecastHourly']
+    spot = json.loads(get(f'https://api.weather.gov/points/{TOWN["lat"]},{TOWN["lon"]}'))['properties']['forecastHourly']
     return [{'at': dt.datetime.fromisoformat(p['startTime']).timestamp(), 'f': p['temperature'], 'day': p['isDaytime'],
              'wet': p['probabilityOfPrecipitation']['value'] or 0, 'sky': p['shortForecast'], 'wind': p['windSpeed']}
             for p in json.loads(get(spot))['properties']['periods'][:37]]
 
 
-def water():
-    """High and low tide at Newburgh, and the two creeks that flood, against the height where flooding starts."""
+def tides():
     today = dt.datetime.now(dt.timezone.utc)
-    tides = [{'at': dt.datetime.fromisoformat(p['t']).replace(tzinfo=dt.timezone.utc).timestamp(), 'ft': float(p['v']), 'high': p['type'] == 'H'}
-             for p in json.loads(get(TIDES % today.strftime('%Y%m%d')))['predictions']]
+    return [{'at': dt.datetime.fromisoformat(p['t']).replace(tzinfo=dt.timezone.utc).timestamp(), 'ft': float(p['v']), 'high': p['type'] == 'H'}
+             for p in json.loads(get(TIDES % (today.strftime('%Y%m%d'), TOWN['tide'])))['predictions']]
+
+
+def water():
+    """Two creeks against the height where flooding starts."""
     creeks = []
     for name, gauge in CREEKS:
         g = json.loads(get(f'https://api.water.noaa.gov/nwps/v1/gauges/{gauge}'))
         now = g['status']['observed']
         creeks.append({'name': name, 'ft': now['primary'], 'flood': g['flood']['categories']['minor']['stage'],
                        'at': dt.datetime.fromisoformat(now['validTime'].replace('Z', '+00:00')).timestamp()})
-    return {'tides': tides, 'creeks': creeks}
+    return creeks
+
+
+def streams():
+    """Flow now, and the middle value for this day of the year over the gauge's whole record (USGS)."""
+    ids, day = ','.join(s['id'] for s in TOWN['streams']), dt.date.today()
+    if not ids:
+        return []
+    if usual.get('day') != day:
+        table = get(f'https://waterservices.usgs.gov/nwis/stat/?format=rdb&sites={ids}&statReportType=daily&statTypeCd=median&parameterCd=00060', wait=60)
+        rows = [l.split('\t') for l in table.decode().splitlines() if l and l[0] != '#']
+        head = {k: i for i, k in enumerate(rows[0])}
+        usual.update({r[head['site_no']]: float(r[head['p50_va']]) for r in rows[2:]
+                      if (r[head['month_nu']], r[head['day_nu']]) == (str(day.month), str(day.day))}, day=day)
+    now = {t['sourceInfo']['siteCode'][0]['value']: t['values'][0]['value'][-1] for t in json.loads(get(
+        f'https://waterservices.usgs.gov/nwis/iv/?format=json&sites={ids}&parameterCd=00060'))['value']['timeSeries'] if t['values'][0]['value']}
+    return [{'name': s['name'], 'flow': float(now[s['id']]['value']), 'usual': usual.get(s['id'])} for s in TOWN['streams'] if s['id'] in now]
+
+
+def stations():
+    """Nearby stations as NWS passes them on; it blanks a reading it doesn't trust. Rain since midnight is the station's own."""
+    rain = {}
+    try:
+        page = get(f'http://www.findu.com/cgi-bin/wxnear.cgi?lat={TOWN["lat"]}&lon={TOWN["lon"]}&noold=1&limits=1').decode('latin-1')
+        for r in re.split(r'<tr>', page)[2:]:
+            cells = [re.sub('<.*?>', '', c).strip() for c in re.split(r'<td[^>]*>', r)[1:]]
+            if len(cells) > 10 and re.fullmatch(r'\d*\.?\d+', cells[10]):
+                rain[cells[0]] = float(cells[10])
+    except OSError as e:
+        print('rain', repr(e)[:100], flush=True)
+
+    def one(s):
+        try:
+            seen = json.loads(get(f'https://api.weather.gov/stations/{s["id"]}/observations?limit=3'))['features']
+        except OSError as e:
+            print('station', s['id'], repr(e)[:100], flush=True)
+            return None
+        if not seen:
+            return None
+        p = seen[0]['properties']
+        lon, lat = seen[0]['geometry']['coordinates']
+        return {'name': s['name'], 'miles': round(miles((TOWN['lat'], TOWN['lon']), (lat, lon))), 'c': p['temperature']['value'],
+                'kmh': p['windSpeed']['value'], 'gust': p['windGust']['value'], 'rain': rain.get(s.get('call')),
+                'at': dt.datetime.fromisoformat(p['timestamp']).timestamp()}
+    with ThreadPoolExecutor(4) as pool:
+        out = [s for s in pool.map(one, TOWN['stations']) if s and time.time() - s['at'] < 5400]
+    if TOWN['stations'] and not out:
+        raise RuntimeError('no stations')
+    return sorted(out, key=lambda s: s['miles'])
 
 
 def meetings():
@@ -132,7 +280,7 @@ def meetings():
 def local():
     out, seen = [], set()
     for n in json.loads(get('https://countywatch.tools.ejfox.com/api/news'))['news']:
-        title = html.unescape(n['title'] or '').strip()
+        title = re.sub(r'^News 12 \| [^|]+ \| ', '', html.unescape(n['title'] or '').strip())
         key = title.lower()[:40]
         if not title or key in seen or FLUFF.search(title):
             continue
@@ -144,7 +292,7 @@ def local():
 
 def weather():
     p = json.loads(get('https://api.weather.gov/stations/KSWF/observations/latest'))['properties']
-    alerts = json.loads(get(f'https://api.weather.gov/alerts/active?point={LAT},{LON}'))['features']
+    alerts = json.loads(get(f'https://api.weather.gov/alerts/active?point={TOWN["lat"]},{TOWN["lon"]}'))['features']
     return {'sky': p['textDescription'], 'c': p['temperature']['value'], 'kmh': p['windSpeed']['value'],
             'deg': p['windDirection']['value'], 'at': dt.datetime.fromisoformat(p['timestamp']).timestamp(),
             'alerts': [a['properties']['event'] for a in alerts]}
@@ -164,19 +312,21 @@ def vps():
             'uptime': [h['text'] for h in uptime.get('headlines', []) if h.get('warn')]}
 
 
-JOBS = [(goes, 60), (planes, 20), (world, 300), (local, 300), (weather, 600), (forecast, 1200), (water, 900),
-        (meetings, 3600), (vps, 30)]
+JOBS = [(goes, 60), (planes, 20), (world, 300), (local, 300), (weather, 600), (forecast, 1200), (water, 900), (tides, 3600), (streams, 900), (stations, 600),
+        (delays, 300), (meetings, 3600), (vps, 30)]
 
 
 def run(job, every):
     while True:
+        rest = every
         try:
             got = job()
             with lock:
                 data[job.__name__] = {'at': time.time(), 'is': got}
         except Exception as e:  # keep the last good answer; the page shows its age
             print(dt.datetime.now().isoformat(timespec='seconds'), job.__name__, repr(e)[:160], flush=True)
-        time.sleep(every)
+            rest = min(every, 60)
+        time.sleep(rest)
 
 
 class Page(BaseHTTPRequestHandler):
@@ -185,6 +335,7 @@ class Page(BaseHTTPRequestHandler):
         if path == '/data.json':
             with lock:
                 body = json.dumps({'now': time.time(), 'game': (FARM / 'GAME_ON').exists(),
+                                   'town': {k: TOWN[k] for k in ('name', 'lat', 'lon')},
                                    'rev': (HERE / 'ambient.html').stat().st_mtime, **data}).encode()
             kind = 'application/json'
         elif path in ('/', '/ambient.html'):

@@ -1,27 +1,29 @@
 <!doctype html>
 <html class="kit" lang="en"><meta charset="utf-8"><title>AMBIENT</title>
 <link rel="stylesheet" href="kit.css">
-<!-- What's going on outside: the last hour of GOES-East, planes over the Hudson Valley, the next day's weather, water,
+<!-- What's going on outside: the last hour of GOES-East, planes over the Hudson Valley and where they're going,
+     the next day's weather, home weather stations nearby, water,
      headlines word for word, local meetings, the VPS and this PC. Data: ambient.py on :7871.
-     Grey throughout. Pink = a military plane, or something that needs a look (stale source, flood, weather alert). -->
+     Grey throughout. Pink = a military plane, an emergency code, or something that needs a look (stale source, flood, weather alert). -->
 <style>
 html,body{margin:0;height:100%;overflow:hidden;cursor:none}
 body{display:grid;grid-template-columns:min(100vh,58vw) minmax(0,1fr);font-size:1.1vh;line-height:1.42}
 #sat{position:relative;height:100vh;overflow:hidden;background:#000}
 #sat canvas{display:block;image-rendering:pixelated}
-main{display:grid;grid-template-rows:auto auto 35.5vh minmax(0,1fr) auto;gap:1.3vh;padding:1.2vh 1.6vh 1.2vh 2vh;min-width:0;min-height:0}
+main{display:grid;grid-template-rows:auto auto 37vh minmax(0,1fr) auto;gap:1.3vh;padding:1.2vh 1.6vh 1.2vh 2vh;min-width:0;min-height:0}
 header{display:flex;align-items:baseline;gap:1.6vh;white-space:nowrap}
 #clock{font-size:4.4vh;line-height:1;color:var(--hi);font-weight:600;letter-spacing:-.03em}
 header div+div{color:var(--dim)} #wx{margin-left:auto;text-align:right} #wx b{color:var(--hi);font-weight:600;font-size:2.1vh}
 h2{font-size:1em;margin:0 0 .4vh;color:var(--hi);font-weight:600;display:flex;justify-content:space-between;gap:1ch;border-top:1px solid var(--rule);padding-top:.5vh;white-space:nowrap}
 h2 span{font-weight:400;color:var(--dim)} .old{color:var(--warn)!important}
 i{font-style:normal;color:var(--dim)} b{font-weight:400;color:var(--hi)} svg{display:block;overflow:visible} svg text{font-family:var(--mono)}
-#sky{display:grid;grid-template-columns:minmax(0,1fr) 25vh;gap:0 2.2vh} #fc{width:100%;height:8.6vh}
+#sky{display:grid;grid-template-columns:minmax(0,1fr) 25vh 24vh;gap:0 2vh} #fc{width:100%;height:12.6vh}
+.t{display:grid;grid-template-columns:minmax(0,1fr) 3ch 4ch 5ch 5ch;gap:0 1ch;white-space:nowrap;line-height:1.38} .t *{text-align:right;text-decoration:none} .t span{text-align:left;overflow:hidden;text-overflow:ellipsis}
 .w{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 1ch;white-space:nowrap} .bar{height:3px;background:var(--faint);margin:.15vh 0 .5vh;position:relative} .bar u{position:absolute;left:0;top:0;bottom:0;background:var(--ink)}
 #air{display:grid;grid-template-columns:32.5vh minmax(0,1fr);gap:0 1.6vh;min-height:0;align-content:start} #air h2{grid-column:1/3}
 #air svg{width:32.5vh;height:32.5vh;overflow:hidden}
-#list{overflow:hidden;height:32.5vh} .pl{display:grid;grid-template-columns:7.5ch minmax(0,1.25fr) minmax(0,1fr) 3ch 7.5ch 4ch;gap:0 1ch;height:1.42em;white-space:nowrap}
-.pl *{overflow:hidden;text-overflow:ellipsis} .pl i+i{color:#55555d} .pl u{text-decoration:none;text-align:right}
+#list{overflow:hidden;height:32.5vh} #faa{grid-column:1/3;margin-top:.3vh;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .pl{display:grid;grid-template-columns:7.5ch minmax(0,1fr) minmax(0,1.3fr) 2ch 7.5ch 6ch 3ch;gap:0 1ch;height:1.42em;white-space:nowrap}
+.pl *{overflow:hidden;text-overflow:ellipsis} .pl i+i{color:#55555d} .pl b+i+b{color:#c8c8ce} .pl u{text-decoration:none;text-align:right}
 .mil,.mil *{color:var(--fam-text)!important}
 #news{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.8fr);gap:0 2vh;min-height:0;overflow:hidden} #news>div{overflow:hidden;min-height:0;display:flex;flex-direction:column} #news section{overflow:hidden;min-height:0;flex:1}
 .n{margin-bottom:.45vh;line-height:1.3;color:#b4b4ba} .n.fresh{color:var(--hi)} .n i{white-space:nowrap}
@@ -33,8 +35,8 @@ i{font-style:normal;color:var(--dim)} b{font-weight:400;color:var(--hi)} svg{dis
 <body><div id="sat"><canvas id="cv"></canvas></div>
 <main>
 <header><div id="clock"></div><div id="date"></div><div id="wx"></div></header>
-<div id="sky"><div><h2>NEXT 36 HOURS <span id="fn"></span></h2><svg id="fc"></svg></div><div><h2>WATER <span id="hn"></span></h2><div id="water"></div></div></div>
-<div id="air"><h2>OVERHEAD <span id="airn"></span></h2><svg id="map" viewBox="0 0 400 400"></svg><div id="list"></div></div>
+<div id="sky"><div><h2><b id="fh">NEXT 36 HOURS</b> <span id="fn"></span></h2><svg id="fc"></svg></div><div><h2>STATIONS <span id="xn"></span></h2><div id="stn"></div></div><div><h2>WATER <span id="hn"></span></h2><div id="water"></div></div></div>
+<div id="air"><h2>OVERHEAD <span id="airn"></span></h2><svg id="map" viewBox="0 0 400 400"></svg><div id="list"></div><div id="faa"></div></div>
 <div id="news"><div><h2>WORLD <span id="wn"></span></h2><section id="world"></section></div><div><h2>HUDSON VALLEY <span id="ln"></span></h2><section id="local"></section></div><div><h2>LOCAL MEETINGS <span id="mn"></span></h2><section id="meet"></section></div></div>
 <div id="box"><div><h2>VPS <span id="vn"></span></h2><div id="st"></div></div><div><h2>VISITS <span id="sn"></span></h2><div id="sites"></div></div><div><h2>COMPUTAH <span id="pn"></span></h2><div id="pc"></div></div><div><h2>NEEDS A HAND <span id="tn"></span></h2><div id="todo"></div></div></div>
 </main>
@@ -52,27 +54,37 @@ function stamp(id,src,limit,text){const e=$(id);if(!src){e.textContent='waiting'
 // ---- the next 36 hours: temperature as a line, chance of rain or snow as bars, night as a thicker baseline
 function forecast(all){const box=$('fc'),W=box.clientWidth,H=box.clientHeight,l=all.filter(p=>p.at>d.now-3600);if(l.length<4||!W)return
   const fs=parseFloat(getComputedStyle(document.body).fontSize)*.86,top=fs*1.5,base=H-fs*1.35,t=l.map(p=>p.f),lo=Math.min(...t),hi=Math.max(...t)
-  const x=i=>6+i*(W-20)/(l.length-1),y=f=>base-fs*.9-(f-lo)/Math.max(1,hi-lo)*(base-top-fs*.9),bw=(W-20)/l.length*.7
+  const x=i=>6+i*(W-20)/(l.length-1),y=f=>base-fs*1.2-(f-lo)/Math.max(1,hi-lo)*(base-top-fs*1.2),bw=(W-20)/l.length*.7
   const T=(a,b,s,c,k='middle')=>`<text x="${a.toFixed(1)}" y="${b.toFixed(1)}" fill="${c}" font-size="${fs}" text-anchor="${k}">${s}</text>`
   let s='';l.forEach((p,i)=>{if(p.wet>=5)s+=`<rect x="${(x(i)-bw/2).toFixed(1)}" y="${(base-p.wet/100*(base-top)).toFixed(1)}" width="${bw.toFixed(1)}" height="${(p.wet/100*(base-top)).toFixed(1)}" fill="#4a4a54"/>`
     if(!p.day)s+=`<rect x="${(x(i)-bw*.72).toFixed(1)}" y="${base}" width="${(bw*1.44).toFixed(1)}" height="3" fill="#6f6f78"/>`
     const h=new Date(p.at*1000).getHours();if(h%6===0&&i>0&&i<l.length-1){let n=h%12||12;n+=h<12?'a':'p';if(h===0)n=new Date(p.at*1000).toLocaleDateString('en-US',{weekday:'short'});s+=T(x(i),H-1,n,'#6f6f78')}})
   s+=`<path d="M0 ${base}H${W}" stroke="#2c2c33"/><path d="M${l.map((p,i)=>x(i).toFixed(1)+' '+y(p.f).toFixed(1)).join('L')}" fill="none" stroke="#fff" stroke-width="1.4"/>`
-  const mark=new Set([0,t.indexOf(hi),t.indexOf(lo),l.length-1]);const used=[];for(const i of mark){if(used.some(j=>Math.abs(j-i)<3))continue;used.push(i);let k='middle';if(i===0)k='start';if(i===l.length-1)k='end';s+=T(x(i),y(t[i])-fs*.45,t[i]+'°','#fff',k)}
+  const mark=new Set([0,t.indexOf(hi),t.indexOf(lo),l.length-1]);const used=[];for(const i of mark){if(used.some(j=>Math.abs(j-i)<3))continue;used.push(i);let k='middle';if(i===0)k='start';if(i===l.length-1)k='end';let up=-fs*.45;if(t[i]===lo&&i)up=fs*.85;s+=T(x(i),y(t[i])+up,t[i]+'°','#fff',k)}
   const wet=Math.max(...l.map(p=>p.wet)),w=l.findIndex(p=>p.wet===wet);let note='dry';if(wet>=5)note=`${wet}% chance of ${/snow/i.test(l[w].sky)?'snow':'rain'} ${new Date(l[w].at*1000).toLocaleString('en-US',{weekday:'short',hour:'numeric'})}`
   box.innerHTML=s;return note}
-function water(w){const next=w.tides.filter(t=>t.at>d.now).slice(0,2)
-  return `<div class="w"><span>Hudson</span><b>${next.map(t=>`${t.high?'high':'low'} ${hm(t.at).replace(' ','').replace('M','').toLowerCase()}`).join(' · ')}</b></div>`+
-    w.creeks.map(c=>{const hot=c.ft>=c.flood?'mil':'';return `<div class="w ${hot}"><span>${E(c.name)}</span><b>${c.ft.toFixed(1)} <i>of ${c.flood} ft</i></b></div><div class="bar"><u style="width:${Math.min(100,c.ft/c.flood*100)}%"></u></div>`}).join('')}
+function water(w,st,ti){const next=(ti||[]).filter(t=>t.at>d.now).slice(0,2)
+  return `<div class="w"><span>Hudson tide</span><b>${next.map(t=>`${t.high?'high':'low'} ${hm(t.at).replace(' ','').replace('M','').toLowerCase()}`).join(' · ')}</b></div>`+
+    (st||[]).map(r=>{let u='';if(r.usual)u=` <i>usual ${num(Math.round(r.usual))}</i>`;return `<div class="w"><span>${E(r.name)}</span><b>${num(Math.round(r.flow))} <i>cfs</i>${u}</b></div>`}).join('')+w.map(c=>{const hot=c.ft>=c.flood?'mil':'';return `<div class="w ${hot}"><span>${E(c.name)}</span><b>${c.ft.toFixed(1)} <i>of ${c.flood} ft</i></b></div><div class="bar"><u style="width:${Math.min(100,c.ft/c.flood*100)}%"></u></div>`}).join('')}
+
+// ---- stations: degrees, wind, gust, rain since midnight. A blank is a reading the station doesn't send or NWS doesn't trust
+const F=c=>Math.round(c*9/5+32),mph=k=>Math.round(k/1.609)
+function stations(l){const v=(x,f)=>{if(x==null)return '<i>·</i>';return f(x)}
+  return '<div class="t"><i></i><i>°F</i><i>wind</i><i>gust</i><i>rain</i></div>'+l.map(s=>`<div class="t"><span>${E(s.name)} <i>${s.miles}</i></span><b>${v(s.c,F)}</b><u>${v(s.kmh,mph)}</u><u>${v(s.gust,mph)}</u><u>${v(s.rain,r=>r.toFixed(2))}</u></div>`).join('')}
 
 // ---- planes: north up, 45 nautical miles around the middle of the valley
 const C=[-74.1,41.55],K=400/1.5,X=x=>200+(x-C[0])*Math.cos(C[1]*Math.PI/180)*K,Y=y=>200-(y-C[1])*K
 const TOWNS=[['Kingston',-73.997,41.927],['Poughkeepsie',-73.921,41.700],['Newburgh',-74.010,41.503],['Peekskill',-73.920,41.290],['Middletown',-74.423,41.446],['White Plains',-73.763,41.034]]
 function map(list){let s=lines.map(r=>`<path d="M${r.map(p=>X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('L')}" fill="none" stroke="#4a4a54" stroke-width=".8"/>`).join('')
   s+=TOWNS.map(t=>`<text x="${X(t[1])}" y="${Y(t[2])}" fill="#6f6f78" font-size="8.5" text-anchor="middle">${t[0]}</text>`).join('')
-  for(const p of list){const c=p.mil?'#ff4d8d':'#fff',e=p.trail.at(-1),x=X(e[0]),y=Y(e[1])
+  if(d.town.lat!==C[1])s+=`<circle cx="${X(d.town.lon)}" cy="${Y(d.town.lat)}" r="4" fill="none" stroke="#fff"/>`
+  const taken=TOWNS.map(t=>[X(t[1]),Y(t[2])])
+  const at=list.map(p=>[X(p.trail.at(-1)[0]),Y(p.trail.at(-1)[1])])
+  for(const p of list){const c=hot(p)?'#ff4d8d':'#fff',e=p.trail.at(-1),x=X(e[0]),y=Y(e[1])
     s+=`<polyline points="${p.trail.map(q=>X(q[0]).toFixed(1)+','+Y(q[1]).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-opacity=".45" stroke-width=".9"/>`
-    s+=`<path d="M0-5L3 4L0 2L-3 4Z" fill="${c}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${p.track})"/>`}
+    s+=`<path d="M0-5L3 4L0 2L-3 4Z" fill="${c}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${p.track})"/>`
+    // where it's going, if there's room to say so
+    if(p.route&&x>8&&x<370&&y>10&&y<392&&!taken.some(t=>Math.abs(t[0]-x-14)<26&&Math.abs(t[1]-y)<8)&&!at.some(t=>t[0]-x>1&&t[0]-x<24&&Math.abs(t[1]-y)<7)){taken.push([x+14,y]);s+=`<text x="${x+6}" y="${y+3}" fill="#9a9aa2" font-size="7.5">${E(p.route[1].code)}</text>`}}
   $('map').innerHTML=s}
 // drop whatever would be cut in half; a shorter one further down can take its place
 function fit(box){for(const e of [...box.children])if(e.offsetTop+e.offsetHeight>box.offsetTop+box.clientHeight+1)e.remove()}
@@ -81,26 +93,34 @@ function spark(name,v,max,text){const p=v.map((n,i)=>`${(i*100/(v.length-1)).toF
   return `<div class="g"><i>${name}</i><svg viewBox="0 0 100 20" preserveAspectRatio="none"><path d="M0 19.5H100" stroke="#2c2c33" vector-effect="non-scaling-stroke"/><path d="M${p}" fill="none" stroke="#dcdce0" stroke-width="1.2" vector-effect="non-scaling-stroke"/></svg><b>${text}</b></div>`}
 
 // the model matters more than who made it, and nobody needs the LLC
-const MAKER=/^(airbus helicopters|hawker beechcraft|lockheed martin|de havilland( canada)?|bombardier|embraer|sikorsky|gulfstream aerospace|dassault|aerospatiale|piper|cessna|beech(craft)?|cirrus|tecnam|pilatus)\s+(?=\S*\d)/i
-const model=s=>String(s||'').replace(MAKER,''),owner=s=>String(s||'').replace(/[,.]?\s+(llc|inc|corp|co|ltd|corporation|trustee)\.?$/i,'')
+const MAKER=/^(airbus helicopters|airbus|boeing|diamond|robinson|hawker beechcraft|lockheed martin|de havilland( canada)?|bombardier|embraer|sikorsky|gulfstream aerospace|dassault|aerospatiale|piper|cessna|beech(craft)?|cirrus|tecnam|pilatus)\s+(?=\S)/i
+const model=s=>String(s||'').replace(MAKER,'').replace(/ \(.*/,''),owner=s=>String(s||'').replace(/[,.]?\s+(llc|inc|corp|co|ltd|corporation|trustee)\.?$/i,'')
 const paper=s=>String(s||'').replace(/^(www\.)?/,'').replace(/\.(com|org|net)$/,'')
+const SOS={7500:'HIJACK CODE',7600:'NO RADIO',7700:'EMERGENCY'},hot=p=>p.mil||SOS[p.squawk]
+const NEAR=['JFK','LGA','EWR','HPN','SWF','TEB'],stop=a=>{if(NEAR.includes(a.code))return a.code;return a.city||a.code}
+function going(p){if(SOS[p.squawk])return `<b>${SOS[p.squawk]}</b>`;if(p.route)return `<b>${E(stop(p.route[0]))} → ${E(stop(p.route[1]))}</b>`
+  if(p.squawk==='1200')return `<i>VFR ${E(owner(p.owner))}</i>`;return `<i>${E(owner(p.owner))}</i>`}
+function setTo(p){if(!p.set||Math.abs(p.set-p.feet)<400)return '';return num(Math.round(p.set/100)*100)}
 function arrow(p){if(p.climb>300)return '↑';if(p.climb<-300)return '↓';return ' '}
 function paint(){const s=d.vps?.is
   if(d.goes)GOES.loadScans(d.goes.is)
-  let sky='';if(d.forecast)sky=forecast(d.forecast.is)||'';stamp('fn',d.forecast,7200,sky)
-  if(d.water)$('water').innerHTML=water(d.water.is);stamp('hn',d.water,7200,'bar fills at flood stage')
-  if(d.planes){const l=[...d.planes.is].sort((a,b)=>b.mil-a.mil||a.feet-b.feet);map(l)
-    $('list').innerHTML=l.map(p=>`<div class="pl ${p.mil?'mil':''}"><b>${E(p.name)}</b><i>${E(model(p.what))}</i><i>${E(owner(p.owner))}</i><u>${p.miles}</u><u>${num(p.feet)}${arrow(p)}</u><u>${p.knots}</u></div>`).join('')}
-  stamp('airn',d.planes,120,`${d.planes?.is.length} planes, lowest first · owner · miles away · feet · knots`)
+  let sky='';if(d.forecast)sky=forecast(d.forecast.is)||'';stamp('fn',d.forecast,7200,sky);$('fh').textContent=d.town.name.toUpperCase()+', NEXT 36 HOURS'
+  if(d.water)$('water').innerHTML=water(d.water.is,d.streams?.is,d.tides?.is);stamp('hn',d.water,7200,'bar: flood stage')
+  if(d.stations)$('stn').innerHTML=stations(d.stations.is);stamp('xn',d.stations,3600,'miles away')
+  if(d.planes){const l=[...d.planes.is].sort((a,b)=>!!hot(b)-!!hot(a)||a.miles-b.miles);map(l)
+    $('list').innerHTML=l.map(p=>`<div class="pl ${hot(p)?'mil':''}"><b>${E(p.name)}</b><i>${E(model(p.what))}</i>${going(p)}<u>${p.miles}</u><u>${num(p.feet)}${arrow(p)}</u><u>${setTo(p)}</u><u>${p.knots}</u></div>`).join('')}
+  stamp('airn',d.planes,120,`${d.planes?.is.length} planes, nearest first · usual route or owner · miles · feet · set for · knots`)
+  if(d.delays){const l=d.delays.is;let t='<i>FAA: no delays at JFK, LGA, EWR, HPN, SWF or TEB</i>';if(l.length)t=l.map(x=>`<b>${x.airport}</b> ${x.what} ${E(x.time)} <i>${E(x.why.toLowerCase())}</i>`).join(' · ');if(d.now-d.delays.at>1800)t='<span class="old">FAA delays last read '+hm(d.delays.at)+'</span>';$('faa').innerHTML=t}
   const news=(box,src)=>{if(!src)return;$(box).innerHTML=src.is.map(n=>`<div class="n ${d.now-n.at<7200?'fresh':''}">${E(n.title)} <i>${E(paper(n.from))} ${ago(n.at)}</i></div>`).join('')}
   news('world',d.world);news('local',d.local);stamp('wn',d.world,1800,'white: last 2 hours');stamp('ln',d.local,1800,'')
   if(d.meetings){const day=t=>new Date(t*1000).toLocaleDateString('en-CA'),today=day(d.now),soon=day(d.now+7*86400);let last=''
     $('meet').innerHTML=d.meetings.is.filter(m=>m.day>=today).map(m=>{let w='';if(m.day!==last)w=new Date(m.day+'T12:00').toLocaleDateString('en-US',{month:'short',day:'numeric'});if(w&&m.day===today)w='today';last=m.day
       return `<div class="m ${m.day<=soon?'soon':''}"><i>${w}</i><span>${E(m.title)}</span></div>`}).join('')}
   stamp('mn',d.meetings,10800,'')
-  if(d.weather){const w=d.weather.is;let t='';if(w.c!=null)t=`<b>${Math.round(w.c*9/5+32)}°</b> `
+  // the middle reading of the five nearest thermometers, so one broken one can't set it; the airport's if there are none
+  if(d.weather){const w=d.weather.is,near=(d.stations?.is||[]).filter(s=>s.c!=null).slice(0,5).map(s=>s.c).sort((a,b)=>a-b),c=near[near.length>>1]??w.c;let t='';if(c!=null)t=`<b>${F(c)}°</b> `
     let wind='';if(w.kmh!=null)wind=` · wind ${Math.round(w.kmh/1.609)} mph`
-    $('wx').innerHTML=w.alerts.map(a=>`<span class="warn">${E(a)}</span> `).join('')+t+E(w.sky)+wind}
+    $('wx').innerHTML=w.alerts.map(a=>`<span class="warn">${E(a)}</span> `).join('')+t+E(w.sky||d.forecast?.is.find(p=>p.at>d.now-3600)?.sky)+wind}
   if(s){const v=s.stats,p=s.pc,g=n=>(n/1024).toFixed(1),todo=[...s.todo,...s.uptime]
     $('st').innerHTML=row('load',`${v.load1}  ${v.load5}  ${v.load15}`)+row('memory',`${g(v.mem_u)} of ${g(v.mem_t)} GB`)+row('disk',v.disk)+row('docker',`${v.up} of ${v.ctotal} up`)+row('site errors',v.errs)+row('banned',`${v.banned} addresses`)
     $('sites').innerHTML=s.sites.slice(0,6).map(x=>`<div class="s"><span>${E(x.name)}</span><b>${num(x.views)}</b></div>`).join('')
