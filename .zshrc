@@ -1,15 +1,7 @@
-# Enable Powerlevel10k instant prompt. Should stay close to the top of ~/.zshrc.
-# Initialization code that may require console input (password prompts, [y/n]
-# confirmations, etc.) must go above this block; everything else may go below.
-
 # Quick CLI help - ask how to do something in the terminal
 function '??' {
   llm -m 4o-mini -s "You are a concise CLI expert. Given a task, respond with ONLY the command(s) needed. No explanations, no markdown, just executable commands. If multiple commands needed, put each on its own line." "$*"
 }
-
-# if [[ -r "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh" ]]; then
-#   source "${XDG_CACHE_HOME:-$HOME/.cache}/p10k-instant-prompt-${(%):-%n}.zsh"
-# fi
 
 # Random tip from tips.txt, in plain zsh (macOS has no shuf)
 function tip {
@@ -30,10 +22,6 @@ else
   [ -f ~/.dotfiles/docs/tips.txt ] && print -r -- $'\e[38;2;255;39;125m\e[0m\e[4G\e[2mtip\e[13G'"$(tip)"$'\e[0m'
 fi
 
-# OLD caching mechanism (backup reference):
-# The new script handles caching internally and displays instantly
-# No need for external caching wrapper anymore
-
 # Detect Homebrew prefix (Apple Silicon vs Intel)
 # Check for actual bin directory, not just the parent (empty /opt/homebrew can exist on Intel)
 if [[ -x "/opt/homebrew/bin/brew" ]]; then
@@ -42,7 +30,8 @@ else
   BREW_PREFIX="/usr/local"
 fi
 
-# If you come from bash you might have to change your $PATH.
+# Each folder once, however deeply shells are nested
+typeset -U path PATH
 export PATH=$HOME/.claude/local:$HOME/.dotfiles/bin:$HOME/bin:$HOME/.local/bin:$BREW_PREFIX/bin:$BREW_PREFIX/sbin:$PATH
 
 # Path to your Oh My Zsh installation.
@@ -52,19 +41,7 @@ export ZSH="$HOME/.oh-my-zsh"
 ZSH_DISABLE_COMPFIX=true  # Skip security checks
 DISABLE_UPDATE_PROMPT=true  # Don't ask about updates
 
-# Set name of the theme to load --- if set to "random", it will
-# load a random theme each time Oh My Zsh is loaded, in which case,
-# to know which specific one was loaded, run: echo $RANDOM_THEME
-# See https://github.com/ohmyzsh/ohmyzsh/wiki/Themes
-# ZSH_THEME="pygmalion"
 ZSH_THEME="powerlevel10k/powerlevel10k"
-
-# Uncomment the following line to use case-sensitive completion.
-# CASE_SENSITIVE="true"
-
-# Uncomment the following line to use hyphen-insensitive completion.
-# Case-sensitive completion must be off. _ and - will be interchangeable.
-# HYPHEN_INSENSITIVE="true"
 
 # Auto-update silently every 13 days. WHY not "reminder": once an update is
 # pending, reminder mode never resets its clock, so the ~150ms network check
@@ -72,31 +49,6 @@ ZSH_THEME="powerlevel10k/powerlevel10k"
 zstyle ':omz:update' mode auto
 zstyle ':omz:update' frequency 13
 zstyle ':omz:update' verbose minimal
-
-# Uncomment the following line if pasting URLs and other text is messed up.
-# DISABLE_MAGIC_FUNCTIONS="true"
-
-# Uncomment the following line to disable colors in ls.
-# DISABLE_LS_COLORS="true"
-
-# Uncomment the following line to disable auto-setting terminal title.
-# DISABLE_AUTO_TITLE="true"
-
-# Uncomment the following line to enable command auto-correction.
-# ENABLE_CORRECTION="true"
-
-# Uncomment the following line to display red dots whilst waiting for completion.
-# COMPLETION_WAITING_DOTS="true"
-
-# Uncomment the following line if you want to disable marking untracked files under VCS as dirty.
-# DISABLE_UNTRACKED_FILES_DIRTY="true"
-
-# Uncomment the following line if you want to change the command execution time
-# stamp shown in the history command output.
-# HIST_STAMPS="mm/dd/yyyy"
-
-# Would you like to use another custom folder than $ZSH/custom?
-# ZSH_CUSTOM=/path/to/new-custom-folder
 
 # Which plugins would you like to load?
 # Standard plugins can be found in $ZSH/plugins/
@@ -113,8 +65,6 @@ zstyle ':completion:*' menu select
 zstyle ':completion:*' matcher-list 'm:{a-zA-Z}={A-Za-z}'
 zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
 
-# User configuration
-
 # Standard zsh history settings
 HISTFILE=~/.zsh_history
 HISTSIZE=10000
@@ -122,29 +72,6 @@ SAVEHIST=10000
 setopt SHARE_HISTORY
 setopt APPEND_HISTORY
 setopt HIST_IGNORE_DUPS
-
-# export MANPATH="/usr/local/man:$MANPATH"
-
-# You may need to manually set your language environment
-# export LANG=en_US.UTF-8
-
-# Preferred editor for local and remote sessions
-# if [[ -n $SSH_CONNECTION ]]; then
-#   export EDITOR='vim'
-# else
-#   export EDITOR='mvim'
-# fi
-
-# Compilation flags
-# export ARCHFLAGS="-arch $(uname -m)"
-
-# Set personal aliases, overriding those provided by Oh My Zsh libs,
-# plugins, and themes. Aliases can be placed here, though Oh My Zsh
-# users are encouraged to define aliases within a top-level file in
-# the $ZSH_CUSTOM folder, with .zsh extension. Examples:
-# - $ZSH_CUSTOM/aliases.zsh
-# - $ZSH_CUSTOM/macos.zsh
-# For a full list of active aliases, run `alias`.
 
 # NVM configuration — loaded with --no-use so shell startup skips nvm_auto
 # (measured: full load ~1.0s, --no-use ~76ms). Default node goes on PATH
@@ -162,10 +89,6 @@ if [[ ! -d $_node_bin ]]; then
 fi
 [[ -n $_node_bin ]] && export PATH="$_node_bin:$PATH"
 unset _node_bin
-
-# Example aliases
-# alias zshconfig="mate ~/.zshrc"
-# alias ohmyzsh="mate ~/.oh-my-zsh"
 
 PATH=~/.console-ninja/.bin:$PATH
 
@@ -237,7 +160,6 @@ alias pbc="pbcopy"
 alias catcopy="cat | pbcopy"
 alias tmuxkill="tmux kill-server"
 alias tmuxnew="tmux new -s"
-alias showcase="open \"https://ejfox-codeshowcase.web.val.run/?code=$(pbpaste | jq -sRr @uri)\""
 alias vault="cd $HOME/Library/Mobile\ Documents/iCloud~md~obsidian/Documents/ejfox"
 alias agentvault="cd $HOME/Library/Mobile\ Documents/iCloud~md~obsidian/Documents/agent-vault"
 alias nukeyarn="rm yarn.lock;rm -rf node_modules"
@@ -356,7 +278,6 @@ if (( $+commands[atuin] )); then
   unset _atuin_init
 fi
 
-
 export EDITOR="nvim"
 export VISUAL="nvim"
 export MANPAGER='nvim +Man!'
@@ -426,11 +347,6 @@ alias vg='nvim $(rg --line-number --no-heading --color=always . | fzf --ansi --p
 alias o='cd ~/Library/Mobile\ Documents/iCloud~md~obsidian/Documents/ejfox && nvim "$(fd -e md -E .trash -E attachments -x stat -f "%m {}" | sort -rn | cut -d" " -f2- | sed "s|^\./||" | fzf --preview "bat --color=always --style=numbers {}" --preview-window=right:60%:wrap --with-nth=-2.. --delimiter=/)"'
 alias r='nvim "$(fd -t f -e js -e ts -e vue -e md -e jsx -e tsx -e css -e scss -e py -e go -e rs -E node_modules -E dist -E build -E .next -E .nuxt -E out -E target -E vendor . ~/code -x stat -f "%m {}" | sort -rn | cut -d" " -f2- | sed "s|$HOME/code/||" | fzf --preview "bat --color=always --style=numbers ~/code/{}" --preview-window=right:60% --prompt=\"  \" --pointer=\"\" --marker=\"󰄲\" | sed "s|^|$HOME/code/|")"'
 
-
-
-
-
-
 alias y='yazi'
 alias n='nvim .'
 
@@ -445,10 +361,6 @@ alias ircsesh='tmux new-session -d -s irc "irssi" && tmux attach -t irc'
 list-panes() {
     tmux list-panes -a -F "#{session_name}:#{window_index}.#{pane_index} - #{pane_title} (#{pane_current_command})"
 }
-
-
-
-
 
 # RSS reader alias
 alias rss="newsboat"
