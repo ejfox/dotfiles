@@ -12,7 +12,9 @@ export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 export RESTIC_REPOSITORY="sftp:ejfox@10.0.0.169:/C:/Users/ejfox/backups/imacpro"
 export RESTIC_PASSWORD_FILE="$HOME/.config/restic/password"
-PATHS=("$HOME/Desktop" "$HOME/Documents" "$HOME/Music/ACAPELLAS")
+VAULTS="$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents"
+PATHS=("$HOME/Desktop" "$HOME/Documents" "$HOME/Music/ACAPELLAS"
+  "$VAULTS" "$HOME/house" "$HOME/.config" "$HOME/.dotfiles" "$HOME/Library/LaunchAgents")
 LOG="$HOME/.local/state/mac-backup.log"
 mkdir -p "$(dirname "$LOG")"
 
@@ -29,8 +31,10 @@ case "${1:-run}" in
     fi
     echo "$(date '+%F %T') starting" >> "$LOG"
     start=$(wc -l < "$LOG")
+    # The two vaults have no git remote, so their .git is backed up too.
     restic backup "${PATHS[@]}" \
       --exclude '**/.Trash' --exclude '**/node_modules' --exclude '**/.git' \
+      --exclude "!$VAULTS/agent-vault/.git" --exclude "!$VAULTS/ejfox/.git" \
       >> "$LOG" 2>&1
     rc=$?
     restic forget --keep-daily 7 --keep-weekly 4 --keep-monthly 6 --prune >> "$LOG" 2>&1
