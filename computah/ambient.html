@@ -2,7 +2,7 @@
 <html class="kit" lang="en"><meta charset="utf-8"><title>AMBIENT</title>
 <link rel="stylesheet" href="kit.css">
 <!-- What's going on outside: the last hour of GOES-East, planes over the Hudson Valley and where they're going,
-     the next day's weather, home weather stations nearby, water,
+     the next week's weather, home weather stations nearby, water, air, sun and moon, power cuts, trains,
      headlines word for word, local meetings, the VPS and this PC. Data: ambient.py on :7871.
      Grey throughout. Pink = a military plane, an emergency code, or something that needs a look (stale source, flood, weather alert). -->
 <style>
@@ -17,12 +17,14 @@ header div+div{color:var(--dim)} #wx{margin-left:auto;text-align:right} #wx b{co
 h2{font-size:1em;margin:0 0 .4vh;color:var(--hi);font-weight:600;display:flex;justify-content:space-between;gap:1ch;border-top:1px solid var(--rule);padding-top:.5vh;white-space:nowrap}
 h2 span{font-weight:400;color:var(--dim)} .old{color:var(--warn)!important}
 i{font-style:normal;color:var(--dim)} b{font-weight:400;color:var(--hi)} svg{display:block;overflow:visible} svg text{font-family:var(--mono)}
-#sky{display:grid;grid-template-columns:minmax(0,1fr) 25vh 24vh;gap:0 2vh} #fc{width:100%;height:12.6vh}
+#sky{display:grid;grid-template-columns:minmax(0,1fr) 25vh 24vh;gap:0 2vh} #fc{width:100%;height:8vh}
+#wk{display:grid;grid-template-columns:repeat(7,1fr);margin-top:.7vh;white-space:nowrap;line-height:1.38}
 .t{display:grid;grid-template-columns:minmax(0,1fr) 3ch 4ch 5ch 5ch;gap:0 1ch;white-space:nowrap;line-height:1.38} .t *{text-align:right;text-decoration:none} .t span{text-align:left;overflow:hidden;text-overflow:ellipsis}
-.w{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 1ch;white-space:nowrap} .bar{height:3px;background:var(--faint);margin:.15vh 0 .5vh;position:relative} .bar u{position:absolute;left:0;top:0;bottom:0;background:var(--ink)}
+.w{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:0 1ch;white-space:nowrap;line-height:1.38}
+.r{display:grid;grid-template-columns:6ch minmax(0,1fr) auto;gap:0 1ch;white-space:nowrap} #rail{margin-bottom:1.3vh} #rail p{margin:.2vh 0 0;line-height:1.3;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 #air{display:grid;grid-template-columns:32.5vh minmax(0,1fr);gap:0 1.6vh;min-height:0;align-content:start} #air h2{grid-column:1/3}
 #air svg{width:32.5vh;height:32.5vh;overflow:hidden}
-#list{overflow:hidden;height:32.5vh} #faa{grid-column:1/3;margin-top:.3vh;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .pl{display:grid;grid-template-columns:7.5ch minmax(0,1fr) minmax(0,1.3fr) 2ch 7.5ch 6ch 3ch;gap:0 1ch;height:1.42em;white-space:nowrap}
+#list{overflow:hidden;height:32.5vh} #faa,#plan{margin-top:.3vh;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .pl b.filed{color:var(--hi)!important} .pl{display:grid;grid-template-columns:7.5ch minmax(0,1fr) minmax(0,1.3fr) 2ch 7.5ch 6ch 3ch;gap:0 1ch;height:1.42em;white-space:nowrap}
 .pl *{overflow:hidden;text-overflow:ellipsis} .pl i+i{color:#55555d} .pl b+i+b{color:#c8c8ce} .pl u{text-decoration:none;text-align:right}
 .mil,.mil *{color:var(--fam-text)!important}
 #news{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.8fr);gap:0 2vh;min-height:0;overflow:hidden} #news>div{overflow:hidden;min-height:0;display:flex;flex-direction:column} #news section{overflow:hidden;min-height:0;flex:1}
@@ -35,9 +37,9 @@ i{font-style:normal;color:var(--dim)} b{font-weight:400;color:var(--hi)} svg{dis
 <body><div id="sat"><canvas id="cv"></canvas></div>
 <main>
 <header><div id="clock"></div><div id="date"></div><div id="wx"></div></header>
-<div id="sky"><div><h2><b id="fh">NEXT 36 HOURS</b> <span id="fn"></span></h2><svg id="fc"></svg></div><div><h2>STATIONS <span id="xn"></span></h2><div id="stn"></div></div><div><h2>WATER <span id="hn"></span></h2><div id="water"></div></div></div>
-<div id="air"><h2>OVERHEAD <span id="airn"></span></h2><svg id="map" viewBox="0 0 400 400"></svg><div id="list"></div><div id="faa"></div></div>
-<div id="news"><div><h2>WORLD <span id="wn"></span></h2><section id="world"></section></div><div><h2>HUDSON VALLEY <span id="ln"></span></h2><section id="local"></section></div><div><h2>LOCAL MEETINGS <span id="mn"></span></h2><section id="meet"></section></div></div>
+<div id="sky"><div><h2><b id="fh">NEXT 36 HOURS</b> <span id="fn"></span></h2><svg id="fc"></svg><div id="wk"></div></div><div><h2>STATIONS <span id="xn"></span></h2><div id="stn"></div></div><div><h2>WATER, AIR, SKY <span id="hn"></span></h2><div id="water"></div></div></div>
+<div id="air"><h2>OVERHEAD <span id="airn"></span></h2><svg id="map" viewBox="0 0 400 400"></svg><div id="list"></div><div id="faa"></div><div id="plan"></div></div>
+<div id="news"><div><h2>WORLD <span id="wn"></span></h2><section id="world"></section></div><div><h2>HUDSON VALLEY <span id="ln"></span></h2><section id="local"></section></div><div><h2>TRAINS <span id="rn"></span></h2><div id="rail"></div><h2>LOCAL MEETINGS <span id="mn"></span></h2><section id="meet"></section></div></div>
 <div id="box"><div><h2>VPS <span id="vn"></span></h2><div id="st"></div></div><div><h2>VISITS <span id="sn"></span></h2><div id="sites"></div></div><div><h2>COMPUTAH <span id="pn"></span></h2><div id="pc"></div></div><div><h2>NEEDS A HAND <span id="tn"></span></h2><div id="todo"></div></div></div>
 </main>
 <script src="ambient-goes.js"></script>
@@ -63,9 +65,29 @@ function forecast(all){const box=$('fc'),W=box.clientWidth,H=box.clientHeight,l=
   const mark=new Set([0,t.indexOf(hi),t.indexOf(lo),l.length-1]);const used=[];for(const i of mark){if(used.some(j=>Math.abs(j-i)<3))continue;used.push(i);let k='middle';if(i===0)k='start';if(i===l.length-1)k='end';let up=-fs*.45;if(t[i]===lo&&i)up=fs*.85;s+=T(x(i),y(t[i])+up,t[i]+'°','#fff',k)}
   const wet=Math.max(...l.map(p=>p.wet)),w=l.findIndex(p=>p.wet===wet);let note='dry';if(wet>=5)note=`${wet}% chance of ${/snow/i.test(l[w].sky)?'snow':'rain'} ${new Date(l[w].at*1000).toLocaleString('en-US',{weekday:'short',hour:'numeric'})}`
   box.innerHTML=s;return note}
-function water(w,st,ti){const next=(ti||[]).filter(t=>t.at>d.now).slice(0,2)
-  return `<div class="w"><span>Hudson tide</span><b>${next.map(t=>`${t.high?'high':'low'} ${hm(t.at).replace(' ','').replace('M','').toLowerCase()}`).join(' · ')}</b></div>`+
-    (st||[]).map(r=>{let u='';if(r.usual)u=` <i>usual ${num(Math.round(r.usual))}</i>`;return `<div class="w"><span>${E(r.name)}</span><b>${num(Math.round(r.flow))} <i>cfs</i>${u}</b></div>`}).join('')+w.map(c=>{const hot=c.ft>=c.flood?'mil':'';return `<div class="w ${hot}"><span>${E(c.name)}</span><b>${c.ft.toFixed(1)} <i>of ${c.flood} ft</i></b></div><div class="bar"><u style="width:${Math.min(100,c.ft/c.flood*100)}%"></u></div>`}).join('')}
+const ap=t=>hm(t).replace(' ','').replace('M','').toLowerCase()   // 7:21p
+// ---- one line each: tide, streams, creeks, air, sun, moon, power cuts. Aurora and earthquakes only when there is one
+function line(name,src,limit,html,alarm){if(!src)return '';let c='',v=html;if(alarm)c='mil';if(d.now-src.at>limit)v=`<span class="old">last read ${ap(src.at)}</span>`;return `<div class="w ${c}"><span>${E(name)}</span><b>${v}</b></div>`}
+function moon(t){const age=((t-947182440)/86400%29.530588+29.530588)%29.530588,lit=Math.round((1-Math.cos(age/29.530588*2*Math.PI))*50)
+  if(lit<3)return 'new';if(lit>97)return 'full';let way='waning';if(age<14.765)way='waxing';return `${lit}% <i>${way}</i>`}
+function water(){const w=d.water,st=d.streams,ti=d.tides,a=d.air?.is,k=d.week?.is;let s=''
+  if(a?.kp>=6)s+=line('Aurora',d.air,10800,`possible tonight, Kp ${Math.round(a.kp)}`,true)
+  for(const q of (a?.quakes||[]).slice(0,1))s+=line('Earthquake',d.air,10800,`${q.size.toFixed(1)} <i>${E(q.place.replace(/, New (York|Jersey)$/,''))}</i>`,q.size>=3.5)
+  if(ti)s+=line('Hudson tide',ti,86400,ti.is.filter(t=>t.at>d.now).slice(0,2).map(t=>`${t.high?'high':'low'} ${ap(t.at)}`).join(' · '))
+  for(const r of st?.is||[]){let u='';if(r.usual)u=` <i>usual ${num(Math.round(r.usual))}</i>`;s+=line(r.name,st,10800,`${num(Math.round(r.flow))} <i>cfs</i>${u}`)}
+  for(const c of w?.is||[])s+=line(c.name,w,7200,`${c.ft.toFixed(1)} <i>flood ${c.flood}</i>`,c.ft>=c.flood)
+  if(a){let q='good';if(a.aqi>50)q='moderate';if(a.aqi>100)q='unhealthy for some';if(a.aqi>150)q='unhealthy';s+=line('Air quality',d.air,10800,`${a.aqi} <i>${q}</i>`,a.aqi>100)
+    let way='';if(a.before.length){const c=a.hpa-a.before[0];way='steady';if(c>=1)way='rising';if(c<=-1)way='falling';if(Math.abs(c)>=3.5)way+=' fast'}
+    s+=line('Barometer',d.air,10800,`${(a.hpa*.02953).toFixed(2)} <i>${way}</i>`)}
+  if(k?.rise)s+=line('Sun',d.week,86400,`${ap(k.rise)} <i>to</i> ${ap(k.set)}`)
+  s+=`<div class="w"><span>Moon</span><b>${moon(d.now)}</b></div>`
+  if(d.power)s+=line('No power',d.power,7200,d.power.is.map(p=>`${num(p.out)} <i>${p.name.replace('Central Hudson','CenHud')}</i>`).join(' '),d.power.is.some(p=>p.out/p.of>.01))
+  return s}
+function days(l){let s='';for(let i=0,n=0;i<l.length&&n<7;i++){if(!l[i].day)continue;n++;const p=l[i],q=l[i+1],wet=Math.max(p.wet,q?.wet||0);let r='';if(wet>=20)r=`${wet}%`
+  let kind='';if(r)kind='rain';if(r&&/snow/i.test(p.sky+(q?.sky||'')))kind='snow'
+  s+=`<div><i>${new Date(p.at*1000).toLocaleDateString('en-US',{weekday:'short'})}</i><br><b>${p.f}</b> <i>${q?.f??''}</i><br>${r}&nbsp;<br>${kind}&nbsp;</div>`}return s}
+function rail(t){return t.next.slice(0,4).map(x=>{let late='on time',c='';if(x.late>1)late=`<b>${x.late}m late</b>`;else late=`<i>${late}</i>`;if(x.late>=15)c='mil'
+    return `<div class="r ${c}"><b>${ap(x.at)}</b><span>${E(x.to)}</span>${late}</div>`}).join('')+t.alerts.slice(0,1).map(a=>`<p>${E(a.replace(/^.* because of (an? )?/,'Late trains: '))}</p>`)   // the times above already say which ones.join('')}
 
 // ---- stations: degrees, wind, gust, rain since midnight. A blank is a reading the station doesn't send or NWS doesn't trust
 const F=c=>Math.round(c*9/5+32),mph=k=>Math.round(k/1.609)
@@ -84,7 +106,8 @@ function map(list){let s=lines.map(r=>`<path d="M${r.map(p=>X(p[0]).toFixed(1)+'
     s+=`<polyline points="${p.trail.map(q=>X(q[0]).toFixed(1)+','+Y(q[1]).toFixed(1)).join(' ')}" fill="none" stroke="${c}" stroke-opacity=".45" stroke-width=".9"/>`
     s+=`<path d="M0-5L3 4L0 2L-3 4Z" fill="${c}" transform="translate(${x.toFixed(1)} ${y.toFixed(1)}) rotate(${p.track})"/>`
     // where it's going, if there's room to say so
-    if(p.route&&x>8&&x<370&&y>10&&y<392&&!taken.some(t=>Math.abs(t[0]-x-14)<26&&Math.abs(t[1]-y)<8)&&!at.some(t=>t[0]-x>1&&t[0]-x<24&&Math.abs(t[1]-y)<7)){taken.push([x+14,y]);s+=`<text x="${x+6}" y="${y+3}" fill="#9a9aa2" font-size="7.5">${E(p.route[1].code)}</text>`}}
+    const to=plan(p)?.stops[1].code||p.route?.[1].code
+    if(to&&x>8&&x<370&&y>10&&y<392&&!taken.some(t=>Math.abs(t[0]-x-14)<26&&Math.abs(t[1]-y)<8)&&!at.some(t=>t[0]-x>1&&t[0]-x<24&&Math.abs(t[1]-y)<7)){taken.push([x+14,y]);s+=`<text x="${x+6}" y="${y+3}" fill="#9a9aa2" font-size="7.5">${E(to)}</text>`}}
   $('map').innerHTML=s}
 // drop whatever would be cut in half; a shorter one further down can take its place
 function fit(box){for(const e of [...box.children])if(e.offsetTop+e.offsetHeight>box.offsetTop+box.clientHeight+1)e.remove()}
@@ -98,19 +121,28 @@ const model=s=>String(s||'').replace(MAKER,'').replace(/ \(.*/,''),owner=s=>Stri
 const paper=s=>String(s||'').replace(/^(www\.)?/,'').replace(/\.(com|org|net)$/,'')
 const SOS={7500:'HIJACK CODE',7600:'NO RADIO',7700:'EMERGENCY'},hot=p=>p.mil||SOS[p.squawk]
 const NEAR=['JFK','LGA','EWR','HPN','SWF','TEB'],stop=a=>{if(NEAR.includes(a.code))return a.code;return a.city||a.code}
-function going(p){if(SOS[p.squawk])return `<b>${SOS[p.squawk]}</b>`;if(p.route)return `<b>${E(stop(p.route[0]))} → ${E(stop(p.route[1]))}</b>`
+// a filed plan (FlightAware) is white and has a landing time; the usual route for the flight number is grey and has none
+const plan=p=>d.plans?.is[p.name]
+function going(p){const f=plan(p);if(SOS[p.squawk])return `<b>${SOS[p.squawk]}</b>`
+  if(f){let t='';if(f.lands)t=ap(f.lands);return `<b class="filed">${E(stop(f.stops[0]))} → ${E(stop(f.stops[1]))} ${t}</b>`}
+  if(p.route)return `<b>${E(stop(p.route[0]))} → ${E(stop(p.route[1]))}</b>`
   if(p.squawk==='1200')return `<i>VFR ${E(owner(p.owner))}</i>`;return `<i>${E(owner(p.owner))}</i>`}
 function setTo(p){if(!p.set||Math.abs(p.set-p.feet)<400)return '';return num(Math.round(p.set/100)*100)}
 function arrow(p){if(p.climb>300)return '↑';if(p.climb<-300)return '↓';return ' '}
 function paint(){const s=d.vps?.is
   if(d.goes)GOES.loadScans(d.goes.is)
   let sky='';if(d.forecast)sky=forecast(d.forecast.is)||'';stamp('fn',d.forecast,7200,sky);$('fh').textContent=d.town.name.toUpperCase()+', NEXT 36 HOURS'
-  if(d.water)$('water').innerHTML=water(d.water.is,d.streams?.is,d.tides?.is);stamp('hn',d.water,7200,'bar: flood stage')
+  $('water').innerHTML=water()
+  if(d.week)$('wk').innerHTML=days(d.week.is.days)
+  if(d.trains)$('rail').innerHTML=rail(d.trains.is);stamp('rn',d.trains,600,d.trains?.is.name)
   if(d.stations)$('stn').innerHTML=stations(d.stations.is);stamp('xn',d.stations,3600,'miles away')
   if(d.planes){const l=[...d.planes.is].sort((a,b)=>!!hot(b)-!!hot(a)||a.miles-b.miles);map(l)
-    $('list').innerHTML=l.map(p=>`<div class="pl ${hot(p)?'mil':''}"><b>${E(p.name)}</b><i>${E(model(p.what))}</i>${going(p)}<u>${p.miles}</u><u>${num(p.feet)}${arrow(p)}</u><u>${setTo(p)}</u><u>${p.knots}</u></div>`).join('')}
+    $('list').innerHTML=l.map(p=>`<div class="pl ${hot(p)?'mil':''}"><b>${E(p.name)}</b><i>${E(model(p.what))}</i>${going(p)}<u>${p.miles}</u><u>${num(p.feet)}${arrow(p)}</u><u>${setTo(p)}</u><u>${p.knots}</u></div>`).join('')
+    // the nearest filed plan, spelled out
+    const p=l.find(p=>plan(p)?.route),f=p&&plan(p);let t='';if(f){t=`<b>${E(p.name)} filed</b> `;if(f.level)t+=`${num(f.level*100)} ft `;if(f.late>=900)t+=`<b>${Math.round(f.late/60)} min late</b> `;t+=`<i>${E(f.route)}</i>`}
+    $('plan').innerHTML=t}
   stamp('airn',d.planes,120,`${d.planes?.is.length} planes, nearest first · usual route or owner · miles · feet · set for · knots`)
-  if(d.delays){const l=d.delays.is;let t='<i>FAA: no delays at JFK, LGA, EWR, HPN, SWF or TEB</i>';if(l.length)t=l.map(x=>`<b>${x.airport}</b> ${x.what} ${E(x.time)} <i>${E(x.why.toLowerCase())}</i>`).join(' · ');if(d.now-d.delays.at>1800)t='<span class="old">FAA delays last read '+hm(d.delays.at)+'</span>';$('faa').innerHTML=t}
+  if(d.delays){const l=d.delays.is;let t='<i>FAA: no delays at the New York airports</i>';if(l.length)t=l.map(x=>`<b>${x.airport}</b> ${x.what} ${E(x.time)} <i>${E(x.why.toLowerCase())}</i>`).join(' · ');if(d.now-d.delays.at>1800)t='<span class="old">FAA delays last read '+hm(d.delays.at)+'</span>';$('faa').innerHTML=t}
   const news=(box,src)=>{if(!src)return;$(box).innerHTML=src.is.map(n=>`<div class="n ${d.now-n.at<7200?'fresh':''}">${E(n.title)} <i>${E(paper(n.from))} ${ago(n.at)}</i></div>`).join('')}
   news('world',d.world);news('local',d.local);stamp('wn',d.world,1800,'white: last 2 hours');stamp('ln',d.local,1800,'')
   if(d.meetings){const day=t=>new Date(t*1000).toLocaleDateString('en-CA'),today=day(d.now),soon=day(d.now+7*86400);let last=''

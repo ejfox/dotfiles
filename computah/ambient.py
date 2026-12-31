@@ -3,11 +3,13 @@
 Satellite (NOAA GOES-East), planes (adsb.fi, a point in the middle of the Hudson Valley, never the house) with the
 usual route for the flight number (adsbdb, adsb.lol) and FAA airport delays, headlines word for word (BBC, NPR, NYT,
 Guardian, countywatch), weather (NWS, plus home stations it checks; their rain from findu.com), tides and creeks (NOAA,
-USGS), local meetings (countywatch), and the VPS and this PC as NET-RUNNER sees them.
-Which town, stations, tide and streams: ambient-here.json next to this file, private, not in git (copy in ~/house/live).
+USGS), trains (Metro-North), outages (Central Hudson, Con Ed), air (Open-Meteo, NOAA, USGS), local meetings (countywatch),
+and the VPS and this PC as NET-RUNNER sees them. Filed flight plans come from FlightAware once flightaware.key is here.
+Which town, stations, tide, streams and train stop:ambient-here.json next to this file, private, not in git (copy in ~/house/live).
 Each source has its own clock and keeps its last good answer; the page shows how old that is.
 Runs on computah as svc `ambient`. Page and code live in ~/.dotfiles/computah. Standard library only.
 """
+import calendar
 import datetime as dt
 import html
 import json
@@ -43,11 +45,19 @@ CREEKS = [('Rondout, Rosendale', 'ROSN6'), ('Wallkill, Gardiner', 'GRDN6')]
 FLUFF = re.compile(r'horoscope|crossword|recipe|\bguide\b|\btips\b|^letter|^opinion|^editorial|obituar|things to do|'
                    r'this weekend|workshop|concert|festival|cartoon|best .* to|should we|\bJV\b|varsity|agenda|meeting of', re.I)
 
-data, lock, trails, scans, routes, usual = {}, threading.Lock(), {}, [], {}, {}
+METRO_NORTH = 'https://api-endpoint.mta.info/Dataservice/mtagtfsfeeds/'
+ENDS = {b'1': 'Grand Central', b'51': 'Poughkeepsie', b'46': 'Beacon', b'33': 'Croton-Harmon'}  # Hudson Line, by stop number
+CENHUD = 'https://kubra.io/stormcenter/api/v1/stormcenters/d19170d4-3357-4f67-bc30-e88f85fc85c8/views/7e22d4b2-8c3d-4625-adc1-ffcdd2944de0/currentState?preview=false'
+CONED = 'https://outagemap.coned.com/resources/data/external/interval_generation_data/'
+# FlightAware: half a cent a lookup, $5 of it free each month. The count is on disk, so a restart can't forget what was spent.
+FA_KEY, FA_SPENT, FA_MONTH = HERE / 'flightaware.key', HERE / 'flightaware-spent.json', 900
+
+data, lock, trails, scans, routes, usual, filed = {}, threading.Lock(), {}, [], {}, {}, {}
+watched = [0]  # when the page last asked for data
 
 
-def get(url, method='GET', wait=20):
-    ask = urllib.request.Request(url, method=method, headers={'User-Agent': 'ambient-display/1.0'})
+def get(url, method='GET', wait=20, headers=None):
+    ask = urllib.request.Request(url, method=method, headers={'User-Agent': 'ambient-display/1.0', **(headers or {})})
     with urllib.request.urlopen(ask, timeout=wait) as r:
         return r.read()
 
@@ -136,6 +146,153 @@ def learn(calls):
         list(pool.map(one, calls))
     while len(routes) > 3000:
         del routes[next(iter(routes))]
+
+
+def may_spend():
+    """Count one FlightAware lookup before making it. Spread over the month: unused days carry forward, never past FA_MONTH."""
+    now = dt.datetime.now(dt.timezone.utc)
+    month, spent = now.strftime('%Y-%m'), {}
+    if FA_SPENT.exists():
+        spent = json.loads(FA_SPENT.read_text())  # an unreadable count stops lookups instead of starting again from zero
+    n = 0
+    if spent.get('month') == month:
+        n = spent['n']
+    if n >= FA_MONTH * now.day // calendar.monthrange(now.year, now.month)[1]:
+        return False
+    FA_SPENT.write_text(json.dumps({'month': month, 'n': n + 1}))
+    return True
+
+
+def when(text):
+    if not text:
+        return None
+    return dt.datetime.fromisoformat(text.replace('Z', '+00:00')).timestamp()
+
+
+def plans():
+    """The filed flight plan of the nearest plane we haven't asked about, one at a time, and only while somebody has the page up."""
+    with lock:
+        near = sorted((data.get('planes') or {}).get('is') or [], key=lambda p: p['miles'])
+    for call in [c for c, f in filed.items() if time.time() - f['asked'] > 43200]:
+        del filed[call]
+    # airline and charter flights, and private planes high enough that they must be on a plan
+    want = [p['name'] for p in near if p['name'] not in filed and p['squawk'] != '1200' and p['miles'] <= 40
+            and (re.fullmatch(r'[A-Z]{3}\d\w*', p['name']) or (re.fullmatch(r'N\d\w*', p['name']) and p['feet'] >= 18000))]
+    if FA_KEY.exists() and want and time.time() - watched[0] < 90 and may_spend():
+        call, now = want[0], dt.datetime.now(dt.timezone.utc)
+        kind = 'designator'
+        if call[0] == 'N' and call[1].isdigit():
+            kind = 'registration'
+        span = [(now + dt.timedelta(hours=h)).strftime('%Y-%m-%dT%H:%M:%SZ') for h in (-20, 1)]
+        filed[call] = {'asked': time.time()}  # before asking, so an error can't spend the same money again
+        found = json.loads(get(f'https://aeroapi.flightaware.com/aeroapi/flights/{call}?ident_type={kind}&max_pages=1&start={span[0]}&end={span[1]}',
+                               headers={'x-apikey': FA_KEY.read_text().strip()}))['flights']
+        for f in found:
+            if (f.get('actual_off') or f.get('actual_out')) and not f.get('actual_on') and not f.get('cancelled'):
+                a, b = [{'code': s.get('code_iata') or s.get('code') or '', 'city': s.get('city') or ''}
+                        for s in (f.get('origin') or {}, f.get('destination') or {})]
+                filed[call].update(route=f.get('route'), level=f.get('filed_altitude'), knots=f.get('filed_airspeed'), stops=[a, b],
+                                   lands=when(f.get('estimated_on') or f.get('scheduled_on')), late=f.get('arrival_delay'))
+                break
+    return {call: f for call, f in filed.items() if 'stops' in f}
+
+
+def message(b):
+    """The fields of one protobuf message, as (number, value). The train feed comes in no other form."""
+    i, out = 0, []
+
+    def whole():
+        nonlocal i
+        n = shift = 0
+        while True:
+            c = b[i]
+            i += 1
+            n |= (c & 127) << shift
+            shift += 7
+            if c < 128:
+                return n
+    while i < len(b):
+        key = whole()
+        size = {1: 8, 5: 4}.get(key & 7)
+        if key & 7 == 0:
+            out.append((key >> 3, whole()))
+            continue
+        if size is None:
+            size = whole()
+        out.append((key >> 3, b[i:i + size]))
+        i += size
+    return out
+
+
+def trains():
+    """The next trains at our station, with how late and which track, and what Metro-North says is wrong on the line now."""
+    if not TOWN.get('train'):
+        return {'name': '', 'next': [], 'alerts': []}
+    out, now = [], time.time()
+    for n, entity in message(get(METRO_NORTH + 'mnr%2Fgtfs-mnr')):
+        for m, update in message(entity) if n == 2 else []:
+            if m != 3:
+                continue
+            stops = [dict(message(v)) for k, v in message(update) if k == 2]
+            for s in stops:
+                if s.get(4) == TOWN['train']['stop'].encode() and s is not stops[-1]:
+                    t = dict(message(s.get(3) or s[2]))
+                    late = t.get(1, 0)
+                    if late >= 2 ** 63:  # early
+                        late -= 2 ** 64
+                    out.append({'to': ENDS.get(stops[-1].get(4), 'Hudson Line'), 'at': t[2], 'late': round(late / 60),
+                                'track': dict(message(s.get(1005, b''))).get(1, b'').decode()})
+    alerts = []
+    for e in json.loads(get(METRO_NORTH + 'camsys%2Fmnr-alerts.json')).get('entity', []):
+        a = e.get('alert') or {}
+        live = any(int(p.get('start') or 0) <= now <= int(p.get('end') or 2 ** 40) for p in a.get('active_period') or [{}])
+        kind = (a.get('transit_realtime.mercury_alert') or {}).get('alert_type', '')
+        if live and 'chedule' not in kind and any(i.get('route_id') == '1' for i in a.get('informed_entity', [])):
+            alerts.append(a['header_text']['translation'][0]['text'])
+    return {'name': TOWN['train']['name'], 'next': sorted((t for t in out if t['at'] > now), key=lambda t: t['at'])[:8], 'alerts': alerts}
+
+
+def power():
+    """Customers without power across the two utilities that publish a count. Neither one says anything about our own town."""
+    out = []
+    for name in ('Central Hudson', 'Con Ed'):
+        try:
+            if name == 'Con Ed':
+                folder = json.loads(get(CONED + 'metadata.json'))['directory']
+                t = json.loads(get(CONED + folder + '/data.json'))['summaryFileData']
+            else:
+                folder = json.loads(get(CENHUD))['data']['interval_generation_data']
+                t = json.loads(get(f'https://kubra.io/{folder}/public/summary-1/data.json'))['summaryFileData']['totals'][0]
+            out.append({'name': name, 'out': t['total_cust_a']['val'], 'of': t['total_cust_s']})
+        except (OSError, ValueError, KeyError, IndexError) as e:
+            print('power', name, repr(e)[:100], flush=True)
+    if not out:
+        raise RuntimeError('no outage counts')
+    return out
+
+
+def air():
+    """Air quality (a model, not a sensor), pressure now and three hours ago, and the two rare things: aurora and earthquakes."""
+    aqi = json.loads(get(f'https://air-quality-api.open-meteo.com/v1/air-quality?latitude={TOWN["lat"]}&longitude={TOWN["lon"]}&current=us_aqi'))
+    press = json.loads(get('https://aviationweather.gov/api/data/metar?ids=KHPN&hours=4&format=json'))
+    press = sorted((dt.datetime.fromisoformat(m['reportTime'].replace('Z', '+00:00')).timestamp(), m['altim']) for m in press if m.get('altim'))
+    before = [p for t, p in press if t <= press[-1][0] - 9000]
+    kp = max(k['kp'] for k in json.loads(get('https://services.swpc.noaa.gov/products/noaa-planetary-k-index-forecast.json'))
+             if 0 <= dt.datetime.fromisoformat(k['time_tag']).replace(tzinfo=dt.timezone.utc).timestamp() - time.time() + 10800 < 97200)
+    since = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(days=2)).strftime('%Y-%m-%dT%H:%M:%S')
+    quakes = json.loads(get(f'https://earthquake.usgs.gov/fdsnws/event/1/query?format=geojson&latitude={TOWN["lat"]}&longitude={TOWN["lon"]}'
+                            f'&maxradiuskm=250&minmagnitude=2&starttime={since}'))['features']
+    return {'aqi': aqi['current']['us_aqi'], 'hpa': press[-1][1], 'before': before[-1:], 'kp': kp,
+            'quakes': [{'size': q['properties']['mag'], 'place': q['properties']['place'], 'at': q['properties']['time'] / 1000} for q in quakes]}
+
+
+def week():
+    """The next seven days, and when the sun is up."""
+    spot = json.loads(get(f'https://api.weather.gov/points/{TOWN["lat"]},{TOWN["lon"]}'))['properties']
+    sun = spot.get('astronomicalData') or {}
+    return {'days': [{'at': when(p['startTime']), 'f': p['temperature'], 'day': p['isDaytime'], 'sky': p['shortForecast'],
+                      'wet': p['probabilityOfPrecipitation']['value'] or 0} for p in json.loads(get(spot['forecast']))['properties']['periods']],
+            'rise': when(sun.get('sunrise')), 'set': when(sun.get('sunset'))}
 
 
 def delays():
@@ -317,7 +474,7 @@ def vps():
 
 
 JOBS = [(goes, 60), (planes, 20), (world, 300), (local, 300), (weather, 600), (forecast, 1200), (water, 900), (tides, 3600), (streams, 900), (stations, 600),
-        (delays, 300), (meetings, 3600), (vps, 30)]
+        (delays, 300), (meetings, 3600), (vps, 30), (plans, 120), (trains, 60), (power, 900), (air, 1800), (week, 3600)]
 
 
 def run(job, every):
@@ -337,6 +494,8 @@ class Page(BaseHTTPRequestHandler):
     def do_GET(self):
         path = self.path.split('?')[0]
         if path == '/data.json':
+            if self.headers.get('Referer'):  # the page, not somebody's curl
+                watched[0] = time.time()
             with lock:
                 body = json.dumps({'now': time.time(), 'game': (FARM / 'GAME_ON').exists(),
                                    'town': {k: TOWN[k] for k in ('name', 'lat', 'lon')},
