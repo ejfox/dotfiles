@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""offhours: cover both Mac screens at 5 pm with what to do off the computer.
+"""Last Callscreen (LCS): cover both Mac screens at 5 pm with what to do off the computer.
+Run it as `lcs`. It was called offhours first, so the files, logs and launchd job still are.
 
   offhours                 pick tonight's thing and show it
   offhours show            re-show tonight's pick

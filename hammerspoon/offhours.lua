@@ -1,4 +1,4 @@
--- offhours: full-screen evening cover, drawn from ~/.local/state/offhours/tonight.json.
+-- Last Callscreen (LCS, first called offhours): full-screen evening cover, drawn from ~/.local/state/offhours/tonight.json.
 -- The iMac gets the one thing; the Dell gets Things Today, mail from people and the robots,
 -- with Messages, Weather and Discord gridded behind it.
 -- wait(minutes) brings it up: never on a recording, stream or call (or in the 10 minutes after
@@ -201,7 +201,7 @@ local function imac(p)
     local under = math.floor(h * 0.8 + math.min(w, h) * 0.026 * 2.2 + small * 0.6)
     return {
       text(p.practice or "", math.floor(small * 0.8), DIM, FONT, pad, under, w - 2 * pad, small * 1.4),
-      text("OFF THE COMPUTER", small, DIM, FONT, pad, y - small * 2.4, w - 2 * pad, small * 1.6),
+      text("LAST CALLSCREEN", small, DIM, FONT, pad, y - small * 2.4, w - 2 * pad, small * 1.6),
       text(p.headline, big, { white = 1 }, BOLD, pad, y, w - 2 * pad, big * 1.3),
       text(table.concat(p.steps, "\n"), mid, GREY, FONT, pad, y + big * 1.55, w - 2 * pad, mid * 5),
       text("double-click for 10 minutes", math.floor(small * 0.6), FAINT, FONT, pad, h - pad * 0.6, w, small),
@@ -330,7 +330,7 @@ local function notice()
   c:level(hs.canvas.windowLevels.floating)
   c:behavior({ "canJoinAllSpaces", "stationary" })
   c:appendElements({ { type = "rectangle", action = "fill", fillColor = { white = 0 } },
-    text("Off the computer in a minute.", 24, { white = 1 }, FONT, 20, 16, 390, 36) })
+    text("Last call. One minute.", 24, { white = 1 }, FONT, 20, 16, 390, 36) })
   c:show()
   put(c)
 end
