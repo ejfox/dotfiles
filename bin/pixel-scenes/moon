@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""moon: tonight's moon in dots, lit the way it really is, with the dark seas about where they belong."""
+import os, sys
+from datetime import datetime, timedelta, timezone
+
+import numpy as np
+from PIL import Image
+
+sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+from pixelkit import connect, dot
+from rhythm import moon_phase
+
+SEAS = [(-.28, .52, .30), (.28, .46, .19), (.42, .14, .22), (.80, .29, .11), (-.68, .30, .32), (-.62, .0, .24),
+        (-.24, -.34, .22), (-.60, -.38, .13), (.72, -.08, .17), (.52, -.26, .13), (.0, .80, .10)]  # x, y, size; north is up
+R, CELL = 45, 2  # radius in dots, screen pixels a dot
+p = moon_phase()
+turn = 2 * np.pi * p
+y, x = np.mgrid[-R:R + 1, -R:R + 1] / R
+y = -y
+r2 = x * x + y * y
+z = np.sqrt(np.clip(1 - r2, 0, None))
+light = np.clip(x * np.sin(turn) - z * np.cos(turn), 0, 1) ** .5
+for sx, sy, size in SEAS:
+    light *= 1 - .55 * np.exp(-(((x - sx) ** 2 + (y - sy) ** 2) / size ** 2) ** 2)
+light += .25 * np.exp(-((x + .12) ** 2 + (y + .68) ** 2) / .006) * (light > .1)  # Tycho
+noise = np.asarray(Image.open(os.path.expanduser("~/.dotfiles/computah/ambient-goes.png")).convert("RGB").crop((0, 0, 64, 64)))[:, :, 2] / 255
+grain = np.tile(noise, (2, 2))[:2 * R + 1, :2 * R + 1]
+dots = []
+for j, i in zip(*np.nonzero(r2 <= 1)):
+    if light[j, i] * .95 > grain[j, i]:
+        dots.append(dot(160 + (i - R) * CELL, 106 + (j - R) * CELL, (232, 226, 236), CELL))
+    elif r2[j, i] > .96:
+        dots.append(dot(160 + (i - R) * CELL, 106 + (j - R) * CELL, (42, 38, 50), CELL))
+
+lit = round((1 - np.cos(turn)) * 50)
+name = "waning"
+if p < .5:
+    name = "waxing"
+days = ((.5 - p) % 1) * 29.53
+full = (datetime.now(timezone.utc) + timedelta(days=days)).astimezone()
+cv = connect()
+cv.clear()
+cv.enter(dots, style="sparkle", secs=9)
+cv.type(f"{lit}% lit, {name}", y=208, color="body", align="center")
+cv.type(f"full around {full.strftime('%b %-d').lower()}", y=222, color="mauve", align="center")
+sys.exit(0 if cv.ok else 1)

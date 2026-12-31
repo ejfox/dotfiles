@@ -70,10 +70,10 @@ def time_affinity(hour):
     if 17 <= hour < 22:     # evening: the city lights up
         return {"reading": 3, "last-film": 2, "now-playing": 2, "said": 2, "bloom": 1,
                 "found": 2, "wilt": 2, "held": 1, "skyline": 3, "transmission": 1,
-                "agenda": 2, "know": 3, "artie": 3, "overhead": 4}
+                "agenda": 2, "know": 3, "artie": 3, "overhead": 4, "moon": 3, "train": 3, "fireworks": 3}
     return {"cipher": 2, "constellation": 2, "ambient-dots": 2,  # late night
             "foundation": 1, "clock": 1, "knock": 1,
-            "skyline": 3, "transmission": 2, "hive": 1, "overhead": 4}
+            "skyline": 3, "transmission": 2, "hive": 1, "overhead": 4, "moon": 4, "fox": 2}
 
 
 def brief_boosts():
@@ -182,6 +182,7 @@ def main():
     # the last day of the year and the first
     if time.strftime("%m-%d") in ("12-31", "01-01"):
         boost("year", 12, "new year")
+        boost("fireworks", 12, "new year")
 
     # emails sent today -> celebrate the grind (only while it's still today)
     try:

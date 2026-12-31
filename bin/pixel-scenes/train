@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""train: a subway train pulls in at night. The next stop is the next thing on your calendar."""
+import os, random, sys, time
+
+sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+from around import agenda
+from pixelkit import _run, connect, dot, rgb
+
+try:
+    start, _, title = agenda()[0]
+    stop = f"{title.lower()}, {time.strftime('%a %-I:%M%p', time.localtime(start)).lower()}"
+except (SystemExit, IndexError):
+    stop, _run["skip"] = "home", None
+
+CAR, GAP, TOP, STEP = 84, 4, 128, 12
+cv = connect()
+cv.clear()
+rng = random.Random()
+stars = [dot(rng.randrange(320), rng.randrange(14, 60), rgb("mauve"), 1) for _ in range(40)]
+city, x = [], 0
+while x < 320:  # rooftops with a few windows lit
+    w, h = rng.randrange(18, 40), rng.randrange(14, 52)
+    city.append((x, 112 - h, min(w, 320 - x) - 2, h))
+    x += w
+cv.enter(stars, style="sparkle", secs=1)
+for bx, by, bw, bh in city:
+    cv.rect(bx, by, bw, bh, color="dkpink")
+cv.enter([dot(bx + 3 + 6 * i, by + 4 + 8 * j, rgb("orange"), 2) for bx, by, bw, bh in city
+          for i in range((bw - 4) // 6) for j in range((bh - 4) // 8) if rng.random() < .3], style="sparkle", secs=2)
+cv.rect(0, TOP + 44, 320, 3, color="dustrose")
+for x in range(12, 320, 42):
+    cv.rect(x, TOP + 47, 4, 16, color="dkpink")
+
+
+def train(front):
+    for n in range(3):
+        left = front - (n + 1) * CAR - n * GAP
+        a, b = max(0, left), min(320, left + CAR)
+        if b <= a:
+            continue
+        cv.rect(a, TOP, b - a, 40, rgb=(150, 150, 160))
+        cv.rect(a, TOP + 28, b - a, 4, color="pink")
+        for k in range(4):
+            if left + 6 + k * 20 >= 0 and left + 18 + k * 20 <= 320:
+                cv.rect(left + 6 + k * 20, TOP + 7, 12, 13, color="yellow")
+
+
+LAST = 296
+for front in range(LAST % STEP, LAST + 1, STEP):
+    tail = front - 3 * CAR - 2 * GAP
+    if tail > 0:
+        cv.rect(tail - STEP, TOP, STEP, 40, color="black")
+    for n in (1, 2):  # the gaps between cars
+        g = front - n * CAR - n * GAP
+        if g + GAP + STEP > 0:
+            cv.rect(g, TOP, GAP, 40, color="black")
+    train(front)
+    cv.beat(.02 + .25 * (front / LAST) ** 4)  # brakes
+cv.beat(.5)
+cv.type("next stop", 10, 202, color="mauve", per_word=.2)
+cv.type(stop, 10, 218, color="white", per_word=.2)
+sys.exit(0 if cv.ok else 1)

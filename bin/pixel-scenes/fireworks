@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""fireworks: one for every commit in the last day (up to 16), in each repo's own color.
+On New Year's Eve and New Year's Day they go off either way."""
+import math, os, random, sys, time
+
+sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+from pixelkit import connect, dot, hue_for, mix, skip
+from rhythm import git_by_repo
+
+shells = [repo for repo, (_, today) in git_by_repo(1).items() for _ in range(today)]
+commits = len(shells)
+party = {"12-31": f"goodbye {time.strftime('%Y')}", "01-01": f"hello {time.strftime('%Y')}"}.get(time.strftime("%m-%d"))
+if party and commits < 8:
+    shells += ["ej", "fox", "room", "302", "new", "year", "hooray", "more"]
+if not shells:
+    skip("nothing shipped today")
+random.shuffle(shells)
+shells = shells[:16]
+
+cv = connect()
+cv.clear()
+for i, repo in enumerate(shells):
+    color = hue_for(repo)
+    x, y, size = random.randrange(40, 280), random.randrange(40, 150), random.randrange(22, 46)
+    for h in range(210, y, -24):  # the rocket
+        cv.rect(x, h, 2, 6, color="orange")
+        cv.beat(.02)
+        cv.rect(x, h, 2, 6, color="black")
+    rays = random.choice((14, 18, 24))
+    for ring in (.35, .65, 1):
+        cv.batch([dot(x + size * ring * math.cos(a), y + size * ring * math.sin(a) + 5 * ring ** 2,
+                      mix((255, 255, 255), color, ring), 2) for a in (2 * math.pi * k / rays for k in range(rays))])
+        cv.beat(.09)
+    cv.beat(.25)
+note = f"{commits} commits in a day"
+if commits == 1:
+    note = "1 commit in a day"
+if party:
+    cv.enter_text(party, y=196, size=2, color="white", align="center", style="sparkle", secs=2)
+if commits:
+    cv.type(note, y=222, color="mauve", align="center")
+sys.exit(0 if cv.ok else 1)

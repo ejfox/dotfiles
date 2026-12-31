@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""fox: a small fox who looks at you and blinks. Asleep from 11 at night until 8."""
+import os, sys, time
+
+sys.path.insert(0, os.path.expanduser("~/.dotfiles/lib"))
+from pixelkit import connect, dot, rgb
+
+HALF = [".P.......", ".PP......", ".PDP.....", ".PDDP....", ".PDDPPPPP", ".PPPPPPPP", "PPPPPPPPP", "PPPPPPPPP",
+        "PPPPPPPPP", "WWPPPPPPP", "WWWWPPPPP", ".WWWWPPPP", "..WWWWWPP", "....WWWWK", "......WWK"]  # the left half
+INK = {"P": rgb("pink"), "D": rgb("dkpink"), "W": rgb("white"), "K": (20, 12, 16)}
+C, X, Y = 10, 70, 34  # cell size, left, top
+
+cv = connect()
+cv.clear()
+cv.enter([dot(X + i * C, Y + j * C, INK[c], C) for j, half in enumerate(HALF)
+          for i, c in enumerate(half + half[::-1]) if c != "."], style="dither", secs=6)
+
+
+def eyes(shut):
+    for col in (3, 13):
+        x, y = X + col * C, Y + 7 * C
+        cv.rect(x, y, 2 * C, 2 * C, color="pink")
+        if shut:
+            cv.rect(x, y + C, 2 * C, 3, rgb=INK["K"])
+        else:
+            cv.rect(x, y, 2 * C, 2 * C, rgb=INK["K"])
+            cv.rect(x + 3, y + 3, 5, 5, color="white")
+
+
+if 8 <= time.localtime().tm_hour < 23:
+    eyes(False)
+    for pause in (1.6, 0.25, 2.2):  # a double blink, then one more
+        cv.beat(pause)
+        eyes(True)
+        cv.beat(0.14)
+        eyes(False)
+else:
+    eyes(True)
+    for i in range(3):
+        cv.beat(0.9)
+        cv.text("z", 256 + i * 14, 60 - i * 18, size=i + 1, color="mauve")
+sys.exit(0 if cv.ok else 1)
