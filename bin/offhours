@@ -341,7 +341,7 @@ def busy():
     """Why the cover must stay away right now: 'recording', 'call', or ''."""
     if sh([OBS_CMD, 'busy'], timeout=12) == 'busy':
         return 'recording'
-    # macOS keeps a list of who has the microphone open. OBS and the audio routers hold it all day.
+    # macOS keeps a list of who has the microphone open. OBS, macOS's capture helper (replayd) and the audio routers hold it all day.
     pid = ''
     for line in sh(['pmset', '-g', 'assertions'], timeout=10).splitlines():
         m = re.search(r'Created for PID: (\d+)', line)
@@ -349,7 +349,7 @@ def busy():
             pid = m.group(1)
         if 'Resources:' in line and 'audio-in' in line and pid:
             app = sh(['ps', '-o', 'comm=', '-p', pid])
-            if app and not re.search(r'/OBS|Loopback|Rogue Amoeba|Hammerspoon|coreaudiod|audio-?hijack', app, re.I):
+            if app and not re.search(r'/OBS|VBAN|replayd|Loopback|Rogue Amoeba|Hammerspoon|coreaudiod|audio-?hijack', app, re.I):
                 return 'call'
     return ''
 
