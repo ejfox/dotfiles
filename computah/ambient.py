@@ -4,7 +4,7 @@ Satellite (NOAA GOES-East), planes (adsb.fi, a point in the middle of the Hudson
 usual route for the flight number (adsbdb, adsb.lol) and FAA airport delays, headlines word for word (BBC, NPR, NYT,
 Guardian, countywatch), weather (NWS, plus home stations it checks; their rain from findu.com), tides and creeks (NOAA,
 USGS), trains (Metro-North), outages (Central Hudson, Con Ed), air (Open-Meteo, NOAA, USGS), local meetings (countywatch),
-and the VPS and this PC as NET-RUNNER sees them. Filed flight plans come from FlightAware once flightaware.key is here.
+the VPS and this PC as NET-RUNNER sees them, the house's internet (the router's own counters, ping), and our own devices. Filed flight plans come from FlightAware once flightaware.key is here.
 Which town, stations, tide, streams and train stop:ambient-here.json next to this file, private, not in git (copy in ~/house/live).
 Each source has its own clock and keeps its last good answer; the page shows how old that is.
 Runs on computah as svc `ambient`. Page and code live in ~/.dotfiles/computah. Standard library only.
@@ -15,6 +15,8 @@ import html
 import json
 import math
 import re
+import socket
+import subprocess
 import threading
 import time
 import urllib.error
@@ -29,7 +31,7 @@ HERE = Path(__file__).parent
 FARM = Path(r'C:\dev\computah\farm')
 PORT = 7871
 LAT, LON, MILES = 41.55, -74.1, 45
-TOWN = {'name': 'Hudson Valley', 'lat': LAT, 'lon': LON, 'stations': [], 'streams': [], 'tide': '8518935'}
+TOWN = {'name': 'Hudson Valley', 'lat': LAT, 'lon': LON, 'stations': [], 'streams': [], 'tide': '8518935', 'devices': []}
 if (HERE / 'ambient-here.json').exists():
     TOWN.update(json.loads((HERE / 'ambient-here.json').read_text()))
 AIRPORTS = ['JFK', 'LGA', 'EWR', 'HPN', 'SWF', 'TEB']  # close enough that the code says more than the city
@@ -54,6 +56,7 @@ FA_KEY, FA_SPENT, FA_MONTH = HERE / 'flightaware.key', HERE / 'flightaware-spent
 
 data, lock, trails, scans, routes, usual, filed = {}, threading.Lock(), {}, [], {}, {}, {}
 watched = [0]  # when the page last asked for data
+gateway, meter, ticks, since = {}, [], [], [0, None]  # the router's addresses, its last count, the last hour, online since
 
 
 def get(url, method='GET', wait=20, headers=None):
@@ -473,7 +476,90 @@ def vps():
             'uptime': [h['text'] for h in uptime.get('headlines', []) if h.get('warn')]}
 
 
-JOBS = [(goes, 60), (planes, 20), (world, 300), (local, 300), (weather, 600), (forecast, 1200), (water, 900), (tides, 3600), (streams, 900), (stations, 600),
+def ping(host, times=1):
+    """The fastest of a few replies in ms, or None. No console window: this runs behind a fullscreen page."""
+    out = subprocess.run(['ping', '-n', str(times), '-w', '1000', host], capture_output=True, text=True, timeout=15,
+                         creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0)).stdout
+    return min((int(ms) for ms in re.findall(r'time[=<](\d+)ms', out)), default=None)
+
+
+def router(do):
+    """Ask the router's own UPnP counters. Read-only calls; its address is found again whenever it stops answering."""
+    kind = 'urn:schemas-upnp-org:service:%s:1' % ('WANIPConnection' if do == 'GetStatusInfo' else 'WANCommonInterfaceConfig')
+    if not gateway:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(('1.1.1.1', 53))  # sends nothing; says which network card faces the router
+            card = s.getsockname()[0]
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_IF, socket.inet_aton(card))
+            s.settimeout(3)
+            s.sendto(b'M-SEARCH * HTTP/1.1\r\nHOST: 239.255.255.250:1900\r\nMAN: "ssdp:discover"\r\nMX: 1\r\n'
+                     b'ST: urn:schemas-upnp-org:device:InternetGatewayDevice:1\r\n\r\n', ('239.255.255.250', 1900))
+            reply, (host, _) = s.recvfrom(4096)
+        where = re.search(rb'(?i)location: *(http://([\d.]+):\d+)(\S*)', reply)
+        if where[2].decode() != host:
+            raise ValueError('gateway answer points somewhere else')
+        base = where[1].decode()
+        page = get(base + where[3].decode(), wait=5).decode()
+        gateway.update({t: base + u for t, u in re.findall(r'<serviceType>(.*?)</serviceType>.*?<controlURL>(.*?)</controlURL>', page, re.S)})
+    body = (f'<?xml version="1.0"?><s:Envelope xmlns:s="http://schemas.xmlsoap.org/soap/envelope/" '
+            f's:encodingStyle="http://schemas.xmlsoap.org/soap/encoding/"><s:Body><u:{do} xmlns:u="{kind}"/></s:Body></s:Envelope>')
+    ask = urllib.request.Request(gateway[kind], body.encode(), {'Content-Type': 'text/xml', 'SOAPAction': f'"{kind}#{do}"'})
+    try:
+        with urllib.request.urlopen(ask, timeout=5) as r:
+            return int(re.search(r'<New(?:Total\w+|Uptime)>(\d+)<', r.read().decode())[1])
+    except Exception:
+        gateway.clear()
+        raise
+
+
+def net():
+    """The whole house's internet: Mbps each way and ping, every 10 seconds, kept for an hour.
+    The byte counters start over every 4.3 GB (40 seconds flat out), so this can't run much slower."""
+    ms = ping('1.1.1.1') or ping('8.8.8.8')
+    now, down, up = time.time(), None, None
+    try:
+        count = router('GetTotalBytesReceived'), router('GetTotalBytesSent')
+        if meter and now - meter[0] < 35:
+            down, up = ((b - a) % 2**32 for a, b in zip(meter[1], count))
+            if max(down, up) * 8 / (now - meter[0]) > 2.5e9:  # faster than the line: the router restarted
+                down = up = None
+        gap = now - meter[0] if meter else 0
+        meter[:] = [now, count]
+    except Exception as e:  # ping is still worth showing
+        print(dt.datetime.now().isoformat(timespec='seconds'), 'router', repr(e)[:160], flush=True)
+        gap = 0
+    ticks.append({'at': now, 'ms': ms, 'down': down, 'up': up, 'gap': gap})
+    ticks[:] = [t for t in ticks if now - t['at'] < 3600]
+    if now - since[0] > 600:
+        try:
+            since[:] = [now, now - router('GetStatusInfo')]
+        except Exception:
+            pass
+
+    def rate(way):  # Mbps, the last half hour
+        return [None if t[way] is None else round(t[way] * 8 / t['gap'] / 1e6, 2) for t in ticks[-180:]]
+    return {'down': rate('down'), 'up': rate('up'), 'ms': [t['ms'] for t in ticks[-180:]], 'online': since[1],
+            'mb': [round(sum(t[w] or 0 for t in ticks) / 1e6) for w in ('down', 'up')], 'mins': round((now - ticks[0]['at']) / 60),
+            'tries': len(ticks), 'lost': sum(t['ms'] is None for t in ticks), 'dark': all(t['ms'] is None for t in ticks[-3:])}
+
+
+def devices():
+    """Our own named devices, by address. Nobody else's, and no scan."""
+    every = [ip for d in TOWN['devices'] for ip in d['ips']]
+    with ThreadPoolExecutor(8) as pool:
+        ms = dict(zip(every, pool.map(lambda ip: ping(ip, 3), every)))
+    return [{'name': d['name'], 'ms': [ms[ip] for ip in d['ips']]} for d in TOWN['devices']]
+
+
+def house():
+    """Hue readings, sent by the iMac (~/house/live/hue-readings), and when the iMac's last backup landed on this PC."""
+    got = json.loads((HERE / 'house.json').read_text())
+    saved = [f.stat().st_mtime for f in Path(TOWN['backup']).iterdir()]
+    return {**got, 'backup': max(saved, default=None)}
+
+
+JOBS = [(net, 10), (devices, 60), (house, 60), (goes, 60), (planes, 20), (world, 300), (local, 300), (weather, 600), (forecast, 1200), (water, 900), (tides, 3600), (streams, 900), (stations, 600),
         (delays, 300), (meetings, 3600), (vps, 30), (plans, 120), (trains, 60), (power, 900), (air, 1800), (week, 3600)]
 
 
