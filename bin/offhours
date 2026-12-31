@@ -22,6 +22,8 @@ the robots are doing, with Messages, Weather and Discord gridded behind it. It w
 pause in your typing, gives a minute's notice, and stays away from recordings, streams and calls
 until 10 minutes after they end. Type on the cover what you're up to and it decides how long you
 get; every extra break in one night is shorter. A double-click asks for 10 minutes.
+Type "practice" for one last 10 minutes of vim and typing: both sites open, then the cover comes back.
+Once a night, and it doesn't use up a break.
 The pick comes from headless Claude reading the private vault note (EJ's memo plus Context)
 and falls back to the memo's default. Runs daily at 17:00 via com.ejfox.offhours.
 """
@@ -53,6 +55,7 @@ LABEL = 'com.ejfox.offhours'
 OBS_CMD = f'{HOME}/.dotfiles/bin/obs-cmd'
 ASKS = f'{STATE}/asks.json'
 LOGS = f'{HOME}/.local/share/usage-logs/offhours'
+PRACTICE = ['https://monkeytype.com', 'https://www.vim-hero.com/practice']  # the last one ends up in front
 BREAKS = [30, 15, 10, 5]  # the most minutes for the 1st, 2nd, 3rd, 4th break of the night; then none
 
 VAULT = f'{HOME}/Library/Mobile Documents/iCloud~md~obsidian/Documents/ejfox'
@@ -301,6 +304,7 @@ def pick():
     out['things'] = things
     out['mail'] = mail_from_people()
     out['date'] = today
+    out['practice'] = practice_line()
     with open(TONIGHT, 'w') as f:
         json.dump(out, f, indent=1)
     return out
@@ -359,6 +363,40 @@ def asks_tonight():
     return 0
 
 
+def practice_days():
+    """The dates EJ asked for vim and typing practice, from the nightly logs."""
+    return {os.path.basename(f)[:10] for f in glob.glob(f'{LOGS}/*.jsonl') if '"evt": "practice"' in read(f)}
+
+
+def practice_line():
+    """The small line on the cover: how to start, and this week against last week. No streaks."""
+    today = dt.date.today()
+    monday = today - dt.timedelta(days=today.weekday())
+    before = monday - dt.timedelta(days=7)
+    days = practice_days()
+    this_week = sum(d >= monday.isoformat() for d in days)
+    last_week = sum(before.isoformat() <= d < monday.isoformat() for d in days)
+    start = 'Or type "practice" for 10 minutes of vim and typing.'
+    if today.isoformat() in days:
+        start = 'Practice done for tonight.'
+    if not this_week and not last_week:
+        return start
+    return f'{start} This week {this_week}, last week {last_week}.'
+
+
+def start_practice():
+    log('practice')
+    for url in PRACTICE:
+        sh(['open', url])  # EJ just asked for these, so they may come to the front
+    try:
+        p = json.loads(read(TONIGHT))
+    except ValueError:
+        return
+    p['practice'] = practice_line()
+    with open(TONIGHT, 'w') as f:
+        json.dump(p, f, indent=1)
+
+
 def minutes_in(t):
     """'20 min', 'an hour', 'half an hour', '1.5 hours', 'gimme 20' -> minutes, or None"""
     if 'half an hour' in t or 'half hour' in t:
@@ -377,8 +415,9 @@ def minutes_in(t):
     return None
 
 
-def answer(text, asks, think):
-    """(reply, minutes, kind). kind: air = real work, any length; break = minutes run out; stay; off = gone for the night."""
+def answer(text, asks, think, practiced=False):
+    """(reply, minutes, kind). kind: air = real work, any length; break = minutes run out; practice = once a night;
+    stay; off = gone for the night."""
     t = text.lower().replace('\u2019', "'").strip(' .!')
     if re.search(r"\bgo away\b|leave me alone|not tonight|\bturn off\b|\boff for (tonight|the night)\b", t):
         return "Okay. It's your night.", 0, 'off'
@@ -389,6 +428,10 @@ def answer(text, asks, think):
         if n == 60:
             return "Oh, that's fine. Here, have an hour.", 60, 'air'
         return f"Oh, that's fine. {n} minutes.", n, 'air'
+    if re.search(r"\bvim[ -]?hero\b|\bmonkey ?type\b|\b(vim|typing) practice\b|\bpractice (my )?(vim|typing)\b", t) or re.fullmatch(r"practice|vim|typing|vim and typing", t):
+        if practiced:
+            return "You did tonight's. Go do the thing.", 0, 'stay'
+        return 'Vim, then typing. 10 minutes.', 10, 'practice'
     if re.search(r"\bone (more|last|quick) thing\b|\breal quick\b|\bjust (gotta|have to|need to|wanna|want to)\b", t):
         return 'Next step in the midori. Draw the arrow. Tomorrow.', 0, 'stay'
     if asks >= len(BREAKS):
@@ -435,7 +478,10 @@ def say(text):
             by[0] = 'model failed'
         return got
 
-    reply, minutes, kind = answer(text, asks, ask_model)
+    practiced = dt.date.today().isoformat() in practice_days()
+    reply, minutes, kind = answer(text, asks, ask_model, practiced)
+    if kind == 'practice':
+        start_practice()
     if kind == 'break':
         with open(ASKS, 'w') as f:
             json.dump({'date': dt.date.today().isoformat(), 'n': asks + 1}, f)

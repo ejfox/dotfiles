@@ -197,7 +197,10 @@ local function imac(p)
     local pad, big = math.floor(w * 0.08), math.floor(math.min(w, h) * 0.15)
     local mid, small = math.floor(big * 0.3), math.floor(big * 0.16)
     local y = math.floor(h * 0.24)
+    -- just under the line to type into, which ask() puts at 0.8
+    local under = math.floor(h * 0.8 + math.min(w, h) * 0.026 * 2.2 + small * 0.6)
     return {
+      text(p.practice or "", math.floor(small * 0.8), DIM, FONT, pad, under, w - 2 * pad, small * 1.4),
       text("OFF THE COMPUTER", small, DIM, FONT, pad, y - small * 2.4, w - 2 * pad, small * 1.6),
       text(p.headline, big, { white = 1 }, BOLD, pad, y, w - 2 * pad, big * 1.3),
       text(table.concat(p.steps, "\n"), mid, GREY, FONT, pad, y + big * 1.55, w - 2 * pad, mid * 5),
