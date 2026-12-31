@@ -4,7 +4,8 @@
 <!-- What's going on outside: the last hour of GOES-East over the Hudson Valley with the planes on it and where they're going,
      the next week's weather, home weather stations nearby, water, air, sun and moon, power cuts, trains,
      headlines word for word, local meetings, the house's internet and devices, the VPS and this PC. Data: ambient.py on :7871.
-     Grey throughout. Pink = a military plane, an emergency code, or something that needs a look (stale source, flood, weather alert). -->
+     Grey throughout. Pink = look now: a military plane close by, an emergency code, a stale source, a flood, a weather alert.
+     Blue = rare or interesting, nothing wrong: an unusual aircraft, aurora, a small earthquake, a stream at 10 times its usual flow. -->
 <style>
 html,body{margin:0;height:100%;overflow:hidden;cursor:none}
 /* The grid: 64 lines down (--u), 12 columns across (--gut between them; sections take 4 or 3). Every line of text sits on a line.
@@ -35,7 +36,7 @@ i{font-style:normal;color:var(--dim)} b{font-weight:400;color:var(--hi)} svg{dis
 .pl b+i+b{color:var(--mid)} .pl b.filed{color:var(--hi)}
 h2.pl{height:calc(1.5*var(--u));gap:0} h2.pl>b:first-child{grid-column:1/3} h2.pl>i:nth-child(2){grid-column:4} h2.pl>i:nth-child(n+3),.sub>i:nth-child(n+3){text-align:right;grid-column:auto} .sub>b{grid-column:1/3}
 .pl.was>*{color:var(--dim)} .pl>:last-child{grid-column:8}
-.mil,.mil *{color:var(--fam-text)!important}
+.mil,.mil *{color:var(--fam-text)!important} .odd,.odd *,.pl.was.odd>*{color:var(--fam-seeded)!important}
 #news{overflow:hidden} #news>div{overflow:hidden;min-height:0;display:flex;flex-direction:column} #news section{overflow:hidden;min-height:0;flex:1}
 .n{margin-bottom:calc(.5*var(--u));color:var(--mid)} .n.fresh{color:var(--hi)} .n i{white-space:nowrap}
 .m{display:grid;grid-template-columns:7ch minmax(0,1fr);gap:0 1ch;color:var(--mid)} .m.soon{color:var(--hi)} .m span{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
@@ -77,14 +78,14 @@ function forecast(all){const box=$('fc'),W=box.clientWidth,H=box.clientHeight,l=
   box.innerHTML=s;return note}
 const ap=t=>hm(t).replace(' ','').replace('M','').toLowerCase()   // 7:21p
 // ---- one line each: tide, streams, creeks, air, sun, moon, power cuts. Aurora and earthquakes only when there is one
-function line(name,src,limit,html,alarm){if(!src)return '';let c='',v=html;if(alarm)c='mil';if(d.now-src.at>limit)v=`<span class="old">last read ${ap(src.at)}</span>`;return `<div class="w ${c}"><span>${E(name)}</span><b>${v}</b></div>`}
+function line(name,src,limit,html,alarm){if(!src)return '';let c='',v=html;if(alarm)c='mil';if(alarm==='odd')c='odd';if(d.now-src.at>limit)v=`<span class="old">last read ${ap(src.at)}</span>`;return `<div class="w ${c}"><span>${E(name)}</span><b>${v}</b></div>`}
 function moon(t){const age=((t-947182440)/86400%29.530588+29.530588)%29.530588,lit=Math.round((1-Math.cos(age/29.530588*2*Math.PI))*50)
   if(lit<3)return 'new';if(lit>97)return 'full';let way='waning';if(age<14.765)way='waxing';return `${lit}% <i>${way}</i>`}
 function water(){const w=d.water,st=d.streams,ti=d.tides,a=d.air?.is,k=d.week?.is;let s=''
-  if(a?.kp>=6)s+=line('Aurora',d.air,10800,`possible tonight, Kp ${Math.round(a.kp)}`,true)
-  for(const q of (a?.quakes||[]).slice(0,1))s+=line('Earthquake',d.air,10800,`${q.size.toFixed(1)} <i>${E(q.place.replace(/, New (York|Jersey)$/,''))}</i>`,q.size>=3.5)
+  if(a?.kp>=6)s+=line('Aurora',d.air,10800,`possible tonight, Kp ${Math.round(a.kp)}`,'odd')
+  for(const q of (a?.quakes||[]).slice(0,1))s+=line('Earthquake',d.air,10800,`${q.size.toFixed(1)} <i>${E(q.place.replace(/, New (York|Jersey)$/,''))}</i>`,q.size>=3.5||'odd')
   if(ti)s+=line('Hudson tide',ti,86400,ti.is.filter(t=>t.at>d.now).slice(0,2).map(t=>`${t.high?'high':'low'} ${ap(t.at)}`).join(' · '))
-  for(const r of st?.is||[]){let u='';if(r.usual)u=` <i>usual ${num(Math.round(r.usual))}</i>`;s+=line(r.name,st,10800,`${num(Math.round(r.flow))} <i>cfs</i>${u}`)}
+  for(const r of st?.is||[]){let u='';if(r.usual)u=` <i>usual ${num(Math.round(r.usual))}</i>`;s+=line(r.name,st,10800,`${num(Math.round(r.flow))} <i>cfs</i>${u}`,r.usual&&r.flow>=10*r.usual&&'odd')}
   for(const c of w?.is||[])s+=line(c.name,w,7200,`${c.ft.toFixed(1)} <i>flood ${c.flood}</i>`,c.ft>=c.flood)
   if(a){let q='good';if(a.aqi>50)q='moderate';if(a.aqi>100)q='unhealthy for some';if(a.aqi>150)q='unhealthy';s+=line('Air quality',d.air,10800,`${a.aqi} <i>${q}</i>`,a.aqi>100)
     let way='';if(a.before.length){const c=a.hpa-a.before[0];way='steady';if(c>=1)way='rising';if(c<=-1)way='falling';if(Math.abs(c)>=3.5)way+=' fast'}
@@ -111,13 +112,14 @@ function map(list){if(!GOES.xy(41,-74).every(Number.isFinite))return
   if(!county&&lines.length)county=`<path d="${lines.map(r=>'M'+r.map(p=>at(...p).map(f).join(' ')).join('L')).join('')}" fill="none" stroke="#3a3a42" stroke-width=".06"/>`
   let s=county,over='';const h=at(d.town.lon,d.town.lat),taken=[[h[0]-.6,h[1]-.6,d.town.name.length*.49+1.5,1.2],...GOES.towns().map(t=>{const p=GOES.xy(t[1],t[2]);return [p[0]-.3,p[1]-.5,t[0].length*.49+1,1]})]
   const spots=list.map(p=>[p,at(...p.trail.at(-1))]).filter(q=>inside(q[1]))
-  for(const [p,[x,y]] of [...spots].sort((a,b)=>!!hot(a[0])-!!hot(b[0])||b[0].miles-a[0].miles)){const near=p.miles<=50||hot(p);let c='#8e8e97',k=.09;if(near){c='#fff';k=.15}if(hot(p))c='#ff4d8d'
+  for(const [p,[x,y]] of [...spots].sort((a,b)=>rank(a[0])-rank(b[0])||b[0].miles-a[0].miles)){const near=p.miles<=50||rank(p);let c='#8e8e97',k=.09;if(near){c='#fff';k=.15}if(rank(p))c=HUE[rank(p)]
     if(near)s+=`<polyline points="${p.trail.slice(-9).map(q=>at(...q).map(f).join()).join(' ')}" fill="none" stroke="${c}" stroke-opacity=".6" stroke-width=".08"/>`
     over+=`<path d="M0-5L3 4L0 2L-3 4Z" fill="${c}" stroke="#000" stroke-width="2.4" paint-order="stroke" transform="translate(${f(x)} ${f(y)}) rotate(${p.track}) scale(${k})"/>`;const r=k*4;taken.push([x-r,y-r,2*r,2*r])}
-  for(const [p,[x,y]] of [...spots].sort((a,b)=>!!hot(b[0])-!!hot(a[0])||a[0].miles-b[0].miles)){if(p.miles>50&&!hot(p))continue
-    const to=plan(p)?.stops[1].code||p.route?.[1].code;let one=p.name,c='#fff';if(to)one+=' → '+to;if(hot(p))c='#ff4d8d'
-    const w=one.length*.49+.2,H=1.75,box=[[x+.8,y-.85],[x-.8-w,y-.85],[x-w/2,y+.8],[x-w/2,y-.8-H],[x+.6,y+.4],[x+.6,y-.4-H],[x-.6-w,y+.4],[x-.6-w,y-.4-H]].map(b=>[...b,w,H]).find(b=>b[0]>0&&b[0]+w<100&&b[1]+H<93&&!taken.some(t=>b[0]<t[0]+t[2]&&t[0]<b[0]+w&&b[1]<t[1]+t[3]&&t[1]<b[1]+H))
-    if(!box)continue;taken.push(box);over+=`<text x="${f(box[0])}" y="${f(box[1]+.75)}" fill="${c}">${E(one)}<tspan x="${f(box[0])}" dy=".85" fill="#b4b4ba">${num(p.feet)}${arrow(p)}</tspan></text>`}
+  for(const [p,[x,y]] of [...spots].sort((a,b)=>rank(b[0])-rank(a[0])||a[0].miles-b[0].miles)){if(p.miles>50&&!rank(p))continue
+    const to=plan(p)?.stops[1].code||p.route?.[1].code;let one=p.name,c='#fff';if(to)one+=' → '+to;if(rank(p))c=HUE[rank(p)]
+    let two=num(p.feet)+arrow(p);if(p.rare)two+=' '+p.rare
+    const w=Math.max(one.length,two.length)*.49+.2,H=1.75,box=[[x+.8,y-.85],[x-.8-w,y-.85],[x-w/2,y+.8],[x-w/2,y-.8-H],[x+.6,y+.4],[x+.6,y-.4-H],[x-.6-w,y+.4],[x-.6-w,y-.4-H]].map(b=>[...b,w,H]).find(b=>b[0]>0&&b[0]+w<100&&b[1]+H<93&&!taken.some(t=>b[0]<t[0]+t[2]&&t[0]<b[0]+w&&b[1]<t[1]+t[3]&&t[1]<b[1]+H))
+    if(!box)continue;taken.push(box);over+=`<text x="${f(box[0])}" y="${f(box[1]+.75)}" fill="${c}">${E(one)}<tspan x="${f(box[0])}" dy=".85" fill="#b4b4ba">${E(two)}</tspan></text>`}
   over+=`<circle cx="${f(h[0])}" cy="${f(h[1])}" r=".38" fill="none" stroke="#000" stroke-width=".35"/><circle cx="${f(h[0])}" cy="${f(h[1])}" r=".38" fill="none" stroke="#fff" stroke-width=".12"/><text x="${f(h[0]+.8)}" y="${f(h[1]+.28)}" fill="#fff">${E(d.town.name)}</text>`
   $('map').innerHTML=s+over}
 // drop whatever would be cut in half; a shorter one further down can take its place
@@ -142,6 +144,8 @@ const MAKER=/^(airbus helicopters|airbus|boeing|diamond|robinson|hawker beechcra
 const model=s=>String(s||'').replace(MAKER,'').replace(/ \(.*/,''),owner=s=>String(s||'').replace(/[,.]?\s+(llc|inc|corp|co|ltd|corporation|trustee)\.?$/i,'')
 const paper=s=>String(s||'').replace(/^(www\.)?/,'').replace(/\.(com|org|net)$/,'')
 const SOS={7500:'HIJACK CODE',7600:'NO RADIO',7700:'EMERGENCY'},hot=p=>SOS[p.squawk]||p.mil&&p.miles<=50   // a military plane counts once it's close
+const HUE=['','#7bf0f9','#ff4d8d'],rank=p=>{if(hot(p))return 2;if(p.rare)return 1;return 0},tint=p=>['','odd','mil'][rank(p)]
+const kind=p=>{if(p.rare)return p.rare+', '+model(p.what);return model(p.what)}
 const NEAR=['JFK','LGA','EWR','HPN','SWF','TEB'],stop=a=>{if(NEAR.includes(a.code))return a.code;return a.city||a.code}
 // a filed plan (FlightAware) is white and has a landing time; the usual route for the flight number is grey and has none
 const plan=p=>d.plans?.is[p.name]
@@ -158,11 +162,11 @@ function paint(){const s=d.vps?.is
   if(d.week)$('wk').innerHTML=days(d.week.is.days)
   if(d.trains)$('rail').innerHTML=rail(d.trains.is);stamp('rn',d.trains,600,d.trains?.is.name)
   if(d.stations)$('stn').innerHTML=stations(d.stations.is);stamp('xn',d.stations,3600,'miles')
-  if(d.planes){const l=[...d.planes.is].sort((a,b)=>!!hot(b)-!!hot(a)||a.miles-b.miles);map(l);const near=l.filter(p=>p.miles<=50||hot(p))
-    $('list').innerHTML=near.map(p=>`<div class="pl ${hot(p)?'mil':''}"><b>${E(p.name)}</b><i>${E(model(p.what))}</i>${going(p)}<u>${p.miles}</u><u>${num(p.feet)}${arrow(p)}</u><u>${setTo(p)}</u><u>${p.knots}</u></div>`).join('')
+  if(d.planes){const l=[...d.planes.is].sort((a,b)=>rank(b)-rank(a)||a.miles-b.miles);map(l);const near=l.filter(p=>p.miles<=50||rank(p))
+    $('list').innerHTML=near.map(p=>`<div class="pl ${tint(p)}"><b>${E(p.name)}</b><i>${E(kind(p))}</i>${going(p)}<u>${p.miles}</u><u>${num(p.feet)}${arrow(p)}</u><u>${setTo(p)}</u><u>${p.knots}</u></div>`).join('')
     // a quiet sky leaves room: fill it with the last ones to go by, each at its closest
     const here=new Set(l.map(p=>p.name)),gone=(d.passed?.is||[]).filter(p=>!here.has(p.name))
-    if(gone.length)$('list').innerHTML+=`<div class="pl sub"><b>Passed over</b><i style="grid-column:5;text-align:right">closest</i><i>feet&nbsp;</i><i style="grid-column:7/9">last seen</i></div>`+gone.map(p=>`<div class="pl was"><i>${E(p.name)}</i><i>${E(model(p.what))}</i>${going(p)}<u>${p.miles}</u><u>${num(p.feet)}&nbsp;</u><u>${ap(p.at)}</u></div>`).join('')
+    if(gone.length)$('list').innerHTML+=`<div class="pl sub"><b>Passed over</b><i style="grid-column:5;text-align:right">closest</i><i>feet&nbsp;</i><i style="grid-column:7/9">last seen</i></div>`+gone.map(p=>`<div class="pl was ${p.rare?'odd':''}"><i>${E(p.name)}</i><i>${E(kind(p))}</i>${going(p)}<u>${p.miles}</u><u>${num(p.feet)}&nbsp;</u><u>${ap(p.at)}</u></div>`).join('')
     // the nearest filed plan, spelled out
     const p=l.find(p=>plan(p)?.route),f=p&&plan(p);let t='';if(f){t=`<b>${E(p.name)} filed</b> `;if(f.level)t+=`${num(f.level*100)} ft `;if(f.late>=900)t+=`<b>${Math.round(f.late/60)} min late</b> `;t+=`<i>${E(f.route)}</i>`}
     $('plan').innerHTML=t}

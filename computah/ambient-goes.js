@@ -225,7 +225,7 @@ function caption(i, f, s) {
   const u = P / 64, y = P - 4 * u, one = 2 * VH, two = P / 3; ctx.fillStyle = '#000'; ctx.fillRect(0, y, P, 4 * u)
   order.forEach((_, k) => { ctx.fillStyle = grey(k <= i ? 200 : 60); ctx.fillRect(one + k * 1.7 * VH, y + 2.5 * u, 1.4 * VH, 2) })
   label(`NOAA GOES-East ${new Date(f.at * 1000).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })}`, one, y + 1.5 * u, 235)
-  label('White: planes · Dots: cloud, brighter for town lights', two, y + 1.5 * u, 150)
+  label('White: planes · Pink: look now · Blue: rare · Dots: cloud, brighter for town lights', two, y + 1.5 * u, 150)
   label('Lines: cloud tops in °F, colder is taller · Grey arrows: cloud in the next hour, mph', two, y + 2.5 * u, 150)
 }
 

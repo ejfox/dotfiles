@@ -56,7 +56,14 @@ FA_KEY, FA_SPENT, FA_MONTH = HERE / 'flightaware.key', HERE / 'flightaware-spent
 
 data, lock, trails, scans, routes, usual, filed = {}, threading.Lock(), {}, [], {}, {}, {}
 watched = [0]  # when the page last asked for data
-gone = {}  # planes seen in the last day, by name
+gone, types = {}, {}  # planes seen in the last day, by name; aircraft types seen near the house, by day
+# Worth looking up for: aircraft types (ICAO codes) and transponder categories. Shown in blue with these words.
+ODD = {'A124': 'giant freighter', 'A225': 'giant freighter', 'A3ST': 'Beluga', 'A337': 'Beluga', 'BLCF': 'Dreamlifter', 'SGUP': 'Super Guppy',
+       'U2': 'spy plane', 'WB57': 'NASA research', 'DC3': 'old airliner', 'DC4': 'old airliner', 'DC6': 'old airliner', 'C46': 'old airliner',
+       'CONI': 'old airliner', 'B703': 'old airliner', 'B721': 'old airliner', 'B722': 'old airliner', 'DC10': 'old airliner', 'MD11': 'MD-11',
+       'B17': 'WWII bomber', 'B24': 'WWII bomber', 'B25': 'WWII bomber', 'B29': 'WWII bomber', 'P51': 'WWII fighter', 'SPIT': 'WWII fighter',
+       'CORS': 'WWII fighter', 'B1': 'B-1 bomber', 'B2': 'stealth bomber', 'B52': 'B-52 bomber',
+       'is B1': 'glider', 'is B2': 'balloon or blimp', 'is B6': 'drone', 'is B7': 'spacecraft'}
 gateway, meter, ticks, since = {}, [], [], [0, None]  # the router's addresses, its last count, the last hour, online since
 
 
@@ -315,6 +322,25 @@ def delays():
     return out
 
 
+def unusual_types(here):
+    """Which of these aircraft types haven't been near the house in the 30 days before today. Says nothing until it has
+    watched for two weeks. Kept on disk as {type: [the day before last it was seen, the last day]}, in days since 1970."""
+    log, today = HERE / 'types-seen.json', int((time.time() + time.localtime().tm_gmtoff) // 86400)
+    if not types:
+        types.update(json.loads(log.read_text()) if log.exists() else {'since': today, 'seen': {}})
+    changed = False
+    for t in here:
+        before, last = types['seen'].get(t, [0, 0])
+        if last != today:
+            types['seen'][t] = [last, today]
+            changed = True
+    if changed or not log.exists():
+        log.write_text(json.dumps(types))
+    if today - types['since'] < 14:
+        return set()
+    return {t for t in here if today - types['seen'][t][0] > 30}
+
+
 def planes():
     found = json.loads(get(f'https://opendata.adsb.fi/api/v2/lat/{LAT}/lon/{LON}/dist/{MILES}'))
     out, now = [], time.time()
@@ -336,11 +362,17 @@ def planes():
                     'set': a.get('nav_altitude_mcp'), 'squawk': a.get('squawk') or '', 'trail': [p[1:] for p in trail[-(30 if far[a['hex']] < NEAR + 15 else 1):]]})
     for h in [h for h, t in trails.items() if now - t[-1][0] > 600]:
         del trails[h]
-    for p in (p for p in out if p['miles'] <= NEAR):  # remember each one at its closest to the house
+    kinds = {a['hex']: a.get('t') for a in seen if far[a['hex']] <= NEAR and a.get('t')}
+    new = unusual_types(set(kinds.values()))
+    for p, a in zip(out, (a for a in seen if isinstance(a.get('alt_baro'), (int, float)))):
+        p['rare'] = (ODD.get(a.get('t')) or ODD.get(f"is {a.get('category')}") or ('noted by spotters' if (a.get('dbFlags') or 0) & 2 else '')
+                     or ('low overhead' if p['miles'] <= 3 and p['feet'] <= 3000 else '')
+                     or ('first in a month' if kinds.get(a['hex']) in new else ''))
+    for p in (p for p in out if p['miles'] <= NEAR or p['rare']):  # remember each one at its closest to the house
         old = gone.get(p['name'])
         if not old or now - old['at'] > 3600 or p['miles'] < old['miles']:
             old = {k: p[k] for k in ('name', 'what', 'owner', 'miles', 'feet', 'route', 'squawk')}
-        gone[p['name']] = {**old, 'route': p['route'] or old['route'], 'at': now}
+        gone[p['name']] = {**old, 'route': p['route'] or old['route'], 'rare': p['rare'] or old.get('rare', ''), 'at': now}
     return out
 
 
