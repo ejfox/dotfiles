@@ -200,7 +200,7 @@ function outlines() {
 }
 function label(text, x, y, g, align = 'left', size = 1.1) {
   ctx.font = `${size * VH}px ${getComputedStyle(document.body).fontFamily}`; ctx.textAlign = align; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round'
-  ctx.strokeStyle = '#000'; ctx.lineWidth = .55 * VH; ctx.strokeText(text, x, y); ctx.fillStyle = grey(g); ctx.fillText(text, x, y)
+  ctx.strokeStyle = '#000'; ctx.lineWidth = .5 * size * VH; ctx.strokeText(text, x, y); ctx.fillStyle = grey(g); ctx.fillText(text, x, y)
 }
 function draw(i) {
   const f = order[i], s = f && frames.get(f.url); if (!s?.ok || !base) return
@@ -211,12 +211,12 @@ function draw(i) {
   const free = (x, y, r) => { if (x < 6 * VH || y < 3 * VH || x > P - 6 * VH || y > P - 9 * VH || taken.some(t => Math.hypot(t[0] - x, t[1] - y) < r)) return false; taken.push([x, y]); return true }
   const towns = PLACES.map(([name, lat, lon, big]) => [name, ...xy(lat, lon), big]); for (const [, x, y] of towns) taken.push([x, y], [x + 5 * VH, y])
   if (s.lines) LEVELS.forEach(([deg, g, w], k) => { zoomed(ctx); ctx.lineCap = 'round'; ctx.strokeStyle = '#000'; ctx.lineWidth = (w + 6) / Z; ctx.stroke(s.lines[k].path); ctx.strokeStyle = grey(g); ctx.lineWidth = w / Z; ctx.stroke(s.lines[k].path); ctx.resetTransform() })
-  for (const [name, x, y, big] of towns) { ctx.fillStyle = '#000'; ctx.fillRect(x - 4, y - 4, 9, 9); ctx.fillStyle = '#fff'; ctx.fillRect(x - 2, y - 2, 5, 5); label(name, x + .9 * VH, y, big ? 235 : 190) }
-  if (s.lines && i === order.length - 1) LEVELS.forEach(([deg, g], k) => { let n = 0; for (const q of s.lines[k].spots) { const p = [(q[0] - X0) * Z, (q[1] - Y0) * Z]; if (n < 4 && free(p[0], p[1], 11 * VH)) { n++; label(deg + '°', p[0], p[1], Math.max(150, g), 'center', 1.05) } } })
+  for (const [name, x, y, big] of towns) { ctx.fillStyle = '#000'; ctx.fillRect(x - 3, y - 3, 7, 7); ctx.fillStyle = '#fff'; ctx.fillRect(x - 1, y - 1, 3, 3); label(name, x + .6 * VH, y, big ? 210 : 165, 'left', .8) }
+  if (s.lines && i === order.length - 1) LEVELS.forEach(([deg, g], k) => { let n = 0; for (const q of s.lines[k].spots) { const p = [(q[0] - X0) * Z, (q[1] - Y0) * Z]; if (n < 4 && free(p[0], p[1], 11 * VH)) { n++; label(deg + '°', p[0], p[1], Math.max(150, g), 'center', .75) } } })
   if (i === order.length - 1) for (const a of drift) {
-    const k = SRC / G * Z, x = (a.x + .5) * k - X0 * Z, y = (a.y + .5) * k - Y0 * Z, X = x + a.dx * k, Y = y + a.dy * k, t = Math.atan2(Y - y, X - x), h = .9 * VH
+    const k = SRC / G * Z, x = (a.x + .5) * k - X0 * Z, y = (a.y + .5) * k - Y0 * Z, X = x + a.dx * k, Y = y + a.dy * k, t = Math.atan2(Y - y, X - x), h = .6 * VH
     for (const [c, w] of [['#000', 5], ['#8a8a92', 1.6]]) { ctx.strokeStyle = c; ctx.lineWidth = w; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(X, Y); ctx.moveTo(X - h * Math.cos(t - .45), Y - h * Math.sin(t - .45)); ctx.lineTo(X, Y); ctx.lineTo(X - h * Math.cos(t + .45), Y - h * Math.sin(t + .45)); ctx.stroke() }
-    if (a.mph) label(Math.round(a.mph), x - 1.1 * VH * Math.cos(t), y - 1.1 * VH * Math.sin(t), 200, 'center', 1)
+    if (a.mph) label(Math.round(a.mph), x - .8 * VH * Math.cos(t), y - .8 * VH * Math.sin(t), 165, 'center', .75)
   }
   caption(i, f, s)
 }

@@ -13,7 +13,7 @@ html,body{margin:0;height:100%;overflow:hidden;cursor:none}
 body{display:grid;grid-template-columns:min(100vh,58vw) minmax(0,1fr);font-size:1.1vh;line-height:var(--u)}
 .c3,.c4{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 var(--gut);min-height:0} .c4{grid-template-columns:repeat(4,minmax(0,1fr))}
 #sat{position:relative;height:100vh;overflow:hidden;background:#000}
-#sat canvas{display:block;image-rendering:pixelated} #map{position:absolute;left:0;top:0;height:100vh;width:100vh} #map text{font-size:1.1px;paint-order:stroke;stroke:#000;stroke-width:.5px;stroke-linejoin:round}
+#sat canvas{display:block;image-rendering:pixelated} #map{position:absolute;left:0;top:0;height:100vh;width:100vh} #map text{font-size:.8px;paint-order:stroke;stroke:#000;stroke-width:.4px;stroke-linejoin:round}
 main{display:grid;grid-template-rows:auto auto auto minmax(0,1fr) auto auto;gap:var(--u);padding:var(--u) var(--gut);min-width:0;min-height:0}
 header{height:calc(3*var(--u));align-items:last baseline;white-space:nowrap}
 #clock{font-size:4.4vh;line-height:calc(3*var(--u));color:var(--hi);font-weight:600;letter-spacing:-.03em;margin-left:-.06em}
@@ -109,16 +109,16 @@ let county=''
 function map(list){if(!GOES.xy(41,-74).every(Number.isFinite))return
   const at=(lon,lat)=>GOES.xy(lat,lon),inside=([x,y])=>x>1&&x<99&&y>1&&y<93.2,f=a=>a.toFixed(2)
   if(!county&&lines.length)county=`<path d="${lines.map(r=>'M'+r.map(p=>at(...p).map(f).join(' ')).join('L')).join('')}" fill="none" stroke="#3a3a42" stroke-width=".06"/>`
-  let s=county,over='';const h=at(d.town.lon,d.town.lat),taken=[[h[0]-1,h[1]-1,14,2],...GOES.towns().map(t=>{const p=GOES.xy(t[1],t[2]);return [p[0]-.4,p[1]-.7,t[0].length*.7+1.2,1.4]})]
+  let s=county,over='';const h=at(d.town.lon,d.town.lat),taken=[[h[0]-.6,h[1]-.6,d.town.name.length*.49+1.5,1.2],...GOES.towns().map(t=>{const p=GOES.xy(t[1],t[2]);return [p[0]-.3,p[1]-.5,t[0].length*.49+1,1]})]
   const spots=list.map(p=>[p,at(...p.trail.at(-1))]).filter(q=>inside(q[1]))
-  for(const [p,[x,y]] of [...spots].sort((a,b)=>!!hot(a[0])-!!hot(b[0])||b[0].miles-a[0].miles)){const near=p.miles<=50||hot(p);let c='#8e8e97',k=.15;if(near){c='#fff';k=.27}if(hot(p))c='#ff4d8d'
-    if(near)s+=`<polyline points="${p.trail.map(q=>at(...q).map(f).join()).join(' ')}" fill="none" stroke="${c}" stroke-opacity=".7" stroke-width=".12"/>`
-    over+=`<path d="M0-5L3 4L0 2L-3 4Z" fill="${c}" stroke="#000" stroke-width="2.4" paint-order="stroke" transform="translate(${f(x)} ${f(y)}) rotate(${p.track}) scale(${k})"/>`;taken.push([x-1,y-1,2,2])}
+  for(const [p,[x,y]] of [...spots].sort((a,b)=>!!hot(a[0])-!!hot(b[0])||b[0].miles-a[0].miles)){const near=p.miles<=50||hot(p);let c='#8e8e97',k=.09;if(near){c='#fff';k=.15}if(hot(p))c='#ff4d8d'
+    if(near)s+=`<polyline points="${p.trail.slice(-9).map(q=>at(...q).map(f).join()).join(' ')}" fill="none" stroke="${c}" stroke-opacity=".6" stroke-width=".08"/>`
+    over+=`<path d="M0-5L3 4L0 2L-3 4Z" fill="${c}" stroke="#000" stroke-width="2.4" paint-order="stroke" transform="translate(${f(x)} ${f(y)}) rotate(${p.track}) scale(${k})"/>`;const r=k*4;taken.push([x-r,y-r,2*r,2*r])}
   for(const [p,[x,y]] of [...spots].sort((a,b)=>!!hot(b[0])-!!hot(a[0])||a[0].miles-b[0].miles)){if(p.miles>50&&!hot(p))continue
     const to=plan(p)?.stops[1].code||p.route?.[1].code;let one=p.name,c='#fff';if(to)one+=' → '+to;if(hot(p))c='#ff4d8d'
-    const w=one.length*.66+.4,box=[[x+1.3,y-1.2],[x-1.3-w,y-1.2],[x-w/2,y+1.3],[x-w/2,y-3.7]].map(b=>[...b,w,2.4]).find(b=>b[0]>0&&b[0]+w<100&&b[1]+2.4<93&&!taken.some(t=>b[0]<t[0]+t[2]&&t[0]<b[0]+w&&b[1]<t[1]+t[3]&&t[1]<b[1]+2.4))
-    if(!box)continue;taken.push(box);over+=`<text x="${f(box[0])}" y="${f(box[1]+1)}" fill="${c}">${E(one)}<tspan x="${f(box[0])}" dy="1.15" fill="#b4b4ba">${num(p.feet)}${arrow(p)}</tspan></text>`}
-  over+=`<circle cx="${f(h[0])}" cy="${f(h[1])}" r=".55" fill="none" stroke="#000" stroke-width=".5"/><circle cx="${f(h[0])}" cy="${f(h[1])}" r=".55" fill="none" stroke="#fff" stroke-width=".16"/><text x="${f(h[0]+1.1)}" y="${f(h[1]+.4)}" fill="#fff">${E(d.town.name)}</text>`
+    const w=one.length*.49+.2,H=1.75,box=[[x+.8,y-.85],[x-.8-w,y-.85],[x-w/2,y+.8],[x-w/2,y-.8-H],[x+.6,y+.4],[x+.6,y-.4-H],[x-.6-w,y+.4],[x-.6-w,y-.4-H]].map(b=>[...b,w,H]).find(b=>b[0]>0&&b[0]+w<100&&b[1]+H<93&&!taken.some(t=>b[0]<t[0]+t[2]&&t[0]<b[0]+w&&b[1]<t[1]+t[3]&&t[1]<b[1]+H))
+    if(!box)continue;taken.push(box);over+=`<text x="${f(box[0])}" y="${f(box[1]+.75)}" fill="${c}">${E(one)}<tspan x="${f(box[0])}" dy=".85" fill="#b4b4ba">${num(p.feet)}${arrow(p)}</tspan></text>`}
+  over+=`<circle cx="${f(h[0])}" cy="${f(h[1])}" r=".38" fill="none" stroke="#000" stroke-width=".35"/><circle cx="${f(h[0])}" cy="${f(h[1])}" r=".38" fill="none" stroke="#fff" stroke-width=".12"/><text x="${f(h[0]+.8)}" y="${f(h[1]+.28)}" fill="#fff">${E(d.town.name)}</text>`
   $('map').innerHTML=s+over}
 // drop whatever would be cut in half; a shorter one further down can take its place
 function fit(box){for(const e of [...box.children])if(e.offsetTop+e.offsetHeight>box.offsetTop+box.clientHeight+1)e.remove()}
