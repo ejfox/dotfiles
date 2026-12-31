@@ -224,11 +224,15 @@ def streams():
     if not ids:
         return []
     if usual.get('day') != day:
-        table = get(f'https://waterservices.usgs.gov/nwis/stat/?format=rdb&sites={ids}&statReportType=daily&statTypeCd=median&parameterCd=00060', wait=60)
-        rows = [l.split('\t') for l in table.decode().splitlines() if l and l[0] != '#']
-        head = {k: i for i, k in enumerate(rows[0])}
-        usual.update({r[head['site_no']]: float(r[head['p50_va']]) for r in rows[2:]
-                      if (r[head['month_nu']], r[head['day_nu']]) == (str(day.month), str(day.day))}, day=day)
+        usual.clear()  # yesterday's values are wrong today; without them the page still shows the flow
+        try:
+            table = get(f'https://waterservices.usgs.gov/nwis/stat/?format=rdb&sites={ids}&statReportType=daily&statTypeCd=median&parameterCd=00060', wait=60)
+            rows = [l.split('\t') for l in table.decode().splitlines() if l and l[0] != '#']
+            head = {k: i for i, k in enumerate(rows[0])}
+            usual.update({r[head['site_no']]: float(r[head['p50_va']]) for r in rows[2:]
+                          if (r[head['month_nu']], r[head['day_nu']]) == (str(day.month), str(day.day))}, day=day)
+        except (OSError, ValueError, KeyError, IndexError) as e:
+            print('usual flow', repr(e)[:100], flush=True)
     now = {t['sourceInfo']['siteCode'][0]['value']: t['values'][0]['value'][-1] for t in json.loads(get(
         f'https://waterservices.usgs.gov/nwis/iv/?format=json&sites={ids}&parameterCd=00060'))['value']['timeSeries'] if t['values'][0]['value']}
     return [{'name': s['name'], 'flow': float(now[s['id']]['value']), 'usual': usual.get(s['id'])} for s in TOWN['streams'] if s['id'] in now]
