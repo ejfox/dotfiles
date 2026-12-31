@@ -26,6 +26,7 @@ i{font-style:normal;color:var(--dim)} b{font-weight:400;color:var(--hi)} svg{dis
 #air svg{width:26.6vh;height:26.6vh;overflow:hidden}
 #list{overflow:hidden;height:26.6vh} #faa,#plan{margin-top:.3vh;white-space:nowrap;overflow:hidden;text-overflow:ellipsis} .pl b.filed{color:var(--hi)!important} .pl{display:grid;grid-template-columns:7.5ch minmax(0,1fr) minmax(0,1.3fr) 2ch 7.5ch 6ch 3ch;gap:0 1ch;height:1.42em;white-space:nowrap}
 .pl *{overflow:hidden;text-overflow:ellipsis} .pl i+i{color:#55555d} .pl b+i+b{color:#c8c8ce} .pl u{text-decoration:none;text-align:right}
+.pl.was *{color:var(--dim)!important} .pl .when{grid-column:6/8}
 .mil,.mil *{color:var(--fam-text)!important}
 #news{display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr) minmax(0,.8fr);gap:0 2vh;min-height:0;overflow:hidden} #news>div{overflow:hidden;min-height:0;display:flex;flex-direction:column} #news section{overflow:hidden;min-height:0;flex:1}
 .n{margin-bottom:.45vh;line-height:1.3;color:#b4b4ba} .n.fresh{color:var(--hi)} .n i{white-space:nowrap}
@@ -88,7 +89,7 @@ function water(){const w=d.water,st=d.streams,ti=d.tides,a=d.air?.is,k=d.week?.i
 function days(l){let s='';for(let i=0,n=0;i<l.length&&n<7;i++){if(!l[i].day)continue;n++;const p=l[i],q=l[i+1],wet=Math.max(p.wet,q?.wet||0);let r='';if(wet>=20)r=`${wet}%`
   let kind='';if(r)kind='rain';if(r&&/snow/i.test(p.sky+(q?.sky||'')))kind='snow'
   s+=`<div><i>${new Date(p.at*1000).toLocaleDateString('en-US',{weekday:'short'})}</i><br><b>${p.f}</b> <i>${q?.f??''}</i><br>${r}&nbsp;<br>${kind}&nbsp;</div>`}return s}
-function rail(t){return t.next.slice(0,4).map(x=>{let late='on time',c='';if(x.late>1)late=`<b>${x.late}m late</b>`;else late=`<i>${late}</i>`;if(x.late>=15)c='mil'
+function rail(t){return t.next.slice(0,5-!!t.alerts.length).map(x=>{let late='on time',c='';if(x.late>1)late=`<b>${x.late}m late</b>`;else late=`<i>${late}</i>`;if(x.late>=15)c='mil'
     return `<div class="r ${c}"><b>${ap(x.at)}</b><span>${E(x.to)}</span>${late}</div>`}).join('')+t.alerts.slice(0,1).map(a=>`<p>${E(a.replace(/^.* because of (an? )?/,'Late trains: '))}</p>`).join('')}
 
 // ---- stations: degrees, wind, gust, rain since midnight. A blank is a reading the station doesn't send or NWS doesn't trust
@@ -151,6 +152,9 @@ function paint(){const s=d.vps?.is
   if(d.stations)$('stn').innerHTML=stations(d.stations.is);stamp('xn',d.stations,3600,'miles away')
   if(d.planes){const l=[...d.planes.is].sort((a,b)=>!!hot(b)-!!hot(a)||a.miles-b.miles);map(l)
     $('list').innerHTML=l.map(p=>`<div class="pl ${hot(p)?'mil':''}"><b>${E(p.name)}</b><i>${E(model(p.what))}</i>${going(p)}<u>${p.miles}</u><u>${num(p.feet)}${arrow(p)}</u><u>${setTo(p)}</u><u>${p.knots}</u></div>`).join('')
+    // a quiet sky leaves room: fill it with the last ones to go by, each at its closest
+    const here=new Set(l.map(p=>p.name)),gone=(d.passed?.is||[]).filter(p=>!here.has(p.name))
+    if(gone.length)$('list').innerHTML+=`<div class="s"><b>PASSED OVER</b><i>closest miles · feet · last seen</i></div>`+gone.map(p=>`<div class="pl was"><i>${E(p.name)}</i><i>${E(model(p.what))}</i>${going(p)}<u>${p.miles}</u><u>${num(p.feet)} </u><u class="when">${ap(p.at)}</u></div>`).join('')
     // the nearest filed plan, spelled out
     const p=l.find(p=>plan(p)?.route),f=p&&plan(p);let t='';if(f){t=`<b>${E(p.name)} filed</b> `;if(f.level)t+=`${num(f.level*100)} ft `;if(f.late>=900)t+=`<b>${Math.round(f.late/60)} min late</b> `;t+=`<i>${E(f.route)}</i>`}
     $('plan').innerHTML=t}

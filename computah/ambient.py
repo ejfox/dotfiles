@@ -56,6 +56,7 @@ FA_KEY, FA_SPENT, FA_MONTH = HERE / 'flightaware.key', HERE / 'flightaware-spent
 
 data, lock, trails, scans, routes, usual, filed = {}, threading.Lock(), {}, [], {}, {}, {}
 watched = [0]  # when the page last asked for data
+gone = {}  # planes seen in the last day, by name
 gateway, meter, ticks, since = {}, [], [], [0, None]  # the router's addresses, its last count, the last hour, online since
 
 
@@ -333,7 +334,25 @@ def planes():
                     'set': a.get('nav_altitude_mcp'), 'squawk': a.get('squawk') or '', 'trail': [p[1:] for p in trail]})
     for h in [h for h, t in trails.items() if now - t[-1][0] > 600]:
         del trails[h]
+    for p in out:  # remember each one at its closest to the house
+        old = gone.get(p['name'])
+        if not old or now - old['at'] > 3600 or p['miles'] < old['miles']:
+            old = {k: p[k] for k in ('name', 'what', 'owner', 'miles', 'feet', 'route', 'squawk')}
+        gone[p['name']] = {**old, 'route': p['route'] or old['route'], 'at': now}
     return out
+
+
+def passed():
+    """The last planes to leave the map, newest first. On disk, so a restart doesn't empty the list."""
+    kept = HERE / 'planes-passed.json'
+    if not gone and kept.exists():
+        gone.update(json.loads(kept.read_text()))
+    now = time.time()
+    recent = sorted((p for p in list(gone.values()) if now - p['at'] < 86400), key=lambda p: -p['at'])[:80]
+    for name in set(gone) - {p['name'] for p in recent}:
+        del gone[name]
+    kept.write_text(json.dumps({p['name']: p for p in recent}))
+    return [p for p in recent if now - p['at'] > 60][:20]
 
 
 def world():
@@ -559,7 +578,7 @@ def house():
     return {**got, 'backup': max(saved, default=None)}
 
 
-JOBS = [(net, 10), (devices, 60), (house, 60), (goes, 60), (planes, 20), (world, 300), (local, 300), (weather, 600), (forecast, 1200), (water, 900), (tides, 3600), (streams, 900), (stations, 600),
+JOBS = [(passed, 30), (net, 10), (devices, 60), (house, 60), (goes, 60), (planes, 20), (world, 300), (local, 300), (weather, 600), (forecast, 1200), (water, 900), (tides, 3600), (streams, 900), (stations, 600),
         (delays, 300), (meetings, 3600), (vps, 30), (plans, 120), (trains, 60), (power, 900), (air, 1800), (week, 3600)]
 
 
