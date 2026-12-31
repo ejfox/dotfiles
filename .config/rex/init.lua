@@ -10,7 +10,9 @@
 --   (WHY tint on: with it off the window behind the panes is macOS gray #323232,
 --   and an unfocused pane's surface is see-through, so it read #212121, not black.
 --   Tinting with the theme makes that backdrop the theme's #000. 2026-12-19)
---   rex -C <client> do client.setting.interface.tabs.color value=never
+--   rex -C <client> do client.setting.interface.tabs.color value=active_tabs
+--   (WHY: the current tab was black on near-black. Only its icon is in color now. Rex 1.0.2 has no
+--   color setting for the tab itself, and the hidden tabIconTintMode=accent does nothing. 2026-12-31)
 --   rex -C <client> do client.setting.interface.active_panes.active_border value=true
 --   ...active_panes.active_border_color value=cyan; active_border_opacity value=45;
 --   active_border_animation value=off; ...interface.panes.headers value=always_show
