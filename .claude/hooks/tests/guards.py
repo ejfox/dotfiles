@@ -118,6 +118,24 @@ BY_NAME = ['pkill -f "worker.py run" -u $USER -n', "sleep 1; pkill node", "killa
 BY_PID = ["kill 123", "kill $(cat x.pid)", "kill -9 123", "pgrep -fl worker", "rg 'pkill|killall' .", 'git commit -m "no more pkill"', "cat > n.md <<'E'\npkill x\nE",
           "ssh vps 'pkill -f x'", "ps -p 1 -o command", 'echo "never run pkill -f"', "kill -0 123", "man pkill"]
 wrong += [("allowed", c) for c in BY_NAME if not kill(c)] + [("blocked", c) for c in BY_PID if kill(c)]
+
+
+def release(cmd):
+    log, g.log_block = g.log_block, lambda *a: None
+    try: g.check_release(cmd)
+    except Blocked as e: return str(e)
+    finally: g.log_block = log
+
+
+BUILDS = ["gh workflow run build.yml --ref beta -f platforms=mac", "cd x && gh workflow run build.yml", "gh -R a/b workflow run 1", "gh workflow -R a/b run 1",
+          "gh run rerun 123 --failed", "gh run -R a/b rerun 123", "gh workflow \\\n  run build.yml", "bash -c 'gh workflow run x.yml'",
+          "gh api -X POST repos/a/b/actions/workflows/1/dispatches -f ref=beta", "gh api -X POST repos/a/b/actions/runs/1/rerun-failed-jobs",
+          "curl -X POST https://api.github.com/repos/a/b/dispatches -d '{}'", "for i in 1 2; do gh workflow run x; done",
+          "bash scripts/deploy-beta.sh", "cd next-app-2 && ./scripts/deploy-beta.sh"]
+NO_BUILD = ["HUMAN_GO=1 gh workflow run build.yml --ref beta", "gh workflow list", "gh workflow view build.yml", "gh run list --workflow build.yml", "gh run view 1 --log",
+            "gh run watch 1", "gh run cancel 1", "gh run download 1", "rg 'gh workflow run' docs", "gh api repos/a/b/actions/runs/1/jobs",
+            "cat >> n.md <<'E'\ngh workflow run build.yml\nE", "npm run build", "git push origin agent/1-x", "cat scripts/deploy-beta.sh", "git diff -- scripts/deploy-beta.sh"]
+wrong += [("allowed", c) for c in BUILDS if not release(c)] + [("blocked", c) for c in NO_BUILD if release(c)]
 for w in wrong: print("WRONG:", *w)
 
 if len(sys.argv) > 3:

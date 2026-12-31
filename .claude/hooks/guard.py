@@ -135,6 +135,15 @@ def check_release(cmd):
             block(f"release gate: {what} needs the user's explicit go", check="release",
                   tail="Ask the user in one line. After their explicit yes, re-run the identical "
                        "command prefixed with HUMAN_GO=1.")
+    repo = r"(?:(?:-R|--repo)[\s=]+\S+\s+)?"
+    starts = (rf"\bgh\s+{repo}workflow\s+{repo}run\b|\bgh\s+{repo}run\s+{repo}rerun\b"
+              r"|(?:\bgh\s+api\b|\bapi\.github\.com)[^;&|\n]*/(?:dispatches|rerun|rerun-failed-jobs)\b"
+              r"|(?:^|[;&|(\n]|\b(?:bash|sh|zsh)\s)\s*[\w./~$-]*\bdeploy-beta\.sh\b")
+    if re.search(starts, cmd.replace("\\\n", " ")):
+        block("GitHub Actions builds cost money, so each one needs the user's yes", check="build",
+              tail="First prove the change on computah or locally. Then ask the user with the platforms, the rough cost and "
+                   "what was tested. After the yes, re-run with HUMAN_GO=1. One yes is one build: a retry is a new ask, "
+                   "with the cause of the failure.")
 
 
 DB_CLIENT = r"\b(psql|mysql|sqlite3|supabase|wrangler|turso|pg_restore)\b"
