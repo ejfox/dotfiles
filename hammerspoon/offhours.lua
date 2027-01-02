@@ -21,6 +21,10 @@ local STATE = os.getenv("HOME") .. "/.local/state/offhours/evening.json"
 local LOGS = os.getenv("HOME") .. "/.local/share/usage-logs/offhours/"
 local BEAT = 300 -- seconds between samples of whether EJ is at the computer
 
+-- A page that stays on the Dell through the cover, as a strip along the top: { "url": "...", "until": unix seconds }.
+-- Written by hand or by whatever EJ wants to keep an eye on. Delete the file to stop.
+local KEEP = os.getenv("HOME") .. "/.local/state/offhours/keep.json"
+
 local clock = hs.timer.secondsSinceEpoch
 
 local function log(evt, d)
@@ -168,6 +172,21 @@ local function ask(f, y)
   put(v)
 end
 
+-- The page in KEEP, above the cover and above where the Dell's list starts. Clicks don't take the keyboard.
+local function keep(f)
+  local k = hs.fs.attributes(KEEP) and hs.json.read(KEEP)
+  if not k or not k.url or (k["until"] and clock() > k["until"]) then return end
+  local v = hs.webview.new({ x = f.x, y = f.y, w = f.w, h = math.floor(f.h * 0.115) }, { developerExtrasEnabled = false })
+  v:windowStyle({ "borderless", "nonactivating" })
+  v:level(hs.canvas.windowLevels.screenSaver + 1)
+  v:behaviorAsLabels({ "canJoinAllSpaces", "stationary" })
+  v:url(k.url)
+  v:show()
+  put(v)
+  return v
+end
+M.keep = keep
+
 local function cover(screen, build)
   local f = screen:fullFrame()
   local c = hs.canvas.new(f)
@@ -312,7 +331,12 @@ function M.show(path, waited)
   local shown = 0
   for _, s in ipairs(hs.screen.allScreens()) do
     local f = s:fullFrame()
-    if f.h > f.w then cover(s, dell(p)) else cover(s, imac(p)) end
+    if f.h > f.w then
+      cover(s, dell(p))
+      keep(f)
+    else
+      cover(s, imac(p))
+    end
     shown = shown + 1
   end
   _G.offhoursShown = clock()
