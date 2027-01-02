@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# byhand -- open the no-AI VS Code on the Subway Builder 2 tutorial. Files live on computah (Remote-SSH);
+# the game runs on computah's screen. Tasks in there: ui, play, build, test.
+set -euo pipefail
+D="$HOME/Library/Application Support/Code by hand"
+R="vscode-remote://ssh-remote+computah/C:/dev/sb2-beta/.worktrees/tutorial"
+exec code --user-data-dir "$D" --extensions-dir "$D/extensions" --folder-uri "$R" \
+  --file-uri "$R/assets/locales/en.json" \
+  --file-uri "$R/frontend/ui/src/hud/TutorialCard.tsx" \
+  --file-uri "$R/frontend/ui/src/hud/tutorial.ts" "$@"
